@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the RSGB IOTA Contest 2026
+# rules. Island stations set their IOTA reference (e.g. EU-131) as
+# station exchange; world stations leave it empty.
+format: 1
+id: iota
+name: RSGB IOTA Contest
+aliases: [IOTA Contest]
+group: DX
+web: https://www.rsgbcc.org/hf/iota.shtml
+rules: https://www.rsgbcc.org/hf/rules/2026/riota.shtml
+checked: 2026-10-30
+
+bands: [80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                 # multipliers count per band on CW and on SSB
+
+sent: [rst, serial]
+exchange:
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 5, check: '[0-9]+'}
+  - id: ref
+    label: IOTA
+    kind: text
+    copy: true
+    max_length: 6
+    check: '[A-Z]{2}-?[0-9]{3}'
+    format: 'len(field_value) == 5 ? field_value[0:2] + "-" + field_value[2:] : field_value'
+
+points:                          # 6a, 6b
+  - {when: {my: {exchange: {match: '.'}}, expr: 'dest.ref == ""'}, points: 5}       # island - world
+  - {when: {my: {exchange: {match: '.'}}, expr: 'upper(dest.ref) == upper(my.exchange)'}, points: 5}
+  - {when: {my: {exchange: {match: '.'}}}, points: 15}                             # island - island
+  - {when: {expr: 'dest.ref != ""'}, points: 15}                                   # world - island
+  - {points: 2}                                                                    # world - world
+
+multipliers:                     # IOTA references per band on CW and per band on SSB
+  - {name: IOTA, kind: exchange, field: ref, per: band_mode}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ IOTA {mycall} {mycall} TEST', f2: '{rst} {serial} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial} {exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: RSGB-IOTA
+  qso: [freq, mode, date, time, mycall, rst, serial, exchange, call, rst_rcvd, nr, ref, transmitter]

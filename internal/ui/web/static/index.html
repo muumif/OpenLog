@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenLog</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Log chooser: recent logs, open, new log. -->
+<div id="startView" hidden>
+  <header>
+    <strong>OpenLog</strong>
+    <span class="subtle">Contest logger <span id="appVersion"></span></span>
+    <nav class="menu">
+      <button id="backToLog" hidden>Back to log</button>
+      <button id="checkUpdates">Check for updates</button>
+      <button id="startSettings">Settings…</button>
+    </nav>
+  </header>
+  <div id="dataError" class="notice" hidden></div>
+  <div id="updateNote" class="notice info" hidden></div>
+  <main class="start">
+    <section class="panel">
+      <h2>Open a log</h2>
+      <ul id="recent" class="recent"></ul>
+      <form id="openForm" class="row">
+        <input id="openPath" placeholder="path to an .opl, .dxn or .dxl log">
+        <button id="openBtn">Open</button>
+      </form>
+    </section>
+    <section class="panel">
+      <h2>New log</h2>
+      <form id="newForm" class="newform" autocomplete="off">
+        <label class="span2">Contest<input id="contestSearch" placeholder="search, e.g. CQ WW, WPX, IARU, field day"></label>
+        <select id="contestList" class="span2" size="8"></select>
+        <label>Callsign<input name="Call" class="upper" required></label>
+        <label>Operators<input name="Operators" class="upper"></label>
+        <label>Grid square<input name="Grid" class="upper"></label>
+        <label>Sent exchange<input name="Exchange" class="upper" placeholder="zone, state, power…"></label>
+        <label>Operator category<select name="Category"><option>SINGLE-OP</option><option>MULTI-OP</option><option>CHECKLOG</option></select></label>
+        <label>Power<select name="Power"><option>HIGH</option><option>LOW</option><option>QRP</option></select></label>
+        <label>Assisted<select name="Assisted"><option>NON-ASSISTED</option><option>ASSISTED</option></select></label>
+        <label>Band<select name="Band"><option>ALL</option><option>160M</option><option>80M</option><option>40M</option><option>20M</option><option>15M</option><option>10M</option><option>6M</option><option>2M</option></select></label>
+        <label class="span2">Log file
+          <input id="newPath"></label>
+        <div class="span2"><button class="primary">Create log</button></div>
+      </form>
+    </section>
+  </main>
+  <div id="startStatus" class="status pad"></div>
+</div>
+
+<!-- Logging windows. -->
+<div id="logView" hidden>
+  <header>
+    <strong id="contest">OpenLog</strong>
+    <span id="mycall"></span>
+    <span id="opmode" class="badge">RUN</span>
+    <span id="radio1" class="radio">Radio 1: —</span>
+    <span id="score" class="score">Score 0</span>
+    <span id="clock"></span>
+    <nav class="menu">
+      <button id="logsBtn" title="Open or create another log">Logs…</button>
+      <select id="exportSel" title="Export the log">
+        <option value="">Export…</option>
+        <option value="cabrillo">Cabrillo</option><option value="adif">ADIF</option><option value="text">Text</option>
+        <option value="csv">CSV</option><option value="edi">EDI</option><option value="summary">Summary</option>
+      </select>
+      <button id="importBtn">Import…</button>
+      <button id="settingsBtn">Settings…</button>
+      <button id="rulesBtn" hidden>Rules</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="entry" class="panel wide">
+      <h2>Entry <small id="logname"></small></h2>
+      <form id="entryForm" autocomplete="off">
+        <label>Call<input id="call" class="call" maxlength="15" autofocus></label>
+        <label>RST snt<input id="rst" maxlength="3" size="3"></label>
+        <label>RST rcv<input id="rstRcvd" maxlength="3" size="3"></label>
+        <span id="fields"></span>
+        <label>Freq<input id="freq" size="8" placeholder="kHz"></label>
+        <label>Mode<select id="mode"></select></label>
+      </form>
+      <div id="info" class="info"></div>
+      <div id="fkeys" class="fkeys"></div>
+      <div id="status" class="status"></div>
+    </section>
+
+    <section class="panel"><h2>Check partials</h2><div id="partials" class="calls"></div>
+      <h3>Check N+1</h3><div id="nplus" class="calls"></div>
+      <h3>Check callsign</h3><div id="inlog" class="calls"></div></section>
+
+    <section class="panel"><h2>Summary</h2><table id="summary"></table></section>
+
+    <section class="panel tall"><h2>Log <small class="subtle">double-click to edit</small></h2><table id="log"><thead><tr>
+      <th>#</th><th>Time</th><th>Band</th><th>Mode</th><th>Call</th><th>Snt</th><th>Rcv</th><th>Nr</th><th>Exch</th><th>Pts</th><th>Mult</th>
+    </tr></thead><tbody></tbody></table></section>
+
+    <section class="panel tall"><h2>Band map <select id="bmBand"></select></h2><div id="bandmap"></div></section>
+
+    <section class="panel"><h2>World map</h2>
+      <div class="row wmopts">
+        <select id="wmProjection" title="Projection"><option value="mercator">Mercator</option><option value="azimuthal">Azimuthal</option></select>
+        <select id="wmGray" title="Day and night"><option value="on">Shade the night side</option><option value="line">Day/night line only</option><option value="off">No day and night</option></select>
+        <select id="wmTwilight" title="Twilight"><option value="civil">Civil (sun 6° down)</option><option value="nautical">Nautical (sun 12° down)</option></select>
+        <label title="Ionospheric gray line (D to F layer)"><input type="checkbox" id="wmDF"> D to F layer</label>
+        <select id="wmSpotters" title="Display spotters"><option value="none">No spotters</option><option value="band">Spotters on station's band(s)</option><option value="all">Spotters on all bands</option></select>
+        <label title="Country prefixes"><input type="checkbox" id="wmPrefixes"> Prefixes</label>
+        <label title="Zoom to worked station"><input type="checkbox" id="wmFit"> Zoom to station</label>
+        <button id="wmZoomIn" title="Zoom in">+</button><button id="wmZoomOut" title="Zoom out">−</button>
+      </div>
+      <div class="wmstage"><img id="worldmap" alt="World map"></div><div id="worldmapBar" class="wmbar"></div><div id="worldmapMsg" class="subtle"></div></section>
+
+    <section class="panel"><h2>Rate</h2><table id="rate" class="rate"></table></section>
+
+    <section class="panel"><h2>Solar data</h2><div id="solar" class="solar">Loading solar data…</div></section>
+
+    <section class="panel"><h2>Multipliers</h2><div id="mults"></div></section>
+
+    <section class="panel"><h2>Cluster</h2>
+      <form id="clusterForm"><input id="clusterNode" placeholder="node (from dxclist) or host:port"><button>Connect</button></form>
+      <pre id="cluster"></pre>
+      <form id="clusterCmd"><input id="clusterLine" placeholder="cluster command"></form></section>
+
+    <section class="panel"><h2>Network</h2><div id="network"></div>
+      <form id="talkForm"><input id="talk" placeholder="message to chat"></form></section>
+
+    <section class="panel"><h2>Tools</h2>
+      <p><button id="stationBtn">Contest and station…</button> <button id="msgBtn">Edit messages…</button></p>
+      <p><button id="rescore">Rescore log</button> <button id="closeLog">Close log</button></p>
+      <p>Operator: <input id="operator" size="10"></p>
+    </section>
+  </main>
+
+  <footer>
+    F1–F7 messages · Ins/+ ESM keys · Enter = ESM · Space = next field · Esc = stop TX · Alt-W wipe ·
+    Alt-R run/S&amp;P · PgUp/PgDn CW speed · Ctrl-Enter log without sending · Alt-P spot · Alt-L lookup
+    <p class="legal">OpenLog · Copyright (C) 2026 muumif · Free software under the
+      <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU GPL, version 3 or later</a>,
+      with ABSOLUTELY NO WARRANTY.</p>
+  </footer>
+</div>
+
+<dialog id="stationDlg"><form method="dialog" id="stationForm"></form></dialog>
+<dialog id="msgDlg"><form method="dialog" id="msgForm" class="msggrid"></form></dialog>
+<dialog id="qsoDlg"><form method="dialog" id="qsoForm"></form></dialog>
+<dialog id="settingsDlg" class="settings"><form method="dialog" id="settingsForm"></form></dialog>
+<input type="file" id="importFile" accept=".adi,.adif,.log,.cbr,.txt" hidden>
+<datalist id="ports"></datalist>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,225 @@
+// Package config persists application settings (hardware, services,
+// window preferences) as JSON in the user's configuration directory.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/muumif/openlog/internal/fsutil"
+)
+
+// Radio configures one CAT connection.
+type Radio struct {
+	Model                string  `json:"model"` // radio.Model name, "" = none
+	Port                 string  `json:"port"`  // transport spec, e.g. serial:/dev/ttyUSB0:38400, tcp:host:port, ws://host:40001
+	PollMs               int     `json:"poll_ms"`
+	CIVAddr              int     `json:"civ_addr,omitempty"` // override Icom address
+	TransverterOffsetKHz float64 `json:"transverter_offset_khz,omitempty"`
+}
+
+// Keyer configures CW output.
+type Keyer struct {
+	Type      string `json:"type"` // none, winkeyer, serial, cat
+	Port      string `json:"port"`
+	WPM       int    `json:"wpm"`
+	KeyRTS    bool   `json:"key_rts"` // serial keyer: key on RTS instead of DTR
+	PTT       bool   `json:"ptt"`     // serial keyer: PTT on the other line
+	Paddle    string `json:"paddle"`  // WinKeyer paddle mode
+	Swap      bool   `json:"swap"`
+	PTTLeadMs int    `json:"ptt_lead_ms"`
+	PTTTailMs int    `json:"ptt_tail_ms"`
+}
+
+// WorldMap holds the world map window's options (its context menu).
+type WorldMap struct {
+	GrayLine       bool    `json:"gray_line"`       // Day and night → Shade the night side
+	TerminatorOnly bool    `json:"terminator_only"` // Day and night → Day/night line only
+	Twilight       string  `json:"twilight"`        // civil (-6°) or nautical (-12°)
+	DFLayer        bool    `json:"df_layer"`        // Ionospheric gray line (D to F layer)
+	Spotters       string  `json:"spotters"`        // SpottersNone, SpottersBand, SpottersAll
+	Projection     string  `json:"projection"`      // mercator or azimuthal
+	Zoom           float64 `json:"zoom"`            // 1…3
+	FitStation     bool    `json:"fit_station"`     // zoom to show home and the located station together
+	Prefixes       bool    `json:"prefixes"`        // country prefixes on the map
+}
+
+// Display spotters choices of the world map.
+const (
+	SpottersNone = "none"
+	SpottersBand = "band" // on the station's band(s)
+	SpottersAll  = "all"
+)
+
+// Settings is the complete configuration.
+type Settings struct {
+	DataDir string `json:"data_dir"` // downloaded country files and call database; "" is data/ beside the settings
+	LastLog string `json:"last_log"`
+	// RecentLogs lists recently opened logs, most recent first.
+	RecentLogs []string `json:"recent_logs"`
+	LogDir     string   `json:"log_dir"`
+	Radios     [2]Radio `json:"radios"`
+	Keyer      Keyer    `json:"keyer"`
+	SO2R       struct {
+		Type string `json:"type"` // none, otrsp
+		Port string `json:"port"`
+	} `json:"so2r"`
+	Rotator struct {
+		Type string `json:"type"` // none, pstrotator, gs232
+		Addr string `json:"addr"`
+	} `json:"rotator"`
+	Antenna struct {
+		Addr string `json:"addr"` // antenna server host:port
+	} `json:"antenna"`
+	Cluster struct {
+		Node        string `json:"node"` // name from dxclist.txt
+		AutoConnect bool   `json:"auto_connect"`
+		SpotAgeMin  int    `json:"spot_age_min"`
+	} `json:"cluster"`
+	Network struct {
+		Mode         string `json:"mode"` // off, server, client
+		StationID    string `json:"station_id"`
+		Addr         string `json:"addr"` // listen or server address
+		NumberServer bool   `json:"number_server"`
+	} `json:"network"`
+	Broadcast struct {
+		Radio     string `json:"radio"`
+		Spots     string `json:"spots"`
+		QSOs      string `json:"qsos"`
+		Direction string `json:"direction"`
+	} `json:"broadcast"`
+	Lookup struct {
+		Service  string `json:"service"` // none, qrz, hamqth
+		User     string `json:"user"`
+		Password string `json:"password,omitempty"` // kept in the system keychain (secrets.go), never written here
+	} `json:"lookup"`
+	LiveScore struct {
+		Enabled     bool   `json:"enabled"`
+		URL         string `json:"url"`
+		IntervalMin int    `json:"interval_min"`
+	} `json:"livescore"`
+	AutoBackup struct {
+		Enabled     bool   `json:"enabled"`
+		IntervalMin int    `json:"interval_min"`
+		Dir         string `json:"dir"`
+	} `json:"auto_backup"`
+	DVK struct {
+		Dir    string `json:"dir"`    // folder with F1.wav ... F12.wav
+		Player string `json:"player"` // external player command, e.g. "afplay" or "aplay"
+	} `json:"dvk"`
+	UI struct {
+		Addr string `json:"addr"` // web UI listen address
+	} `json:"ui"`
+	// LogFields switches the optional log and entry line columns
+	// ("Log and entry fields"); the others follow the contest.
+	LogFields struct {
+		QSO    bool `json:"qso"`
+		Freq   bool `json:"freq"`
+		Mode   bool `json:"mode"`
+		Period bool `json:"period"`
+		Az     bool `json:"az"`
+		Lines  int  `json:"lines"` // recent QSOs shown above the entry line
+	} `json:"log_fields"`
+	ESM      bool `json:"esm"` // Enter Sends Message
+	ReadOnly bool `json:"read_only"`
+	// RepeatSeconds is the CQ repeat loop interval (Keyer → Auto-repeat CQ, REPEAT).
+	RepeatSeconds int      `json:"repeat_seconds"`
+	WorldMap      WorldMap `json:"world_map"`
+	// CheckUpdates asks GitHub at start whether a newer OpenLog is out.
+	CheckUpdates bool `json:"check_updates"`
+}
+
+// Defaults returns a usable starting configuration.
+func Defaults() Settings {
+	var s Settings
+	s.Keyer = Keyer{Type: "none", WPM: 28, Paddle: "Iambic B", PTTLeadMs: 30, PTTTailMs: 30}
+	s.Radios[0].PollMs, s.Radios[1].PollMs = 250, 250
+	s.Cluster.SpotAgeMin = 60
+	s.Network.Mode, s.Network.Addr = "off", ":9888"
+	s.LiveScore.IntervalMin = 5
+	s.AutoBackup.IntervalMin = 10
+	s.UI.Addr = "127.0.0.1:8073"
+	s.ESM = true
+	s.RepeatSeconds = 6
+	s.LogFields.Lines = 6
+	s.CheckUpdates = true
+	// Defaults: gray line on, nautical twilight, spotters on the
+	// station's bands, Mercator, no zoom, country prefixes shown.
+	s.WorldMap = WorldMap{GrayLine: true, Twilight: "nautical", Spotters: SpottersBand, Projection: "mercator", Zoom: 1, FitStation: true, Prefixes: true}
+	return s
+}
+
+// maxRecent bounds the recent-log list.
+const maxRecent = 10
+
+// AddRecent moves path to the front of the recent-log list.
+func (s *Settings) AddRecent(path string) {
+	list := []string{path}
+	for _, p := range s.RecentLogs {
+		if p != path && len(list) < maxRecent {
+			list = append(list, p)
+		}
+	}
+	s.RecentLogs = list
+}
+
+// Path returns the default settings file location.
+func Path() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "openlog", "settings.json"), nil
+}
+
+// Load reads settings from path, returning defaults if the file is
+// missing. Passwords come from the system keychain; one still in the
+// file is moved there and the file rewritten without it.
+func Load(path string) (Settings, error) {
+	s := Defaults()
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return s, err
+	}
+	if s.DataDir == "data" {
+		s.DataDir = "" // the old default, a data folder beside the program
+	}
+	if loadSecrets(&s) {
+		if err := write(path, s); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
+}
+
+// Save writes settings atomically, passwords to the system keychain
+// instead of the file. When the keychain refuses a password the rest is
+// still saved and the error wraps ErrSecretNotStored.
+func Save(path string, s Settings) error {
+	secretErr := saveSecrets(s)
+	if err := write(path, s); err != nil {
+		return err
+	}
+	return secretErr
+}
+
+// write writes settings to path without their passwords.
+func write(path string, s Settings) error {
+	s.Lookup.Password = ""
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFile(path, b, 0o600)
+}

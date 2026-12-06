@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the WAE DX Contest rules
+# (DARC; CW in August, SSB in September). Only QSOs between Europe and
+# the rest of the world count.
+#
+# QTCs are not yet supported by OpenLog: the score shown counts QSOs
+# only, and QTC traffic is not logged or exported.
+format: 1
+id: wae
+name: Worked All Europe DX
+aliases: [WAE, WAEDC]
+group: DX
+web: https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/
+rules: https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/wae-rules/
+checked: 2026-10-30
+
+bands: [80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band                      # "credited only once per band" (5)
+min_off_time: 60m                # single-op: 36 of 48 hours (4)
+
+sent: [rst, serial]
+exchange:
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 4, check: '[0-9]+'}
+
+points:                          # each QSO (and QTC) counts one (8)
+  - {when: {my: {continent: EU}, dest: {continent: EU}}, points: 0}
+  - {when: {my: {continent: {not: EU}}, dest: {continent: {not: EU}}}, points: 0}
+  - {points: 1}
+
+multipliers:                     # 6, weighted by band
+  - name: WAE countries          # non-European stations: WAE country list
+    kind: country
+    per: band
+    band_factor: {80: 4, 40: 3, 20: 2, 15: 2, 10: 2}
+    skip:
+      any:
+        - {my: {continent: EU}}
+        - {dest: {continent: {not: EU}}}
+  - name: DX countries           # European stations: DXCC entities, call areas of the big ones
+    kind: country
+    per: band
+    band_factor: {80: 4, 40: 3, 20: 2, 15: 2, 10: 2}
+    skip:
+      any:
+        - {my: {continent: {not: EU}}}
+        - {dest: {continent: EU}}
+    rules:
+      - {when: {dest: {country: [K, VE, VK, ZL, ZS, JA, BY, PY, UA9]}}, use: call_area}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'NR?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial}', f3: 'TU'}
+
+cabrillo:
+  contest: 'DARC-WAEDC-{mode}'   # not given by the rules
+  qso: [freq, mode, date, time, mycall, rst, serial, call, rst_rcvd, nr, transmitter]

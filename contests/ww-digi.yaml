@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the World Wide Digi DX Contest
+# rules. Set your grid square in the station settings.
+format: 1
+id: ww-digi
+name: World Wide Digi DX Contest
+aliases: [WWDIGI]
+group: DIGITAL
+web: https://ww-digi.com/
+rules: https://ww-digi.com/rules/
+checked: 2026-10-30
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [FT8, FT4]
+dupes: band                      # once per band, FT4 or FT8
+
+sent: []
+exchange:
+  - {id: loc, label: Grid, kind: grid4, required: true, copy: true, max_length: 4, check: '[A-R]{2}[0-9]{2}'}
+
+points:                          # 1 + 1 per 3000 km between grid square centres
+  - expr: '1 + floor(qrb_km / 3000)'
+
+multipliers:                     # 2-character grid fields per band
+  - {name: Fields, kind: expr, field: loc, expr: 'upper(field_value[0:2])', per: band}
+
+score: points * mults
+
+cabrillo:
+  contest: WW-DIGI
+  qso: [freq, mode, date, time, mycall, grid4, call, loc, transmitter]

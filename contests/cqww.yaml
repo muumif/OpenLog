@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the CQ WW DX Contest rules.
+format: 1
+id: cqww
+name: CQ World Wide
+group: DX
+web: https://www.cqww.com/
+rules: https://www.cqww.com/rules/
+checked: 2026-10-30
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band                     # "Stations may be contacted once on each band."
+min_off_time: 60m
+
+sent: [rst]
+exchange:
+  - id: zone
+    label: Zone
+    kind: cq_zone
+    required: true
+    numeric: true
+    copy: true
+    max_length: 2
+    check: '0?[1-9]|[1-3][0-9]|40'
+
+points:                         # first matching rule applies
+  - when: {dest: {country: same}}
+    points: 0
+  - when: {my: {continent: NA}, dest: {continent: NA}}
+    points: 2                   # different countries within North America
+  - when: {dest: {continent: same}}
+    points: 1
+  - points: 3                   # different continents
+
+multipliers:
+  - name: Countries
+    kind: country
+    per: band
+    skip: {dest: {call: {match: '/MM$'}}}   # maritime mobile: zone credit only
+  - name: Zones
+    kind: cq_zone
+    field: zone
+    per: band
+
+score: points * mults
+
+messages:
+  run:
+    f1: 'CQ TEST {mycall} {mycall} TEST'
+    f2: '{rst} {cq_zone}'
+    f3: 'TU {mycall}'
+    f4: '{mycall}'
+    f5: '{call}'
+    f6: 'AGN?'
+    f7: '?'
+    ins: '{call} {f2}'
+    plus: '{f3}{log}'
+  sp:
+    f1: '{mycall}'
+    f2: '{rst} {cq_zone}'
+    f3: 'TU'
+
+cabrillo:
+  contest: 'CQ-WW-{mode}'
+  qso: [freq, mode, date, time, mycall, rst, cq_zone, call, rst_rcvd, zone, transmitter]
+
+adif:
+  CQZ: '{zone}'
+
+livescore:
+  mults: [country, zone]

@@ -1,0 +1,445 @@
+package desktop
+
+import (
+	"fmt"
+	"log"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/network"
+)
+
+// logView is the logging window for one open log. Session events arrive
+// on a goroutine and are applied on the UI thread with fyne.Do.
+type logView struct {
+	u       *UI
+	ses     *app.Session
+	st      *app.Station
+	content fyne.CanvasObject
+	esm     bool // Enter Sends Message
+
+	cols []column // log and entry line columns
+
+	scoreLbl, radioLbl, opLbl, clockLbl *widget.Label
+	statusBar                           *fyne.Container // status strip, re-laid out when its texts grow
+	modeBtn                             *widget.Button
+
+	entry              *entryLine
+	log                *logTable
+	partials, nplusone *checkPanel
+	summary            *summaryPanel
+	rate               *ratePanel
+	mults              *multsPanel
+	bandmap            *bandmapPanel
+	cluster            *clusterPanel
+	network            *networkPanel
+	lookup             *lookupPanel
+	stats              *statsPanel
+	checkCall          *checkCallPanel
+	checkMults         *checkMultsPanel
+	worldMap           *worldMapPanel
+	solar              *solarPanel
+
+	logArea    fyne.CanvasObject // log + entry line, the fixed background
+	wm         *windowManager    // movable windows above it
+	runItem    *fyne.MenuItem    // Radio → Running (CQ)
+	esmItem    *fyne.MenuItem    // Keyer → Enter sends messages (ESM)
+	repeatItem *fyne.MenuItem    // Keyer → Auto-repeat CQ
+	repeating  bool              // CQ repeat loop running (RPT)
+	repeatSeq  int               // invalidates pending repeats when restarted
+	chords     []fyne.Shortcut   // entry chords registered on the canvas
+	bandFreq   map[string]float64
+
+	events  chan app.Event
+	quit    chan struct{}
+	pending map[string]bool // coalesced refreshes waiting to run
+}
+
+func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
+	v := &logView{u: u, ses: ses, st: st, esm: u.Manager.Settings().ESM, pending: map[string]bool{}, bandFreq: map[string]float64{}}
+	v.cols = logColumns(ses, u.Manager.Settings())
+
+	v.scoreLbl = widget.NewLabelWithStyle("Score 0", fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
+	v.scoreLbl.Importance = widget.HighImportance
+	v.radioLbl = widget.NewLabel("Radio 1: no CAT")
+	v.opLbl = widget.NewLabel("")
+	v.clockLbl = widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
+	v.modeBtn = widget.NewButton("", v.toggleRunning)
+	v.modeBtn.Importance = widget.HighImportance
+	v.updateModeButton()
+	v.updateOperator()
+
+	v.entry = newEntryLine(v)
+	v.log = newLogTable(v, u.Manager.Settings().LogFields.Lines)
+	v.partials = newCheckPanel(v)
+	v.nplusone = newCheckPanel(v)
+	v.summary = newSummaryPanel(v)
+	v.rate = newRatePanel(v)
+	v.mults = newMultsPanel(v)
+	v.bandmap = newBandmapPanel(v)
+	v.cluster = newClusterPanel(v)
+	v.network = newNetworkPanel(v)
+	v.lookup = newLookupPanel(v)
+	v.stats = newStatsPanel(v)
+	v.checkCall = newCheckCallPanel(v)
+	v.checkMults = newCheckMultsPanel(v)
+	v.worldMap = newWorldMapPanel(v)
+	v.solar = newSolarPanel(v)
+
+	// The main window: toolbar, the log with the entry line as its last
+	// row fixed in the background, movable windows above it (check
+	// partials, check N+1, summary, band map…) and the status strip.
+	// The log block (recent QSOs, entry line, info line) is docked at the
+	// bottom left; the area above it is free for the windows.
+	gap := func(h float32) fyne.CanvasObject { return container.New(&fixedHeight{h}) }
+	logBlock := container.New(layout.NewCustomPaddedLayout(0, 4, 14, 14),
+		container.NewVBox(v.log.content, gap(6), widget.NewSeparator(), gap(4), v.entry.content))
+	v.logArea = container.NewBorder(nil, container.NewHBox(logBlock), nil, nil, layout.NewSpacer())
+	v.wm = newWindowManager(v, v.logArea)
+	// Ids after the title keep layouts saved by earlier versions in place.
+	// By default the check windows and band map fill the right, summary and
+	// the others the space above the log block.
+	const side, top = 0.62, 0.6
+	v.wm.add(winPartials, "Check partials", 2, v.partials.content, rect{side, 0, 1 - side, 0.3}, true)
+	v.wm.add(winNPlusOne, "Check N+1", 3, v.nplusone.content, rect{side, 0.3, 1 - side, 0.17}, true)
+	v.wm.add(winSummary, "Summary", 4, v.summary.content, rect{0, 0, 0.3, top}, true)
+	v.wm.add(winBandmap, "Band map", 5, v.bandmap.content, rect{side, 0.47, 1 - side, 0.53}, true)
+	v.wm.add(winMults, "Multipliers", 6, v.mults.content, rect{0.2, 0, side - 0.2, top}, false)
+	v.wm.add(winRate, "Rate", 7, v.rate.content, rect{0.3, 0, side - 0.3, 0.36}, false)
+	v.wm.byID[winRate].onOpen = v.rate.refresh
+	v.wm.add(winCluster, "Cluster", 8, v.cluster.content, rect{0, 0, side, top}, false)
+	v.wm.add(winNetwork, "Network", 9, v.network.content, rect{0.3, top / 2, side - 0.3, top / 2}, false)
+	v.wm.add(winLookup, "Station info", 10, v.lookup.content, rect{0.3, 0, side - 0.3, 0.2}, true)
+	v.wm.add(winStats, "Statistics", 11, v.stats.content, rect{0, 0, side, top}, false)
+	v.wm.add(winCheckCall, "Check callsign", 12, v.checkCall.content, rect{0.3, 0.2, side - 0.3, 0.17}, true)
+	v.wm.add(winCheckMults, "Check multipliers", 13, v.checkMults.content, rect{0.3, 0.37, side - 0.3, 0.23}, true)
+	v.wm.add(winWorldMap, "World map", 14, v.worldMap.content, rect{0.3, 0, side - 0.3, 0.3}, false)
+	v.wm.byID[winWorldMap].onOpen = v.worldMap.opened
+	v.wm.add(winSolar, "Solar data", 15, v.solar.content, rect{0.3, 0, side - 0.3, top}, false)
+	v.wm.byID[winSolar].onOpen = v.solar.refresh
+	v.statusBar = container.NewBorder(nil, nil, nil, container.NewHBox(v.statusItems()...), v.entry.status)
+	statusBar := v.statusBar
+	v.content = container.NewBorder(
+		container.NewVBox(container.NewHScroll(v.toolbar()), widget.NewSeparator()),
+		container.NewVBox(widget.NewSeparator(), statusBar),
+		nil, nil, v.wm.content)
+	return v
+}
+
+// statusItems are the right-hand cells of the status strip: frequency
+// and mode (unless they are log columns), the current period, radio,
+// Run/S&P, operator, score and UTC.
+func (v *logView) statusItems() []fyne.CanvasObject {
+	items := []fyne.CanvasObject{}
+	add := func(o fyne.CanvasObject) { items = append(items, widget.NewSeparator(), o) }
+	fixed := func(o fyne.CanvasObject, w float32) fyne.CanvasObject {
+		return container.NewGridWrap(fyne.NewSize(w, o.MinSize().Height), o)
+	}
+	if !hasColumn(v.cols, "freq") {
+		add(container.NewHBox(widget.NewLabel("Freq"), fixed(v.entry.freq, 96)))
+	}
+	if !hasColumn(v.cols, "mode") {
+		add(fixed(v.entry.mode, 84))
+	}
+	if p := v.ses.Rules.Periods; p.LengthMin > 0 && p.Auto {
+		add(v.entry.periodInfo)
+	}
+	for _, o := range []fyne.CanvasObject{v.radioLbl, v.modeBtn, v.opLbl, v.scoreLbl, v.clockLbl} {
+		add(o)
+	}
+	return items
+}
+
+// toolbar is the main toolbar: log files, band change, messages and
+// spots, and the windows.
+func (v *logView) toolbar() fyne.CanvasObject {
+	button := func(label string, icon fyne.Resource, action func()) fyne.CanvasObject {
+		b := widget.NewButtonWithIcon(label, icon, action)
+		b.Importance = widget.LowImportance
+		return b
+	}
+	window := func(label string, icon fyne.Resource, open func()) fyne.CanvasObject {
+		return button(label, icon, func() { open(); v.entry.focusCall() })
+	}
+	return container.NewHBox(
+		button("New", theme.DocumentCreateIcon(), v.u.showChooser),
+		button("Open", theme.FolderOpenIcon(), v.u.openLogDialog),
+		button("Close", theme.CancelIcon(), v.u.closeLog),
+		widget.NewSeparator(),
+		window("Band", theme.MoveDownIcon(), func() { v.qsyBand(-1) }),
+		window("Band", theme.MoveUpIcon(), func() { v.qsyBand(1) }),
+		widget.NewSeparator(),
+		button("Chat", theme.MailSendIcon(), v.gabDialog),
+		button("Cluster cmd", theme.MailComposeIcon(), v.clusterTalk),
+		window("Spot", theme.UploadIcon(), v.spotEntry),
+		widget.NewSeparator(),
+		window("Check mults", theme.ListIcon(), func() { v.wm.toggle(winCheckMults) }),
+		window("Summary", theme.DocumentIcon(), func() { v.wm.toggle(winSummary) }),
+		window("Partials", theme.SearchIcon(), func() { v.wm.toggle(winPartials) }),
+		window("N+1", theme.SearchReplaceIcon(), func() { v.wm.toggle(winNPlusOne) }),
+		window("Rate", theme.HistoryIcon(), func() { v.wm.toggle(winRate) }),
+		window("Statistics", theme.GridIcon(), v.toggleStats),
+		window("Band map", theme.ViewFullScreenIcon(), func() { v.wm.toggle(winBandmap) }),
+		window("World map", theme.MediaPhotoIcon(), func() { v.wm.toggle(winWorldMap) }),
+		window("Cluster", theme.ComputerIcon(), func() { v.wm.toggle(winCluster) }),
+		window("Network", theme.AccountIcon(), func() { v.wm.toggle(winNetwork) }),
+	)
+}
+
+func (v *logView) updateOperator() {
+	op := v.ses.Operator()
+	if op == "" {
+		op = v.ses.Station().Call
+	}
+	v.opLbl.SetText("Op: " + op)
+}
+
+// start subscribes to session events and starts the clock.
+func (v *logView) start() {
+	v.events = v.ses.Events.Subscribe()
+	v.quit = make(chan struct{})
+	ch := v.events
+	v.u.runLoop(func() {
+		for ev := range ch {
+			fyne.Do(func() { v.handle(ev) })
+		}
+	})
+	v.u.runLoop(v.tick)
+	v.captureKeys(true)
+	v.refreshAll()
+	v.entry.focusCall()
+}
+
+func (v *logView) stop() {
+	v.captureKeys(false)
+	if err := v.wm.save(); err != nil {
+		log.Printf("save window layout: %v", err)
+	}
+	close(v.quit)
+	v.ses.Events.Unsubscribe(v.events)
+}
+
+// tick updates the UTC clock every second and the rate every 30 seconds.
+func (v *logView) tick() {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for n := 0; ; n++ {
+		select {
+		case <-v.quit:
+			return
+		case now := <-t.C:
+			fyne.Do(func() {
+				v.clockLbl.SetText(now.UTC().Format("15:04:05Z"))
+				if now.Second() == 0 {
+					v.entry.refreshInfo() // time and period columns
+					v.worldMap.refresh()  // the gray line moves
+					if now.Minute()%10 == 0 {
+						v.solar.refresh()
+					}
+				}
+				if n%30 == 0 {
+					v.rate.refresh()
+					v.bandmap.refresh()
+				}
+			})
+		}
+	}
+}
+
+// handle applies one session event on the UI thread.
+func (v *logView) handle(ev app.Event) {
+	switch ev.Type {
+	case app.EventQSO, app.EventDelete, app.EventRescore:
+		v.later("log", v.refreshAll)
+	case app.EventRadio:
+		if rs, ok := ev.Data.(app.RadioStatus); ok {
+			v.onRadio(rs)
+		}
+	case app.EventSpot:
+		v.later("bandmap", v.bandmap.refresh)
+	case app.EventOwnSpot:
+		v.later("worldmap", v.worldMap.refresh)
+	case app.EventClusterLine:
+		if line, ok := ev.Data.(string); ok {
+			v.cluster.append(line)
+		}
+	case app.EventNetwork:
+		var m network.Message
+		switch d := ev.Data.(type) {
+		case network.Message:
+			m = d
+		case *network.Message:
+			m = *d
+		}
+		if m.Kind == network.KindText {
+			v.entry.setStatus(m.From + ": " + m.Text)
+		}
+		v.later("network", v.network.refresh)
+	case app.EventWarning:
+		v.entry.setStatus(fmt.Sprint(ev.Data))
+	}
+}
+
+// later coalesces bursts of events (network sync, cluster floods) into
+// one refresh 200 ms after the first.
+func (v *logView) later(key string, fn func()) {
+	if v.pending[key] {
+		return
+	}
+	v.pending[key] = true
+	v.u.runAfter(200*time.Millisecond, func() {
+		fyne.Do(func() {
+			delete(v.pending, key)
+			select {
+			case <-v.quit:
+			default:
+				fn()
+			}
+		})
+	})
+}
+
+func (v *logView) refreshAll() {
+	v.log.refresh()
+	v.summary.refresh()
+	v.rate.refresh()
+	v.mults.refresh()
+	v.bandmap.refresh()
+	v.network.refresh()
+	v.stats.refresh()
+}
+
+func (v *logView) onRadio(rs app.RadioStatus) {
+	tx := ""
+	if rs.State.TX {
+		tx = " TX"
+	}
+	khz := rs.State.FreqA / 1000
+	v.radioLbl.SetText(fmt.Sprintf("Radio %d: %.1f %s%s", rs.Radio, khz, rs.Mode, tx))
+	if rs.Radio == 2 && rs.Band != v.worldMap.radio2 {
+		v.worldMap.radio2 = rs.Band
+		v.later("worldmap", v.worldMap.refresh)
+	}
+	if rs.Radio == 1 {
+		v.entry.setRadio(khz, rs.Mode)
+		if v.bandmap.setRadioBand(rs.Band) {
+			v.bandmap.refresh()
+		}
+	}
+}
+
+func (v *logView) toggleRunning() {
+	v.st.SetRunning(!v.st.Running())
+	v.updateModeButton()
+	if v.runItem != nil {
+		v.runItem.Checked = v.st.Running()
+		v.u.Window.MainMenu().Refresh()
+	}
+}
+
+// clusterTalk opens the DX cluster window at its command line.
+func (v *logView) clusterTalk() {
+	v.wm.show(winCluster)
+	v.u.Window.Canvas().Focus(v.cluster.cmd)
+}
+
+// showCheck fills the check windows for the call being typed.
+func (v *logView) showCheck(r app.CheckResult) {
+	v.partials.show(partialCalls(r), r.CallStatus)
+	v.nplusone.show(r.NPlusOne, r.CallStatus)
+	e := v.entry.entry()
+	if r.Call == "" {
+		e.Call = ""
+	}
+	v.checkCall.show(e)
+	v.checkMults.show(e)
+	v.worldMap.follow(e)
+}
+
+func (v *logView) updateModeButton() {
+	if v.st.Running() {
+		v.modeBtn.SetText("RUN")
+	} else {
+		v.modeBtn.SetText("S&P")
+	}
+}
+
+func (v *logView) setScore(score float64) {
+	text := fmt.Sprintf("Score %s", thousands(int64(score+0.5)))
+	if text == v.scoreLbl.Text {
+		return
+	}
+	v.scoreLbl.SetText(text)
+	if v.statusBar != nil {
+		v.statusBar.Refresh() // re-lay out: the score may have grown wider
+	}
+}
+
+// thousands formats n with space-separated digit groups, e.g. 1 234 567.
+func thousands(n int64) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + " " + s[i:]
+	}
+	return s
+}
+
+// captureKeys sends typing to the call field whenever no input has the
+// keyboard, e.g. after moving a window or clicking the background, so the
+// operator can keep typing.
+func (v *logView) captureKeys(on bool) {
+	c := v.u.Window.Canvas()
+	for _, sc := range v.chords {
+		c.RemoveShortcut(sc)
+	}
+	v.chords = nil
+	if !on {
+		c.SetOnTypedRune(nil)
+		c.SetOnTypedKey(nil)
+		return
+	}
+	c.SetOnTypedRune(func(r rune) {
+		if v.dialogOpen() {
+			return
+		}
+		v.entry.focusCall()
+		v.entry.call.TypedRune(r)
+	})
+	c.SetOnTypedKey(func(k *fyne.KeyEvent) {
+		if v.dialogOpen() || k.Name == fyne.KeyTab {
+			return
+		}
+		v.entry.focusCall()
+		v.entry.call.TypedKey(k)
+	})
+	for _, ch := range activeChords() {
+		sc := &desktop.CustomShortcut{KeyName: ch.key, Modifier: ch.mod}
+		v.chords = append(v.chords, sc)
+		c.AddShortcut(sc, func(fyne.Shortcut) {
+			if !v.dialogOpen() {
+				v.entry.focusCall()
+				ch.run(v)
+			}
+		})
+	}
+}
+
+// dialogOpen reports a dialog or menu over the window; typing then
+// belongs to it.
+func (v *logView) dialogOpen() bool { return v.u.Window.Canvas().Overlays().Top() != nil }
+
+// toggleStats opens the statistics window, or closes it when open.
+func (v *logView) toggleStats() {
+	if p := v.wm.byID[winStats]; p != nil && p.win != nil {
+		v.wm.hide(winStats)
+		return
+	}
+	v.stats.open(tabStatistics)
+}

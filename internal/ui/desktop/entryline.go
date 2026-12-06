@@ -1,0 +1,711 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"fyne.io/fyne/v2/canvas"
+	"image/color"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/band"
+	"github.com/muumif/openlog/internal/macro"
+	"github.com/muumif/openlog/internal/qso"
+	"github.com/muumif/openlog/internal/scoring"
+)
+
+// fieldEntry is an entry-line input. It upper-cases what is typed, drops
+// characters a field cannot hold (including the symbols macOS types for
+// Option-letter shortcuts), and hands contest keys to the log view.
+type fieldEntry struct {
+	widget.Entry
+	allowed func(rune) bool
+	onKey   func(fyne.KeyName) bool // true when the key was handled
+	onRune  func(rune) bool
+	onChord func(*desktop.CustomShortcut) bool
+	flat    bool // drawn without box or border (the entry line)
+}
+
+// CreateRenderer draws flat fields as just their text and cursor; the
+// column headers above name the fields.
+func (e *fieldEntry) CreateRenderer() fyne.WidgetRenderer {
+	r := e.Entry.CreateRenderer()
+	if !e.flat {
+		return r
+	}
+	f := &flatRenderer{WidgetRenderer: r}
+	f.flatten()
+	return f
+}
+
+// dupeRowColor fills the whole entry line while the call is a dupe; the
+// white text stays readable on it.
+var dupeRowColor = rgb(0xb7, 0x1c, 0x1c)
+
+// flatRenderer hides an entry's background box and border (also the
+// focus outline) after every redraw; the cursor is drawn by the entry's
+// content and stays.
+type flatRenderer struct{ fyne.WidgetRenderer }
+
+func (r *flatRenderer) flatten() {
+	for _, o := range r.WidgetRenderer.Objects() {
+		if rect, ok := o.(*canvas.Rectangle); ok {
+			rect.FillColor, rect.StrokeColor = color.Transparent, color.Transparent
+		}
+	}
+}
+
+func (r *flatRenderer) Refresh() {
+	r.WidgetRenderer.Refresh()
+	r.flatten()
+}
+
+func newFieldEntry(allowed func(rune) bool) *fieldEntry {
+	e := &fieldEntry{allowed: allowed}
+	e.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+	e.ExtendBaseWidget(e)
+	return e
+}
+
+func (e *fieldEntry) TypedRune(r rune) {
+	if e.onRune != nil && e.onRune(r) {
+		return
+	}
+	r = unicode.ToUpper(r)
+	if e.allowed != nil && !e.allowed(r) {
+		return
+	}
+	e.Entry.TypedRune(r)
+}
+
+// TypedShortcut takes the entry-line chords that are not menu items:
+// Alt+W (initialize QSO) and Ctrl+Enter (log without sending).
+func (e *fieldEntry) TypedShortcut(s fyne.Shortcut) {
+	cs, ok := s.(*desktop.CustomShortcut)
+	if !ok {
+		cs, ok = entryChord(s)
+	}
+	if ok && e.onChord != nil && e.onChord(cs) {
+		return
+	}
+	e.Entry.TypedShortcut(s)
+}
+
+func (e *fieldEntry) TypedKey(k *fyne.KeyEvent) {
+	if e.onKey != nil && e.onKey(k.Name) {
+		return
+	}
+	e.Entry.TypedKey(k)
+}
+
+func callRune(r rune) bool { return r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '/' }
+func textRune(r rune) bool { return r > ' ' && r < 127 }
+func freqRune(r rune) bool { return r >= '0' && r <= '9' || r == '.' }
+
+// exchangeFields are the contest's received-exchange fields, in entry order.
+var exchangeFields = qso.ExchangeFields[:]
+
+// entryLine is the QSO entry window: call, RST sent and received,
+// exchange, frequency and mode inputs, the check result line, function key
+// buttons and status.
+type entryLine struct {
+	v      *logView
+	row    *canvas.Rectangle // behind the entry row; red while the call is a dupe, bordered by the call rating
+	rating app.CallRating    // the call rating on show (rateCall)
+
+	call, rstSnt, rstRcv, freq *fieldEntry
+	fields                     map[string]*fieldEntry // visible exchange fields by name
+	order                      []*fieldEntry          // Space order: call, exchange fields
+	mandatory                  []*fieldEntry
+	mode                       *widget.Select
+	lastMode                   string // mode whose default reports are filled in
+	// computed cells: next QSO number, band, period, UTC time, serial to
+	// send, and points, new multipliers and heading of the call typed
+	qsoNr, band, period, clock, nr, pts, mult, az *widget.Label
+	periodInfo                                    *widget.Label // "P4 11:15–11:30" for the status strip
+	curPeriod                                     int
+	info                                          *widget.RichText
+	status                                        *widget.Label
+	content                                       fyne.CanvasObject
+
+	checkSeq int        // increments per call change; only the latest check is shown
+	wiped    []string   // field texts before the last Initialize QSO, for Restore QSO
+	editing  *qso.QSO   // logged QSO being edited in the entry line, or nil
+	draft    entryDraft // the new QSO being typed meanwhile
+}
+
+func newEntryLine(v *logView) *entryLine {
+	l := &entryLine{v: v, fields: map[string]*fieldEntry{}}
+	for _, lbl := range []**widget.Label{&l.qsoNr, &l.band, &l.period, &l.clock, &l.nr, &l.pts, &l.mult, &l.az, &l.periodInfo} {
+		*lbl = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true, Bold: true})
+	}
+	l.mult.Importance = widget.SuccessImportance
+	l.periodInfo.Importance = widget.HighImportance
+	l.call = l.input(callRune, "")
+	l.call.OnChanged = func(text string) {
+		if text != "" && v.repeating {
+			v.setRepeat(false) // typing a call stops the CQ loop
+		}
+		l.scheduleCheck()
+	}
+	l.rstSnt = l.input(textRune, "")
+	l.rstRcv = l.input(textRune, "")
+	l.freq = l.input(freqRune, "kHz")
+	l.freq.flat = hasColumn(v.cols, "freq") // in the status strip it keeps its box
+	l.freq.OnChanged = func(string) { l.refreshInfo() }
+	l.order = []*fieldEntry{l.call}
+	for _, name := range exchangeFields {
+		f := v.ses.Rules.Fields[name]
+		if f == nil || !f.Visible {
+			continue
+		}
+		e := l.input(textRune, "")
+		l.fields[name] = e
+		l.order = append(l.order, e)
+		if f.Mandatory {
+			l.mandatory = append(l.mandatory, e)
+		}
+	}
+	if len(l.order) == 1 {
+		l.order = append(l.order, l.rstRcv) // no exchange fields: Space goes to the report
+	}
+	modes := v.ses.Def.Modes()
+	if len(modes) == 0 {
+		modes = []string{"CW", "SSB"}
+	}
+	l.mode = widget.NewSelect(modes, func(string) { l.followMode(); l.refreshInfo() })
+	l.mode.SetSelectedIndex(0)
+	l.lastMode = l.mode.Selected
+	// Without a radio the band comes from this field, so start it on the
+	// last QSO's frequency or the contest's first band.
+	if khz := v.ses.DefaultFreqKHz(); khz > 0 {
+		l.freq.SetText(fmt.Sprintf("%.1f", khz))
+	}
+
+	// The entry line is the next row of the log grid.
+	cells := make([]fyne.CanvasObject, len(v.cols))
+	for i, c := range v.cols {
+		cells[i] = map[string]fyne.CanvasObject{
+			"qso": l.qsoNr, "freq": l.freq, "band": l.band, "mode": l.mode, "period": l.period,
+			"time": l.clock, "call": l.call, "sent": l.rstSnt, "nr": l.nr, "rcv": l.rstRcv,
+			"pts": l.pts, "mult": l.mult, "az": l.az,
+		}[c.ID]
+		if f := l.fields[c.ID]; f != nil {
+			cells[i] = f
+		}
+	}
+	l.info = widget.NewRichText()
+	l.status = widget.NewLabel("")
+	l.status.Importance = widget.WarningImportance
+	l.status.Truncation = fyne.TextTruncateEllipsis
+	l.row = canvas.NewRectangle(color.Transparent)
+	l.row.CornerRadius = 3
+	l.content = container.NewVBox(container.NewStack(l.row, container.New(columnLayout{v.cols}, cells...)), l.info)
+	l.refreshInfo()
+	return l
+}
+
+// refreshInfo updates the computed cells of the entry line: next QSO
+// number, band, period, UTC time and the serial number to send.
+func (l *entryLine) refreshInfo() {
+	if l.editing != nil {
+		return // the cells show the QSO being edited
+	}
+	now := time.Now().UTC()
+	l.clock.SetText(now.Format("15:04"))
+	if n, start, end := l.v.ses.PeriodBounds(now); n > 0 {
+		l.periodInfo.SetText(fmt.Sprintf("P%d %s–%s", n, start.Format("15:04"), end.Format("15:04")))
+		if n != l.curPeriod {
+			l.curPeriod = n
+			if l.v.summary != nil {
+				l.v.summary.refresh() // highlight the new current period
+			}
+		}
+	}
+	qsos := l.v.ses.QSOs()
+	next := 1
+	if len(qsos) > 0 {
+		next = qsos[len(qsos)-1].ID + 1
+	}
+	l.qsoNr.SetText(strconv.Itoa(next))
+	e := l.entry()
+	b, ok := band.FromKHz(e.FreqKHz)
+	if !ok {
+		l.band.SetText("")
+		return
+	}
+	if b.Name != l.band.Text {
+		l.band.SetText(b.Name)
+		if l.v.bandmap != nil {
+			l.v.bandmap.refresh() // "Current band" follows the entry frequency
+		}
+	}
+	if l.curPeriod > 0 {
+		l.period.SetText(strconv.Itoa(l.curPeriod))
+	}
+	l.nr.SetText(fmt.Sprintf("%03d", l.v.ses.NextSerial(b.Name, e.Mode)))
+}
+
+// input makes an entry-line field wired to the contest keys.
+func (l *entryLine) input(allowed func(rune) bool, placeholder string) *fieldEntry {
+	e := newFieldEntry(allowed)
+	e.flat = true
+	e.SetPlaceHolder(placeholder)
+	e.onKey = l.key
+	e.onChord = l.v.runChord
+	e.onRune = l.rune
+	return e
+}
+
+// entry reads the entry line.
+func (l *entryLine) entry() app.Entry {
+	e := app.Entry{
+		Call:    strings.TrimSpace(l.call.Text),
+		RST:     strings.TrimSpace(l.rstSnt.Text),
+		RSTRcvd: strings.TrimSpace(l.rstRcv.Text),
+		Mode:    l.mode.Selected,
+	}
+	e.FreqKHz, _ = strconv.ParseFloat(strings.TrimSpace(l.freq.Text), 64)
+	value := func(name string) string {
+		if f := l.fields[name]; f != nil {
+			return strings.TrimSpace(f.Text)
+		}
+		return ""
+	}
+	e.Rcvd, e.RecInfo, e.RecInfo2, e.RecInfo3 = value("RCVD"), value("RECINFO"), value("RECINFO2"), value("RECINFO3")
+	return e
+}
+
+func (l *entryLine) firstEmptyMandatory() *fieldEntry {
+	for _, f := range l.mandatory {
+		if strings.TrimSpace(f.Text) == "" {
+			return f
+		}
+	}
+	return nil
+}
+
+// enterPressed is Enter Sends Message: with no call send CQ (F1); with a
+// call but no exchange send call + exchange (Ins) or, in S&P, my call
+// (F4); with everything filled send TU (+) or the exchange (F2) and log.
+func (l *entryLine) enterPressed() {
+	if l.editing != nil {
+		l.saveEdit()
+		return
+	}
+	e := l.entry()
+	if c, ok := app.ParseCommand(e.Call); ok {
+		l.call.SetText("")
+		l.v.runCommand(c)
+		return
+	}
+	if l.qsyFromCall(e.Call) {
+		return
+	}
+	if e.Call != "" {
+		l.fillReports()
+		e = l.entry()
+	}
+	if !l.v.esm {
+		l.v.logQSO(e)
+		return
+	}
+	running := l.v.st.Running()
+	switch {
+	case e.Call == "":
+		if running {
+			l.v.send("1")
+		}
+	case l.firstEmptyMandatory() != nil:
+		l.v.send(pick(running, "INS", "4"))
+		l.focus(l.firstEmptyMandatory())
+	default:
+		l.v.send(pick(running, "PLUS", "2"))
+		l.v.logQSO(e)
+	}
+}
+
+func pick(cond bool, a, b string) string {
+	if cond {
+		return a
+	}
+	return b
+}
+
+func (l *entryLine) nextField() {
+	focused := l.v.u.Window.Canvas().Focused()
+	if focused == l.call && l.call.Text != "" {
+		l.fillReports()
+	}
+	for i, f := range l.order {
+		if f == focused {
+			l.focus(l.order[(i+1)%len(l.order)])
+			return
+		}
+	}
+	l.focusCall()
+}
+
+func (l *entryLine) focus(f *fieldEntry) { l.v.u.Window.Canvas().Focus(f) }
+func (l *entryLine) focusCall()          { l.focus(l.call) }
+
+// fillReports puts the mode's default report (599, 59) into empty RST
+// fields when the cursor leaves the call.
+func (l *entryLine) fillReports() {
+	def := scoring.DefaultRST(l.mode.Selected)
+	for _, f := range []*fieldEntry{l.rstSnt, l.rstRcv} {
+		if strings.TrimSpace(f.Text) == "" {
+			f.SetText(def)
+		}
+	}
+}
+
+// followMode swaps default reports when the mode changes (599 ↔ 59);
+// reports the operator typed are kept.
+func (l *entryLine) followMode() {
+	old, def := scoring.DefaultRST(l.lastMode), scoring.DefaultRST(l.mode.Selected)
+	l.lastMode = l.mode.Selected
+	for _, f := range []*fieldEntry{l.rstSnt, l.rstRcv} {
+		if f.Text == old {
+			f.SetText(def)
+		}
+	}
+}
+
+// qsyFromCall handles a frequency typed in the call field followed by
+// Enter (e.g. 3525): it sets the entry frequency and tunes radio 1.
+func (l *entryLine) qsyFromCall(call string) bool {
+	if call == "" || strings.Trim(call, "0123456789") != "" {
+		return false
+	}
+	khz, _ := strconv.ParseFloat(call, 64)
+	if _, ok := band.FromKHz(khz); !ok {
+		l.setStatus(fmt.Sprintf("%s kHz is not in an amateur band", call))
+		return true // digits only: never a callsign
+	}
+	l.call.SetText("")
+	l.qsy(khz)
+	return true
+}
+
+// qsy sets the entry frequency and tunes radio 1 there.
+func (l *entryLine) qsy(khz float64) {
+	l.freq.SetText(fmt.Sprintf("%.1f", khz))
+	if b, ok := band.FromKHz(khz); ok {
+		l.setStatus(fmt.Sprintf("%.1f kHz, %s m", khz, b.Name))
+	}
+	if err := l.v.st.QSY(1, khz, ""); err != nil && !errors.Is(err, app.ErrNoRadio) {
+		l.setStatus(err.Error())
+	}
+	l.focusCall()
+}
+
+// cycleMode steps through the contest's modes (Ctrl+F1 / Ctrl+F2).
+func (l *entryLine) cycleMode(dir int) {
+	opts := l.mode.Options
+	i := l.mode.SelectedIndex() + dir
+	l.mode.SetSelectedIndex((i + len(opts)) % len(opts))
+}
+
+// fieldsInOrder lists every text field of the entry line.
+func (l *entryLine) fieldsInOrder() []*fieldEntry {
+	return append([]*fieldEntry{l.call, l.rstSnt, l.rstRcv}, l.order[1:]...)
+}
+
+// initialize is Initialize QSO (F11, Alt+W): wipe the entry line,
+// remembering it for Restore QSO.
+func (l *entryLine) initialize() {
+	if l.editing != nil {
+		l.endEdit() // Ctrl+W while editing cancels the edit
+		return
+	}
+	if l.call.Text != "" {
+		l.wiped = nil
+		for _, f := range l.fieldsInOrder() {
+			l.wiped = append(l.wiped, f.Text)
+		}
+	}
+	l.wipe()
+}
+
+// restore brings back the entry line wiped by the last Initialize QSO
+// (Ctrl+Z).
+func (l *entryLine) restore() {
+	if l.wiped == nil {
+		l.setStatus("nothing to restore")
+		return
+	}
+	for i, f := range l.fieldsInOrder() {
+		if i < len(l.wiped) {
+			f.SetText(l.wiped[i])
+		}
+	}
+	l.wiped = nil
+	l.focusCall()
+}
+
+// wipe clears the entry line (Alt-W).
+func (l *entryLine) wipe() {
+	for _, f := range l.fieldsInOrder() {
+		f.SetText("")
+	}
+	l.refreshInfo()
+	l.info.Segments = nil
+	l.info.Refresh()
+	l.v.showCheck(app.CheckResult{})
+	l.setStatus("")
+	l.focusCall()
+}
+
+func (l *entryLine) setStatus(s string) { l.status.SetText(s) }
+
+// setRadio follows the radio frequency and mode unless the operator is
+// typing a frequency.
+func (l *entryLine) setRadio(khz float64, mode string) {
+	if l.v.u.Window.Canvas().Focused() != l.freq {
+		l.freq.SetText(fmt.Sprintf("%.1f", khz))
+	}
+	for _, m := range l.mode.Options {
+		if m == mode && l.mode.Selected != mode {
+			l.mode.SetSelected(mode)
+		}
+	}
+}
+
+// scheduleCheck runs the dupe/mult/partial check 150 ms after the call
+// stops changing.
+func (l *entryLine) scheduleCheck() {
+	l.checkSeq++
+	if l.editing != nil {
+		return
+	}
+	seq := l.checkSeq
+	if text := strings.TrimSpace(l.call.Text); len(text) < 2 || strings.Trim(text, "0123456789") == "" {
+		// too short, or a frequency being typed (QSY with Enter)
+		l.showCheck(app.CheckResult{})
+		return
+	}
+	l.v.u.runAfter(150*time.Millisecond, func() {
+		fyne.Do(func() {
+			if seq == l.checkSeq {
+				l.showCheck(l.v.ses.Check(l.entry()))
+			}
+		})
+	})
+}
+
+func (l *entryLine) showCheck(r app.CheckResult) {
+	var segs []widget.RichTextSegment
+	add := func(text string, color fyne.ThemeColorName, bold bool) {
+		if len(segs) > 0 {
+			segs = append(segs, &widget.TextSegment{Text: "  ·  ", Style: widget.RichTextStyleInline})
+		}
+		st := widget.RichTextStyleInline
+		st.ColorName, st.TextStyle = color, fyne.TextStyle{Bold: bold, Monospace: true}
+		segs = append(segs, &widget.TextSegment{Text: text, Style: st})
+	}
+	if r.Dupe {
+		add("DUPE", theme.ColorNameError, true)
+	}
+	if len(r.NewMults) > 0 {
+		add("NEW MULT "+strings.Join(r.NewMults, " "), theme.ColorNameSuccess, true)
+	}
+	if r.Invalid != "" {
+		add(r.Invalid, theme.ColorNameError, true)
+	}
+	if r.Country != "" {
+		add(fmt.Sprintf("%s (%s) %s CQ%d ITU%d  %.0f°  %.0f km", r.Country, r.DXCC, r.Continent, r.CQZone, r.ITUZone, r.Bearing, r.DistanceKm), theme.ColorNameForeground, false)
+	}
+	if len(r.WorkedOn) > 0 {
+		add("worked: "+strings.Join(r.WorkedOn, ", "), theme.ColorNameForeground, false)
+	}
+	if r.Warning != "" {
+		add(r.Warning, theme.ColorNameWarning, true)
+	}
+	l.info.Segments = segs
+	l.info.Refresh()
+	if r.Dupe {
+		l.row.FillColor = dupeRowColor
+	} else {
+		l.row.FillColor = color.Transparent
+	}
+	l.row.Refresh()
+	l.v.showCheck(r)
+	l.v.lookup.follow(r.Call)
+	l.rateCall(r.Call)
+	l.pts.SetText("")
+	l.mult.SetText(strings.Join(r.NewMults, " "))
+	l.az.SetText("")
+	if r.Country != "" {
+		l.pts.SetText(strconv.FormatFloat(r.Points, 'f', -1, 64))
+		l.az.SetText(strconv.Itoa(int(r.Bearing + 0.5)))
+	}
+	for name, v := range r.Prefill {
+		if f := l.fields[name]; f != nil && f.Text == "" {
+			f.SetText(v)
+		}
+	}
+}
+
+// rateDelay is how long the call must stay unchanged, after the check,
+// before it is rated; QRZ.com / HamQTH are not asked for half-typed calls.
+const rateDelay = 500 * time.Millisecond
+
+// rateCall rates the entry call against the check partials list and the
+// lookup service and shows the result as the entry row's border: at once
+// from a saved lookup answer, then again after asking the service in the
+// background. Without a saved answer the border is clear meanwhile.
+func (l *entryLine) rateCall(call string) {
+	l.setRating(app.RatingNone)
+	if call == "" || l.editing != nil {
+		return
+	}
+	if r, ok := l.v.st.RateCallCached(call); ok {
+		l.setRating(r)
+	}
+	seq := l.checkSeq
+	l.v.u.runAfter(rateDelay, func() {
+		fyne.Do(func() {
+			if seq != l.checkSeq {
+				return
+			}
+			st := l.v.st
+			l.v.u.runTask(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				rating := st.RateCall(ctx, call)
+				fyne.Do(func() {
+					if seq == l.checkSeq {
+						l.setRating(rating)
+					}
+				})
+			})
+		})
+	})
+}
+
+// setRating draws the call rating as a thin border around the entry row.
+func (l *entryLine) setRating(r app.CallRating) {
+	l.rating = r
+	l.row.StrokeColor = ratingBorder(r)
+	l.row.StrokeWidth = 0
+	if r != app.RatingNone {
+		l.row.StrokeWidth = 1.5
+	}
+	l.row.Refresh()
+}
+
+// ratingBorder is the border colour for a call rating: the theme's
+// success, warning or error colour at 60 % opacity, so the border stays
+// a hint next to the dupe fill and the check colours.
+func ratingBorder(r app.CallRating) color.Color {
+	var name fyne.ThemeColorName
+	switch r {
+	case app.RatingKnown:
+		name = theme.ColorNameSuccess
+	case app.RatingPartly:
+		name = theme.ColorNameWarning
+	case app.RatingUnknown:
+		name = theme.ColorNameError
+	default:
+		return color.Transparent
+	}
+	c := color.NRGBAModel.Convert(theme.Color(name)).(color.NRGBA)
+	c.A = 0x99
+	return c
+}
+
+// ---- log view actions used by the entry line and the menus ----
+
+// send transmits a function key message in the background; CW keyers
+// block while sending.
+func (v *logView) send(key string) {
+	e := v.entry.entry()
+	v.u.runTask(func() {
+		text, err := v.st.SendMessage(key, e)
+		text = macro.Display(text)
+		fyne.Do(func() {
+			if err != nil {
+				v.entry.setStatus(err.Error() + " — " + text)
+			} else {
+				v.entry.setStatus(text)
+			}
+		})
+	})
+}
+
+// logQSO logs the entry, taking frequency and mode from radio 1 when the
+// entry line has none.
+func (v *logView) logQSO(e app.Entry) {
+	if _, err := v.st.LogEntry(e); err != nil {
+		v.entry.setStatus(err.Error())
+		return
+	}
+	v.entry.wipe()
+}
+
+func (v *logView) logOnly() {
+	if v.entry.editing != nil {
+		v.entry.saveEdit()
+		return
+	}
+	v.logQSO(v.entry.entry())
+}
+
+// tuAndLog is the + key: send TU and log.
+func (v *logView) tuAndLog() {
+	if v.entry.editing != nil {
+		v.entry.saveEdit()
+		return
+	}
+	e := v.entry.entry()
+	v.send("PLUS")
+	v.logQSO(e)
+}
+
+func (v *logView) abort() {
+	if v.repeating {
+		v.setRepeat(false)
+	}
+	v.st.Abort()
+	v.entry.setStatus("TX stopped")
+}
+
+func (v *logView) speed(delta int) {
+	wpm, err := v.st.AdjustSpeed(delta)
+	if err != nil {
+		v.entry.setStatus(err.Error())
+		return
+	}
+	v.entry.setStatus(fmt.Sprintf("%d WPM", wpm))
+}
+
+func (v *logView) spotEntry() {
+	e := v.entry.entry()
+	if err := v.st.Spot(e.Call, e.FreqKHz, ""); err != nil {
+		v.entry.setStatus(err.Error())
+		return
+	}
+	v.entry.setStatus("spotted " + e.Call)
+}
+
+// showInfo puts a plain message in the info line below the entry line.
+func (l *entryLine) showInfo(text string) {
+	l.info.Segments = nil
+	if text != "" {
+		st := widget.RichTextStyleInline
+		st.ColorName, st.TextStyle = theme.ColorNamePrimary, fyne.TextStyle{Bold: true}
+		l.info.Segments = []widget.RichTextSegment{&widget.TextSegment{Text: text, Style: st}}
+	}
+	l.info.Refresh()
+}

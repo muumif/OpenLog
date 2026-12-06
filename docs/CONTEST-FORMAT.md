@@ -1,0 +1,275 @@
+# OpenLog contest definition format
+
+OpenLog's own contest definitions are YAML files in `contests/`, one per
+contest, built into the program. This page is the reference for writing
+them. The format version is **1**. [CONTEST-FILES.md](CONTEST-FILES.md)
+covers where contest files are found, the built-in definitions and the
+engine keys a file is lowered into.
+
+## Ground rules for contributors
+
+- **Write from the sponsor's rules.** Read the current published rules (link
+  them in `rules:`) and put the date you checked them in `checked:`. Do not
+  copy or transcribe another logger's definition file. Contest rules are
+  facts you may use; another program's file is someone else's work.
+- **Licence.** Definitions are CC BY 4.0 (`contests/LICENSE`); start every
+  file with `# SPDX-License-Identifier: CC-BY-4.0`.
+- **Check your work.** `openlog validate` must report 0 errors.
+  `go test ./internal/contest/` compiles every shipped file. Add a few
+  hand-worked QSOs to `TestDefinitionRules` (`internal/app/rules_test.go`)
+  and check the points and multipliers against the rules.
+- **File name.** `<id>.yaml`, where `id` is lower case (`cqww`, `arrldx`).
+
+Unknown keys are errors, reported with their line number, so a typo never
+goes unnoticed.
+
+## Example
+
+```yaml
+# SPDX-License-Identifier: CC-BY-4.0
+format: 1
+id: cqww
+name: CQ World Wide
+group: DX
+web: https://www.cqww.com/
+rules: https://www.cqww.com/rules/
+checked: 2026-10-30
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band
+min_off_time: 60m
+
+sent: [rst]
+exchange:
+  - {id: zone, label: Zone, kind: cq_zone, required: true, copy: true, max_length: 2,
+     check: '0?[1-9]|[1-3][0-9]|40'}
+
+points:
+  - {when: {dest: {country: same}}, points: 0}
+  - {when: {my: {continent: NA}, dest: {continent: NA}}, points: 2}
+  - {when: {dest: {continent: same}}, points: 1}
+  - {points: 3}
+
+multipliers:
+  - {name: Countries, kind: country, per: band, skip: {dest: {call: {match: '/MM$'}}}}
+  - {name: Zones, kind: cq_zone, field: zone, per: band}
+
+cabrillo:
+  contest: 'CQ-WW-{mode}'
+  qso: [freq, mode, date, time, mycall, rst, cq_zone, call, rst_rcvd, zone, transmitter]
+```
+
+## Top-level keys
+
+| Key | Meaning |
+|---|---|
+| `format` | Always `1`. |
+| `id` | Lower case id, the same as the file name. |
+| `name` | The contest's name, stored in log headers. |
+| `aliases` | Other names of the contest (e.g. in older log headers); a log whose header names one of them opens with this definition. |
+| `group`, `web`, `rules`, `checked` | Group in the contest list, home page, rules URL, date the rules were last checked. |
+| `country_list` | Country list for `country` fields and multipliers: `wae` (default: DXCC entities plus the WAE list's extra European countries, as CQ and DARC contests use) or `dxcc` (DXCC entities only). |
+| `bands` | Band names (`160` … `10`, `6`, `2`, `70CM` …). |
+| `modes` | `CW`, `SSB`, `RTTY`, `FT8` … |
+| `dupes` | Once per `contest`, `band` (default), `mode`, `band_mode`, `period`, `period_band`, `period_mode`, `period_band_mode`. |
+| `dupe_window` | Re-working is allowed after this time, e.g. `30m`. |
+| `portable_distinct` | `true`: K1ABC and K1ABC/P are different stations. |
+| `min_off_time` | Shortest off time, e.g. `60m`. |
+| `first_serial` | First serial number sent (default 1). |
+| `periods` | `{count, length, first_hour, contest}`: `count` periods of `length` (or as many as fit in `contest`), following the clock. `first_hour` is the UTC start hour; omit it for contests that start at a local time (the contest then starts at the period boundary before the first QSO, e.g. 07:30 for a 09:30 local start with 15-minute periods). |
+| `sent` | Which sent items are log columns: `rst`, `serial`. |
+| `exchange` | Up to 4 received fields (below). |
+| `points`, `band_factor` | QSO points (below); `band_factor: {160: 2}` multiplies the points per band. |
+| `multipliers` | Up to 3 multipliers (below). |
+| `list` | The contest's multiplier list (below). |
+| `score` | `points * mults` (default), `points` (no multipliers), or an expression. |
+| `score_by` | Summary rows: `band` (default), `mode`, `band_mode`, `period`, … |
+| `messages` | Function key messages (below). |
+| `cabrillo`, `adif`, `livescore` | Export settings (below). |
+
+## Exchange fields
+
+```yaml
+exchange:
+  - id: zone            # name used everywhere else in the file (dest.zone, {zone}, field: zone)
+    label: Zone         # column caption (default: id)
+    kind: cq_zone       # serial, cq_zone, itu_zone, grid, grid4, list, name, text, continent
+    required: true
+    numeric: true
+    copy: true          # prefill from an earlier QSO with the station
+    hidden: false
+    slash: false        # allow "/" in the field
+    max_length: 2
+    min_length: 1
+    check: '[0-9]+'     # one or a list of regexes; the whole value must match one
+    in_list: true       # or be in the multiplier list
+    format: 'pad2(field_value)'   # expression that rewrites the value
+```
+
+`kind_by` instead of `kind` picks the kind by condition (the first that holds):
+
+```yaml
+    kind_by:
+      - {when: {my: {country: [K, VE]}}, kind: text}
+      - {kind: list}
+```
+
+Exchange ids must not be built-in names (`call`, `rst`, `serial`, `name`,
+`state`, `exchange` …); loading tells you if one is.
+
+## Conditions
+
+`when` (points), `skip` and `rules` (multipliers), `valid_for` (list) and
+`kind_by` take a condition. A condition tests fields of your own station
+(`my`) and the worked station (`dest`), plus `band` and `mode`. All tests
+must hold. `any` holds when one of its conditions does, `not` negates, and
+`expr` is an expression (below).
+
+```yaml
+when:
+  my:   {continent: NA}
+  dest: {country: [K, VE], call: {match: '/MM$'}, continent: {not: EU}}
+  band: [160, 80, 40]
+  any:  [{dest: {zone: '05'}}, {dest: {zone: '06'}}]
+```
+
+A field test is a value (`NA`), a list of values (`[K, VE]`),
+`{match: regex}` (searched anywhere in the value, Go regex syntax), `same` or
+`different` (compared with the other station's field), or `{not: <test>}`.
+Values are compared upper case.
+
+**Own-station fields** (`my.`): `call`, `country`, `continent`, `cq_zone`,
+`itu_zone`, `prefix`, `call_area`, `exchange`, `state`, `grid`, `class`,
+`category`, `overlay`, `power`, `mode`, `station`, `name`.
+
+**Worked-station fields** (`dest.`): `call`, `country`, `continent`,
+`cq_zone`, `itu_zone`, `prefix`, `call_area` (from the call and the country
+file), `band`, `mode`, `hour`, `period` (the contest period, 0 without
+periods), `serial`, `station`, `operator`, and every exchange field by its id.
+
+`country` is the primary prefix of the country file entity (`K`, `VE`,
+`DL`, `KH6`).
+
+## Points
+
+The first rule whose `when` holds gives the QSO's points; a rule without
+`when` always holds. A QSO no rule matches scores 0, and a file without
+`points` gives 1 point per QSO.
+
+```yaml
+points:
+  - {when: {dest: {country: same}}, points: 0}
+  - {when: {band: [160, 80, 40]}, points: 6}
+  - {expr: 'max(1, ceil(qrb_km / 100))'}   # computed points
+  - {points: 3}
+```
+
+Negative points make the QSO invalid.
+
+## Multipliers
+
+```yaml
+multipliers:
+  - name: Countries     # shown in summaries and windows
+    kind: country       # see below
+    per: band           # contest (default), band, mode, band_mode, period, ...
+    skip: {dest: {call: {match: '/MM$'}}}     # these QSOs give no multiplier
+    rules:              # replace the value; the first that holds applies
+      - {when: {dest: {country: KH6}}, value: HI}
+      - {when: {dest: {zone: '01'}}, use: country}   # none, country, prefix, call_area, list
+    weight: {VE: 2}     # this multiplier counts twice
+    bonus: 0            # bonus points per multiplier
+    band_factor: {160: 2}
+    country_if_empty: false   # empty field: the country is the multiplier
+    quiet: false        # no "new multiplier" alert
+```
+
+| `kind` | Value |
+|---|---|
+| `country`, `continent`, `prefix`, `callsign`, `call_area` | from the worked call (WPX prefix rules for `prefix`) |
+| `exchange` | the exchange field `field:` as received |
+| `cq_zone`, `itu_zone` | the exchange field `field:` as a zone number |
+| `list` | the exchange field `field:` looked up in `list` (aliases resolve to the id) |
+| `expr` | the expression `expr:`; `field_value` is the exchange field `field:` (or `field: call`) |
+
+`field:` defaults to the first exchange field.
+
+## Multiplier list
+
+```yaml
+list:
+  - {id: CT, name: Connecticut, aliases: [CONN], group: W1}
+  - {id: ON, name: Ontario, valid_for: {dest: {country: VE}}}
+```
+
+## Messages
+
+```yaml
+messages:
+  run: {f1: 'CQ TEST {mycall}', f2: '{rst} {cq_zone}', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp:  {f1: '{mycall}', f2: '{rst} {cq_zone}'}
+```
+
+Keys: `f1`–`f7`, `ins`, `plus`. Names in braces: `mycall`, `call`,
+`corrected`, `rst`, `rst_rcvd`, `serial` (3 digits), `serial2` (2 digits),
+`serial_nopad`, `exchange_or_serial` (your exchange if you set one, else
+the serial: for contests where the host country sends a district and
+everyone else a serial), `cq_zone`,
+`itu_zone`, `country`, `exchange`, `state`, `grid`, `grid4`, `name`,
+`power`, `class`, `operator`, `freq`, `band`, `mode`, `time`, `log` (logs
+the QSO), `f1`–`f12` (sends that message), and exchange field ids.
+
+## Export
+
+```yaml
+cabrillo:
+  contest: 'CQ-WW-{mode}'    # CONTEST: header
+  location: state            # LOCATION: from the station's state or exchange
+  assisted: false            # leave out CATEGORY-ASSISTED
+  qso: [freq, mode, date, time, mycall, rst, cq_zone, call, rst_rcvd, zone, transmitter]
+adif:
+  CQZ: '{zone}'              # extra ADIF fields; values use message names
+livescore:
+  contest: CQ-WW             # default: the Cabrillo name without the mode
+  mults: [country, zone]     # multiplier types reported per multiplier
+```
+
+Cabrillo `qso` items: `freq`, `mode`, `date`, `time`, `mycall`, `call`,
+`rst` (sent), `rst_rcvd`, `serial` (sent), `exchange_or_serial`, `cq_zone`, `itu_zone`,
+`exchange`, `state`, `grid`, `grid4`, `name`, `power`, `class` (own station),
+`transmitter` (only for multi-transmitter logs), `points`, `period`, and
+exchange field ids (received).
+
+## Expressions
+
+`expr:` keys, `score` and `format` use the [expr language](https://expr-lang.org)
+(`a == b`, `a in [...]`, `x matches "re"`, `c ? a : b`, `max`, `min`,
+`ceil`, `floor`, `round`, `abs`, `upper`, `lower`, `trim`, `len` …). They
+can read:
+
+- `my.<field>` and `dest.<field>` as in conditions;
+- `value` (points before a computed rule), `qrb_km` (distance to the
+  worked station's grid), `field_value` (the field being formatted or the
+  `expr` multiplier's field);
+- in `score`: `points`, `qsos`, `mults`, `mult1`–`mult3`;
+- helpers: `last_letter`, `number_letter`, `pad2`, `pad3`, `canada13`,
+  `county_line`, `brazil_uf`, `oblast`, `ve_area`, `sarl_area`.
+
+Names are checked when the file loads; a misspelt name is an error.
+
+## How it runs
+
+The loader (`internal/contest/yaml.go`, `lower.go`) turns a file into the
+engine's key=value definition, which the scoring and export code reads.
+Expressions compile to programs the engine evaluates (`exprlang.go`).
+Definitions in `contests/` are built into the program. A YAML file in
+`contests/` beside the settings file replaces a built-in one with the
+same id, name or alias. `aliases:` also lets logs that name the contest
+differently (older names, earlier OpenLog versions) open.
+
+## Not in format 1
+
+Check windows, call-history (`DB_FILE`) columns, QTC, multi-single rules,
+EDI-specific settings, distance-table points and categories. Contests that
+need these keep using data-folder files.

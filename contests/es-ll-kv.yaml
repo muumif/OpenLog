@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from ERAÜ's "Eesti 2026.a.
+# LL-karikavõistluste juhend" (Estonian HF cup, one hour on 80 m).
+format: 1
+id: es-ll-kv
+name: ES-LL-KV
+aliases: [ESLLKV]
+group: ES
+web: https://erau.ee/et/es-ll-kv
+rules: https://erau.ee/images/LL/ES%20LL%20KV%20reeglid.pdf
+checked: 2026-10-30
+
+bands: [80]
+modes: [CW, SSB]
+# Four 15-minute periods from 10:00 Estonian time (4.3); each station
+# once per period in each mode (4.4).
+periods: {count: 4, length: 15m, contest: 60m}
+dupes: period_mode
+
+sent: [rst, serial]               # RS(T) + serial from 001 (4.6)
+exchange:
+  - id: nr
+    label: Nr
+    kind: serial
+    required: true
+    numeric: true
+    max_length: 4
+    check: '[0-9]+'
+
+points:                            # CW 2, SSB 1 (5.1)
+  - {when: {mode: CW}, points: 2}
+  - {points: 1}
+
+score: points                      # the sum of QSO points (5.1)
+
+messages:
+  run:
+    f1: 'CQ TEST {mycall} {mycall} TEST'
+    f2: '{rst} {serial}'
+    f3: 'TU {mycall}'
+    f4: '{mycall}'
+    f5: '{call}'
+    f6: 'NR?'
+    f7: '?'
+    ins: '{call} {f2}'
+    plus: '{f3}{log}'
+  sp:
+    f1: '{mycall}'
+    f2: '{rst} {serial}'
+    f3: 'TU'
+
+cabrillo:
+  contest: ES-LL-KV
+  qso: [freq, mode, date, time, mycall, rst, serial, call, rst_rcvd, nr]

@@ -1,0 +1,635 @@
+package desktop
+
+import (
+	"fmt"
+	"image/color"
+	"strings"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/band"
+	"github.com/muumif/openlog/internal/cluster"
+	"github.com/muumif/openlog/internal/network"
+	"github.com/muumif/openlog/internal/scoring"
+)
+
+// Check window colours: calls not in
+// the log in white, calls needed on this band/mode in lime, dupes in dark
+// red, on a steel blue background. Calls in the log use the bold font.
+var (
+	checkBackground = color.NRGBA{0x46, 0x82, 0xb4, 0xff}
+	checkColors     = map[app.CallStatus]color.Color{
+		app.CallNotWorked: color.White,
+		app.CallNeeded:    color.NRGBA{0x00, 0xff, 0x00, 0xff},
+		app.CallDupe:      color.NRGBA{0x8b, 0x00, 0x00, 0xff},
+	}
+)
+
+// tapCell is a text cell of the check windows, on an optional background
+// and padded by pad; tapping it calls onTap when set.
+type tapCell struct {
+	widget.BaseWidget
+	bg    *canvas.Rectangle // nil for none
+	text  *canvas.Text
+	pad   fyne.Layout
+	onTap func()
+}
+
+func newTapCell(text *canvas.Text, bg *canvas.Rectangle, pad fyne.Layout, tap func()) *tapCell {
+	c := &tapCell{bg: bg, text: text, pad: pad, onTap: tap}
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+func (c *tapCell) Tapped(*fyne.PointEvent) {
+	if c.onTap != nil {
+		c.onTap()
+	}
+}
+
+func (c *tapCell) CreateRenderer() fyne.WidgetRenderer {
+	var o fyne.CanvasObject = container.New(c.pad, c.text)
+	if c.bg != nil {
+		o = container.NewStack(c.bg, o)
+	}
+	return widget.NewSimpleRenderer(o)
+}
+
+// newCallCell is a callsign in a check window, coloured by its status;
+// tapping it puts the call in the entry line.
+func newCallCell(call string, st app.CallStatus, tap func()) *tapCell {
+	t := canvas.NewText(call, checkColors[st])
+	t.TextStyle = fyne.TextStyle{Monospace: true, Bold: st != app.CallNotWorked}
+	return newTapCell(t, nil, layout.NewCustomPaddedLayout(1, 1, theme.Padding(), 0), tap)
+}
+
+// callFlow lays callsigns out like the check windows: fixed-width
+// columns, as many as fit the window, in tight rows.
+type callFlow struct {
+	cell  fyne.Size
+	width float32 // width at the last layout, for MinSize
+}
+
+func newCallFlow() *callFlow {
+	t := canvas.NewText("WWWWWWWWWW", color.White) // ten characters, the longest usual call
+	t.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+	s := t.MinSize()
+	return &callFlow{cell: fyne.NewSize(s.Width+2*theme.Padding(), s.Height+2)}
+}
+
+func (l *callFlow) columns(width float32) int { return max(1, int(width/l.cell.Width)) }
+
+func (l *callFlow) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	l.width = size.Width
+	n := l.columns(size.Width)
+	for i, o := range objs {
+		o.Move(fyne.NewPos(float32(i%n)*l.cell.Width, float32(i/n)*l.cell.Height))
+		o.Resize(l.cell)
+	}
+}
+
+func (l *callFlow) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	width := l.width
+	if width == 0 {
+		width = 3 * l.cell.Width
+	}
+	n := l.columns(width)
+	return fyne.NewSize(l.cell.Width, float32((len(objs)+n-1)/n)*l.cell.Height)
+}
+
+// textTable lays text out in rows of a fixed number of columns, each as
+// wide as its widest cell and each row as tall as the text: a compact
+// table like the summary.
+type textTable struct{ cols int }
+
+const textTableGap = 14
+
+func (l textTable) measure(objs []fyne.CanvasObject) (widths []float32, rowH float32) {
+	widths = make([]float32, l.cols)
+	for i, o := range objs {
+		s := o.MinSize()
+		widths[i%l.cols] = max(widths[i%l.cols], s.Width)
+		rowH = max(rowH, s.Height)
+	}
+	return widths, rowH + 2
+}
+
+func (l textTable) Layout(objs []fyne.CanvasObject, _ fyne.Size) {
+	widths, rowH := l.measure(objs)
+	x, pad := float32(0), theme.Padding()
+	for i, o := range objs {
+		c := i % l.cols
+		if c == 0 {
+			x = pad
+		}
+		o.Move(fyne.NewPos(x, pad+float32(i/l.cols)*rowH))
+		o.Resize(fyne.NewSize(widths[c], rowH))
+		x += widths[c] + textTableGap
+	}
+}
+
+func (l textTable) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	widths, rowH := l.measure(objs)
+	w := 2 * theme.Padding()
+	for _, cw := range widths {
+		w += cw + textTableGap
+	}
+	rows := (len(objs) + l.cols - 1) / l.cols
+	return fyne.NewSize(w, float32(rows)*rowH+2*theme.Padding())
+}
+
+// callGrid makes a coloured cell per callsign.
+func callGrid(v *logView, calls []string, status map[string]app.CallStatus) []fyne.CanvasObject {
+	const limit = 60
+	if len(calls) > limit {
+		calls = calls[:limit]
+	}
+	out := make([]fyne.CanvasObject, 0, len(calls))
+	for _, c := range calls {
+		out = append(out, newCallCell(c, status[c], func() {
+			v.entry.call.SetText(c)
+			v.entry.focusCall()
+		}))
+	}
+	return out
+}
+
+// ---- check partials / check N+1 ----
+
+// checkPanel is one check window: coloured callsigns on a steel blue
+// background.
+type checkPanel struct {
+	v       *logView
+	grid    *fyne.Container
+	scroll  *container.Scroll
+	content fyne.CanvasObject
+}
+
+func newCheckPanel(v *logView) *checkPanel {
+	p := &checkPanel{v: v, grid: container.New(newCallFlow())}
+	p.scroll = container.NewVScroll(p.grid)
+	p.content = container.NewStack(canvas.NewRectangle(checkBackground), p.scroll)
+	return p
+}
+
+func (p *checkPanel) show(calls []string, status map[string]app.CallStatus) {
+	p.grid.Objects = callGrid(p.v, calls, status)
+	p.scroll.Refresh() // re-lay out from the scroll down: the grid's height changed
+}
+
+// partialCalls lists the log's matches first, then the Super Check
+// Partial ones, without repeats.
+func partialCalls(r app.CheckResult) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, list := range [][]string{r.InLog, r.Partials} {
+		for _, c := range list {
+			if !seen[c] {
+				seen[c] = true
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// ---- summary ----
+
+type summaryPanel struct {
+	v       *logView
+	grid    *fyne.Container
+	content fyne.CanvasObject
+}
+
+func newSummaryPanel(v *logView) *summaryPanel {
+	p := &summaryPanel{v: v, grid: container.New(textTable{cols: 1})}
+	p.content = container.NewScroll(container.NewVBox(p.grid))
+	return p
+}
+
+func (p *summaryPanel) refresh() {
+	sum := p.v.ses.Summary()
+	head := append(append([]string{"", "QSOs", "Dupes"}, sum.MultNames...), "Points", "Avg")
+	text := func(s string, col color.Color, bold bool) fyne.CanvasObject {
+		t := canvas.NewText(s, col)
+		t.Alignment = fyne.TextAlignTrailing
+		t.TextStyle = fyne.TextStyle{Monospace: true, Bold: bold}
+		return t
+	}
+	fg, primary := theme.Color(theme.ColorNameForeground), theme.Color(theme.ColorNamePrimary)
+	cells := []fyne.CanvasObject{}
+	for _, h := range head {
+		cells = append(cells, text(h, primary, true))
+	}
+	rows := append(sum.Rows, sum.Total)
+	cur := ""
+	if n := p.v.entry.curPeriod; n > 0 {
+		cur = scoring.PeriodLabel(n)
+	}
+	for i, r := range rows {
+		current := cur != "" && (r.Key == cur || strings.HasPrefix(r.Key, cur+" "))
+		vals := []string{r.Key, fmt.Sprint(r.QSOs), fmt.Sprint(r.Dupes)}
+		for _, m := range r.Mults {
+			vals = append(vals, fmt.Sprintf("%.0f", m))
+		}
+		vals = append(vals, fmt.Sprintf("%.0f", r.Points), fmt.Sprintf("%.2f", r.AveragePoints()))
+		col := fg
+		if current {
+			col = primary // the period now running
+		}
+		for _, s := range vals {
+			cells = append(cells, text(s, col, i == len(rows)-1 || current))
+		}
+	}
+	p.grid.Layout = textTable{cols: len(head)}
+	p.grid.Objects = cells
+	p.content.Refresh()
+	p.v.setScore(sum.Score)
+}
+
+// ---- rate ----
+
+type ratePanel struct {
+	v       *logView
+	box     *fyne.Container
+	content fyne.CanvasObject
+}
+
+func newRatePanel(v *logView) *ratePanel {
+	p := &ratePanel{v: v, box: container.NewVBox()}
+	p.content = container.NewScroll(p.box)
+	return p
+}
+
+// refresh redraws the caption / value lines with a separator before
+// each group. The values are right-aligned by leading spaces in monospace
+// (Fyne does not measure trailing spaces, so captions are not padded).
+func (p *ratePanel) refresh() {
+	if w := p.v.wm.byID[winRate]; w == nil || w.win == nil {
+		return
+	}
+	rows := p.v.ses.Rate(time.Now().UTC()).Rows()
+	width := 0
+	for _, r := range rows {
+		width = max(width, len(r.Label)+len(r.Value)+1)
+	}
+	fg := theme.Color(theme.ColorNameForeground)
+	p.box.Objects = nil
+	for i, r := range rows {
+		if r.Group && i > 0 {
+			p.box.Add(widget.NewSeparator())
+		}
+		label := canvas.NewText(r.Label, fg)
+		value := canvas.NewText(strings.Repeat(" ", width-len(r.Label)-len(r.Value))+r.Value, fg)
+		label.TextStyle = fyne.TextStyle{Monospace: true}
+		value.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+		p.box.Add(container.NewHBox(label, value))
+	}
+	p.content.Refresh()
+}
+
+// ---- multipliers (worked DXCC / zones / custom lists) ----
+
+type multsPanel struct {
+	v       *logView
+	acc     *widget.Accordion
+	content fyne.CanvasObject
+}
+
+func newMultsPanel(v *logView) *multsPanel {
+	p := &multsPanel{v: v, acc: widget.NewAccordion()}
+	p.acc.MultiOpen = true
+	p.content = container.NewVScroll(p.acc)
+	return p
+}
+
+// refresh rebuilds the lists, keeping the sections the operator opened;
+// the first one starts open.
+func (p *multsPanel) refresh() {
+	open := map[int]bool{}
+	for i, it := range p.acc.Items {
+		open[i] = it.Open
+	}
+	first := len(p.acc.Items) == 0
+	var items []*widget.AccordionItem
+	for i, t := range p.v.ses.WorkedMults() {
+		worked := 0
+		cells := make([]fyne.CanvasObject, 0, len(t.Values))
+		for _, val := range t.Values {
+			c := theme.Color(theme.ColorNameSuccess) // still needed
+			if len(val.Bands) > 0 {
+				worked++
+				c = theme.Color(theme.ColorNameForeground)
+			}
+			txt := canvas.NewText(val.Value, c)
+			txt.TextStyle.Monospace = true
+			cells = append(cells, txt)
+		}
+		title := fmt.Sprintf("%s  %d/%d", t.Name, worked, len(t.Values))
+		it := widget.NewAccordionItem(title, container.NewGridWithColumns(8, cells...))
+		it.Open = open[i] || first && i == 0
+		items = append(items, it)
+	}
+	p.acc.Items = items
+	p.acc.Refresh()
+}
+
+// ---- band map ----
+
+// bandmapPanel lists cluster and network spots for one band, coloured by
+// what they are worth (new multiplier, needed, dupe).
+type bandmapPanel struct {
+	v       *logView
+	band    *widget.Select
+	list    *widget.List
+	empty   *widget.Label
+	spots   []cluster.Entry
+	radio   string // band of radio 1 when a radio is connected
+	content fyne.CanvasObject
+}
+
+// The band choices besides the contest bands.
+const (
+	currentBand = "Current band" // radio 1's band, else the entry frequency's
+	allBands    = "All bands"
+)
+
+func newBandmapPanel(v *logView) *bandmapPanel {
+	p := &bandmapPanel{v: v}
+	bands := append([]string{currentBand, allBands}, v.ses.Def.Bands()...)
+	p.band = widget.NewSelect(bands, func(string) { p.refresh() })
+	p.band.Selected = currentBand
+	p.list = widget.NewList(
+		func() int { return len(p.spots) },
+		func() fyne.CanvasObject {
+			t := canvas.NewText("", color.Black)
+			t.TextStyle.Monospace = true
+			return t
+		},
+		func(i widget.ListItemID, o fyne.CanvasObject) {
+			s := p.spots[i]
+			t := o.(*canvas.Text)
+			t.Text = fmt.Sprintf("%8.1f  %-10s %s  %s", s.FreqKHz, s.Call, s.Time.UTC().Format("15:04"), s.Spotter)
+			t.TextStyle.Bold = s.Status == cluster.StatusMult
+			t.Color = spotColor(s.Status)
+			t.Refresh()
+		},
+	)
+	// Selecting a spot tunes radio 1 and puts the call in the entry line.
+	p.list.OnSelected = func(i widget.ListItemID) {
+		s := p.spots[i]
+		p.list.UnselectAll()
+		if rd := v.st.Radios[0]; rd != nil {
+			if err := rd.SetFreq(0, s.FreqKHz*1000); err != nil {
+				v.entry.setStatus(err.Error())
+			}
+		}
+		v.entry.freq.SetText(fmt.Sprintf("%.1f", s.FreqKHz))
+		v.entry.call.SetText(s.Call)
+		v.entry.focusCall()
+	}
+	p.empty = widget.NewLabel("")
+	p.empty.Wrapping = fyne.TextWrapWord
+	p.empty.Importance = widget.LowImportance
+	p.content = container.NewBorder(p.band, nil, nil, nil, container.NewStack(p.list, container.NewVBox(p.empty)))
+	return p
+}
+
+func spotColor(s cluster.Status) color.Color {
+	switch s {
+	case cluster.StatusMult:
+		return theme.Color(theme.ColorNameSuccess)
+	case cluster.StatusDupe, cluster.StatusInvalid:
+		return theme.Color(theme.ColorNameDisabled)
+	}
+	return theme.Color(theme.ColorNameForeground)
+}
+
+// setRadioBand records radio 1's band and reports whether the shown band
+// changed.
+func (p *bandmapPanel) setRadioBand(band string) bool {
+	changed := p.radio != band && p.band.Selected == currentBand
+	p.radio = band
+	return changed
+}
+
+// shownBand is the band the "Current band" choice stands for: radio 1's,
+// else the entry frequency's, else the contest's first band.
+func (p *bandmapPanel) shownBand() string {
+	if p.radio != "" {
+		return p.radio
+	}
+	if b, ok := band.FromKHz(p.v.entry.entry().FreqKHz); ok {
+		return b.Name
+	}
+	if bands := p.v.ses.Def.Bands(); len(bands) > 0 {
+		return bands[0]
+	}
+	return ""
+}
+
+func (p *bandmapPanel) refresh() {
+	b := p.band.Selected
+	switch b {
+	case allBands:
+		p.spots = p.v.st.BandMap.All()
+	case currentBand, "":
+		b = p.shownBand()
+		fallthrough
+	default:
+		p.spots = p.v.st.BandMap.Band(b, cluster.ByFrequency)
+	}
+	p.list.Refresh()
+	switch {
+	case len(p.spots) > 0:
+		p.empty.Hide()
+	case len(p.v.st.BandMap.All()) == 0:
+		p.empty.SetText("No spots yet. Connect to a DX cluster (Spots → Connect to cluster).")
+		p.empty.Show()
+	default:
+		p.empty.SetText(fmt.Sprintf("No spots on %s m. Choose All bands to see the others.", b))
+		p.empty.Show()
+	}
+}
+
+// ---- DX cluster ----
+
+// clusterPanel is the DX cluster window: a searchable list of the
+// built-in nodes (like the contest search), connect / disconnect, the
+// node's output and a command line.
+type clusterPanel struct {
+	v        *logView
+	search   *widget.Entry
+	list     *widget.List
+	nodes    []cluster.Node
+	shown    []cluster.Node
+	selected string // node name, or host:port typed in the search box
+	state    *widget.Label
+	cmd      *widget.Entry
+	output   *widget.Label
+	scroll   *container.Scroll
+	lines    []string
+	content  fyne.CanvasObject
+}
+
+const clusterLines = 300
+
+func newClusterPanel(v *logView) *clusterPanel {
+	p := &clusterPanel{v: v}
+	p.nodes = cluster.Nodes
+	p.search = widget.NewEntry()
+	p.search.SetPlaceHolder("Search cluster nodes, or type host:port")
+	p.search.OnChanged = p.filter
+	p.search.OnSubmitted = func(string) { p.connect(p.selected) }
+	p.list = widget.NewList(
+		func() int { return len(p.shown) },
+		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func(i widget.ListItemID, o fyne.CanvasObject) {
+			n := p.shown[i]
+			o.(*widget.Label).SetText(fmt.Sprintf("%s  —  %s:%d", n.Name, n.Host, n.Port))
+		},
+	)
+	p.list.OnSelected = func(i widget.ListItemID) { p.selected = p.shown[i].Name }
+	connect := widget.NewButton("Connect", func() { p.connect(p.selected) })
+	connect.Importance = widget.HighImportance
+	disconnect := widget.NewButton("Disconnect", p.disconnect)
+	p.state = widget.NewLabel("Not connected")
+
+	p.output = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	p.scroll = container.NewVScroll(p.output)
+	p.cmd = widget.NewEntry()
+	p.cmd.SetPlaceHolder("cluster command, e.g. SH/DX")
+	p.cmd.OnSubmitted = func(line string) {
+		if err := v.st.SendCluster(line); err != nil {
+			v.entry.setStatus(err.Error())
+			return
+		}
+		p.cmd.SetText("")
+	}
+	top := container.NewBorder(nil, nil, nil, container.NewHBox(connect, disconnect), p.search)
+	split := container.NewVSplit(p.list, p.scroll)
+	split.Offset = 0.35
+	p.content = container.NewBorder(container.NewVBox(top, p.state), p.cmd, nil, nil, split)
+	p.filter("")
+	if def := v.u.Manager.Settings().Cluster.Node; def != "" {
+		p.selected = def
+		p.state.SetText("Not connected · default node " + def)
+	}
+	return p
+}
+
+// filter shows the nodes whose name or host contains every search word;
+// a host:port typed in the box is connected to directly.
+func (p *clusterPanel) filter(q string) {
+	words := strings.Fields(strings.ToLower(q))
+	p.shown = p.shown[:0]
+	for _, n := range p.nodes {
+		hay := strings.ToLower(n.Name + " " + n.Host)
+		match := true
+		for _, w := range words {
+			if !strings.Contains(hay, w) {
+				match = false
+				break
+			}
+		}
+		if match {
+			p.shown = append(p.shown, n)
+		}
+	}
+	p.list.Refresh()
+	p.list.UnselectAll()
+	switch {
+	case strings.Contains(q, ":"):
+		p.selected = strings.TrimSpace(q)
+	case len(p.shown) > 0 && q != "":
+		p.list.Select(0)
+	}
+}
+
+// connect opens a cluster node in the background.
+func (p *clusterPanel) connect(node string) {
+	v := p.v
+	if node == "" {
+		v.entry.setStatus("choose a cluster node (or set a default in Settings → Cluster…)")
+		return
+	}
+	p.state.SetText("Connecting to " + node + "…")
+	v.u.runTask(func() {
+		err := v.st.ConnectCluster(node)
+		fyne.Do(func() {
+			if err != nil {
+				v.entry.setStatus("cluster: " + err.Error())
+				p.state.SetText("Not connected · " + err.Error())
+			} else {
+				v.entry.setStatus("cluster connected to " + node)
+				p.state.SetText("Connected to " + node)
+				v.wm.show(winCluster) // the node's output is shown there
+			}
+		})
+	})
+}
+
+func (p *clusterPanel) disconnect() {
+	p.v.st.DisconnectCluster()
+	p.v.entry.setStatus("cluster disconnected")
+	p.state.SetText("Not connected")
+}
+
+func (p *clusterPanel) append(line string) {
+	p.lines = append(p.lines, line)
+	if len(p.lines) > clusterLines {
+		p.lines = p.lines[len(p.lines)-clusterLines:]
+	}
+	p.output.SetText(strings.Join(p.lines, "\n"))
+	p.scroll.Refresh() // let the scroll area grow with the text
+	p.scroll.ScrollToBottom()
+}
+
+// ---- multi-op network ----
+
+type networkPanel struct {
+	v       *logView
+	list    *widget.Label
+	talk    *widget.Entry
+	content fyne.CanvasObject
+}
+
+func newNetworkPanel(v *logView) *networkPanel {
+	p := &networkPanel{v: v, list: widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})}
+	talk := widget.NewEntry()
+	p.talk = talk
+	talk.SetPlaceHolder("message to all stations")
+	talk.OnSubmitted = func(text string) {
+		if v.st.Net == nil {
+			v.entry.setStatus("network not enabled (Settings → Network)")
+			return
+		}
+		v.st.Net.Send(network.Message{Kind: network.KindText, Text: text})
+		talk.SetText("")
+	}
+	p.content = container.NewBorder(nil, talk, nil, nil, container.NewVScroll(p.list))
+	return p
+}
+
+func (p *networkPanel) refresh() {
+	if p.v.st.Net == nil {
+		p.list.SetText("Not networked")
+		return
+	}
+	var b strings.Builder
+	for _, s := range p.v.st.Net.Stations() {
+		tx := ""
+		if s.TX {
+			tx = "TX"
+		}
+		fmt.Fprintf(&b, "%-8s %-10s %4s %-4s %-4s %5d %s\n", s.ID, s.Operator, s.Band, s.Mode, s.Role, s.QSOs, tx)
+	}
+	p.list.SetText(b.String())
+}

@@ -1,0 +1,17 @@
+The contest definitions in this directory (*.yaml) are licensed under the
+Creative Commons Attribution 4.0 International licence (CC BY 4.0).
+
+  Copyright (c) 2026 The OpenLog contributors
+
+You may share and adapt them for any purpose, provided you give
+appropriate credit ("OpenLog contest definitions"), link to the licence
+and indicate if changes were made.
+
+Licence text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+Each definition is written from the contest sponsor's published rules
+(the rules: URL in the file); the date in checked: is when the file was
+last compared with them. Contest rules belong to their sponsors.
+
+The Go code in this directory (embed.go) is part of OpenLog and under
+OpenLog's licence.

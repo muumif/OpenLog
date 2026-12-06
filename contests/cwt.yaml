@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the CWops CWT rules. One-hour
+# sessions; members send name and member number, others name and
+# state, province or DX prefix (your own: station exchange).
+format: 1
+id: cwt
+name: CWops CWT
+aliases: [CWOps - CWT]
+group: CW
+web: https://cwops.org/cwops-tests/
+rules: https://cwops.org/cwops-tests/
+checked: 2026-10-30
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW]
+dupes: band                      # "work a station once per band only"
+
+sent: []
+exchange:
+  - {id: rname, label: Name, kind: name, required: true, copy: true, max_length: 10}
+  - {id: info, label: Nr/QTH, kind: text, required: true, copy: true, max_length: 6}
+
+points:
+  - {points: 1}
+
+multipliers:                     # unique callsigns
+  - {name: Calls, kind: callsign, per: contest, quiet: true}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ CWT {mycall}', f2: '{name} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{name} {exchange}', f3: 'TU'}
+
+cabrillo:                        # results go to 3830scores.com; no CONTEST name is given
+  qso: [freq, mode, date, time, mycall, name, exchange, call, rname, info]

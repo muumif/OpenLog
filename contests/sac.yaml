@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the Scandinavian Activity
+# Contest 2026 rules (NRAU). Scandinavian stations work non-Scandinavian
+# stations and vice versa.
+format: 1
+id: sac
+name: Scandinavian Activity Contest (SAC)
+aliases: [SAC]
+group: DX
+web: https://www.sactest.net/
+rules: https://www.sactest.net/blog/scandinavian-activity-contest-2026-rules/
+checked: 2026-10-30
+country_list: dxcc               # multipliers are DXCC entities (8)
+
+bands: [80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band
+
+sent: [rst, serial]
+exchange:
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 5, check: '[0-9]+'}
+
+# Scandinavia (2): JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF.
+points:                          # 7
+  - when: {dest: {country: [UA, UA2, UA9, EU]}}
+    points: 0                    # 2026: Russia and Belarus are not eligible
+  - when: {my: {country: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}, dest: {country: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}
+    points: 0                    # Scandinavians work non-Scandinavians only
+  - when: {my: {country: {not: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}, dest: {country: {not: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}}
+    points: 0                    # and non-Scandinavians Scandinavians only
+  - when: {my: {country: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}, dest: {continent: EU}}
+    points: 2
+  - when: {my: {country: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}
+    points: 3
+  - when: {my: {continent: EU}}
+    points: 1
+  - when: {band: [80, 40]}
+    points: 3                    # non-European stations on 3.5 and 7 MHz
+  - points: 1
+
+multipliers:                     # 8
+  - name: Countries              # for Scandinavian stations: DXCC entities per band
+    kind: country
+    per: band
+    skip:
+      any:
+        - {dest: {country: [UA, UA2, UA9, EU]}}
+        - {my: {country: {not: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}}
+        - {dest: {country: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}
+  - name: Call areas             # for others: prefix number per Scandinavian entity per band (SM3, OH0 ...)
+    kind: call_area
+    per: band
+    skip:
+      any:
+        - {my: {country: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}
+        - {dest: {country: {not: [JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF]}}}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ SAC {mycall} {mycall} SAC', f2: '{rst} {serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'NR?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial}', f3: 'TU'}
+
+cabrillo:
+  contest: 'SAC-{mode}'          # not given by the rules
+  qso: [freq, mode, date, time, mycall, rst, serial, call, rst_rcvd, nr, transmitter]

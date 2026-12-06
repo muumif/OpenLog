@@ -1,0 +1,847 @@
+// OpenLog browser user interface. All
+// state lives in the Go session; this file renders panels, the log chooser
+// and settings, and maps contest keyboard shortcuts onto the JSON API.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const api = async (method, path, body) => {
+  const res = await fetch(path, {
+    method, headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+};
+
+const state = { fields: [], contest: {}, running: true, radio: null, checkTimer: 0, bmBand: "" };
+
+// app is /api/app: whether a log is open, recent logs, data folder.
+const app = { open: false, recent: [] };
+
+const setTitle = (t) => { document.title = t; };
+const basename = (p) => p.split(/[\\/]/).pop();
+const dirname = (p) => p.slice(0, p.length - basename(p).length - 1);
+
+// ---------- entry line ----------
+
+function entry() {
+  const e = {
+    call: $("call").value.trim().toUpperCase(),
+    rst: $("rst").value.trim(),
+    rst_rcvd: $("rstRcvd").value.trim(),
+    mode: $("mode").value,
+    freq: parseFloat($("freq").value) || (state.radio ? state.radio.state.FreqA / 1000 : 0),
+  };
+  for (const f of state.fields) e[f.name.toLowerCase()] = $("f_" + f.name).value.trim().toUpperCase();
+  return e;
+}
+
+function wipe() {
+  $("call").value = ""; $("rst").value = ""; $("rstRcvd").value = "";
+  for (const f of state.fields) $("f_" + f.name).value = "";
+  $("info").textContent = ""; $("status").textContent = "";
+  ["partials", "nplus", "inlog"].forEach((id) => ($(id).textContent = ""));
+  $("entryForm").classList.remove("dupe");
+  rateCall("");
+  worldMapFollow(entry());
+  $("call").focus();
+}
+
+function setStatus(msg) { $("status").textContent = msg || ""; }
+
+async function check() {
+  const e = entry();
+  worldMapFollow(e);
+  rateCall(e.call.length < 2 ? "" : e.call);
+  if (e.call.length < 2) return $("entryForm").classList.remove("dupe");
+  const r = await api("POST", "/api/check", e);
+  $("entryForm").classList.toggle("dupe", !!r.dupe); // the whole entry line goes red
+  const parts = [];
+  if (r.dupe) parts.push('<span class="dupe">DUPE</span>');
+  if (r.new_mults && r.new_mults.length) parts.push('<span class="mult">NEW MULT ' + r.new_mults.join(" ") + "</span>");
+  if (r.invalid) parts.push('<span class="dupe">' + r.invalid + "</span>");
+  if (r.country) parts.push(`${r.country} (${r.dxcc}) ${r.continent} CQ${r.cq_zone} ITU${r.itu_zone} · ${Math.round(r.bearing)}° · ${Math.round(r.distance_km)} km`);
+  if (r.worked_on && r.worked_on.length) parts.push("worked: " + r.worked_on.join(", "));
+  if (r.warning) parts.push('<span class="dupe">' + r.warning + "</span>");
+  $("info").innerHTML = parts.join(" · ");
+  for (const [id, list] of [["partials", r.partials], ["nplus", r.n_plus_one], ["inlog", r.in_log]]) renderCalls(id, list, r.call_status);
+  // prefill empty exchange fields
+  for (const [k, v] of Object.entries(r.prefill || {})) {
+    const inp = $("f_" + k);
+    if (inp && !inp.value) inp.value = v;
+  }
+}
+
+// rateCall shows how many sources know the entry call (check partials
+// list, QRZ.com / HamQTH) as the entry line's border: known green, partly
+// yellow, unknown red. Saved lookup answers rate it at once; the service
+// is asked once the call has stayed unchanged a while.
+const ratingClasses = ["known", "partly", "unknown"];
+let rateTimer = 0;
+function rateCall(call) {
+  clearTimeout(rateTimer);
+  $("entryForm").classList.remove(...ratingClasses);
+  if (!call) return;
+  const show = (r) => {
+    if (!r.rating || $("call").value.trim().toUpperCase() !== call.trim().toUpperCase()) return;
+    $("entryForm").classList.remove(...ratingClasses);
+    $("entryForm").classList.add(r.rating);
+  };
+  api("POST", "/api/rate-call", { call, cached: true }).then(show, () => {});
+  rateTimer = setTimeout(() => api("POST", "/api/rate-call", { call }).then(show, () => {}), 500);
+}
+
+// lookupCall shows QRZ.com / HamQTH data for a call in the status line:
+// the saved answer first, then the service's.
+async function lookupCall(call) {
+  const line = (r) => `${r.call}: ${r.name} ${r.qth} ${r.grid} (${r.source})`;
+  const saved = await api("POST", "/api/lookup", { call, cached: true }).catch(() => null);
+  if (saved) setStatus(line(saved) + ` (saved ${saved.saved.slice(0, 10)}, checking…)`);
+  return api("POST", "/api/lookup", { call }).then((r) => setStatus(line(r)), (x) => setStatus(x.message));
+}
+
+// callClass maps app.CallStatus to the check window colours.
+const callClass = ["", "needed", "dupe"];
+
+function renderCalls(id, list, status) {
+  const el = $(id);
+  el.innerHTML = "";
+  for (const c of list || []) {
+    const s = document.createElement("span");
+    s.textContent = c;
+    s.className = callClass[(status || {})[c] || 0];
+    s.onclick = () => { $("call").value = c; check(); $("call").focus(); };
+    el.appendChild(s);
+  }
+}
+
+async function logQSO() {
+  try {
+    const q = await api("POST", "/api/log", entry());
+    wipe();
+    return q;
+  } catch (err) { setStatus(err.message); return null; }
+}
+
+async function sendKey(key) {
+  try {
+    const r = await api("POST", "/api/message", { key, entry: entry() });
+    setStatus(r.warning ? r.warning + " — " + r.text : r.text);
+    return r.text;
+  } catch (err) { setStatus(err.message); }
+}
+
+// Enter Sends Message: with no call send CQ (F1); with a call but no exchange
+// send the call + exchange (Ins); with everything filled send TU (+) and log.
+async function enterPressed() {
+  if (qsyFromCall()) return;
+  if ($("call").value.trim()) fillReports();
+  const e = entry();
+  const exchFilled = state.fields.filter((f) => f.mandatory).every((f) => e[f.name.toLowerCase()]);
+  if (!e.call) return state.running ? sendKey("1") : null;
+  if (!exchFilled) return sendKey(state.running ? "INS" : "4");
+  if (state.running) await sendKey("PLUS"); else await sendKey("2");
+  await logQSO();
+}
+
+// defaultRST mirrors scoring.DefaultRST for the common modes.
+const defaultRST = (mode) => (["SSB", "AM", "FM", "PH", "USB", "LSB"].includes(mode) ? "59" : "599");
+
+// fillReports puts the default report into empty RST fields when the
+// cursor leaves the call.
+function fillReports() {
+  for (const id of ["rst", "rstRcvd"]) if (!$(id).value.trim()) $(id).value = defaultRST($("mode").value);
+}
+
+// qsyFromCall handles a frequency typed in the call field and Enter.
+function qsyFromCall() {
+  const v = $("call").value.trim();
+  if (!/^\d{4,}$/.test(v)) return false;
+  $("freq").value = parseFloat(v).toFixed(1);
+  $("call").value = "";
+  api("POST", "/api/qsy", { radio: 1, freq: parseFloat(v) }).catch(() => {});
+  setStatus(v + " kHz");
+  return true;
+}
+
+function nextField() {
+  if (document.activeElement.id === "call" && $("call").value.trim()) fillReports();
+  const order = ["call", ...state.fields.map((f) => "f_" + f.name)];
+  const i = order.indexOf(document.activeElement.id);
+  $(order[(i + 1) % order.length]).focus();
+}
+
+document.addEventListener("keydown", async (ev) => {
+  if ($("logView").hidden || document.querySelector("dialog[open]")) return;
+  const k = ev.key;
+  // ev.code, not ev.key, for Alt shortcuts: on macOS Option-W types "∑".
+  const alt = (letter) => ev.altKey && ev.code === "Key" + letter;
+  if (/^F[1-7]$/.test(k)) { ev.preventDefault(); return sendKey(k.slice(1)); }
+  if (k === "Insert") { ev.preventDefault(); return sendKey("INS"); }
+  if (k === "+" && document.activeElement.tagName === "INPUT" && document.activeElement.closest("#entryForm")) { ev.preventDefault(); await sendKey("PLUS"); return logQSO(); }
+  if (k === "Escape") { ev.preventDefault(); api("POST", "/api/abort"); return setStatus("TX stopped"); }
+  if (k === "Enter" && document.activeElement.closest("#entryForm")) {
+    ev.preventDefault();
+    return ev.ctrlKey ? logQSO() : enterPressed();
+  }
+  if (k === " " && document.activeElement.closest("#entryForm") && document.activeElement.tagName === "INPUT") { ev.preventDefault(); return nextField(); }
+  if (alt("W")) { ev.preventDefault(); return wipe(); }
+  if (alt("R")) { ev.preventDefault(); return setRunning(!state.running); }
+  if (alt("P")) { ev.preventDefault(); const e = entry(); return api("POST", "/api/spot", { call: e.call, freq: e.freq }).then(() => setStatus("spotted " + e.call), (x) => setStatus(x.message)); }
+  if (alt("L")) { ev.preventDefault(); return lookupCall(entry().call); }
+  if (k === "PageUp" || k === "PageDown") { ev.preventDefault(); api("POST", "/api/speed", { delta: k === "PageUp" ? 2 : -2 }).then((r) => setStatus(r.wpm + " WPM"), (x) => setStatus(x.message)); }
+});
+
+async function setRunning(on) {
+  state.running = on;
+  $("opmode").textContent = on ? "RUN" : "S&P";
+  await api("POST", "/api/run", { running: on });
+  renderFKeys();
+}
+
+async function renderFKeys() {
+  const msgs = await api("GET", "/api/messages");
+  const el = $("fkeys");
+  el.innerHTML = "";
+  for (const k of ["1", "2", "3", "4", "5", "6", "7", "INS", "PLUS"]) {
+    const b = document.createElement("button");
+    const text = msgs[(state.running ? "" : "SP_") + "CWMessage" + k] || "";
+    b.textContent = (k.length === 1 ? "F" + k : k) + " " + text;
+    b.title = text;
+    b.onclick = (ev) => { ev.preventDefault(); sendKey(k); };
+    el.appendChild(b);
+  }
+}
+
+// ---------- panels ----------
+
+async function refreshLog() {
+  const qsos = await api("GET", "/api/qsos");
+  const tb = $("log").querySelector("tbody");
+  tb.innerHTML = "";
+  for (const q of qsos.slice(-300).reverse()) {
+    const tr = document.createElement("tr");
+    if (q.Calc.Dupe) tr.className = "dupe"; else if (q.Calc.Invalid) tr.className = "invalid";
+    const mult = q.Calc.Mults.filter((m, i) => q.Calc.MultKey & (1 << i)).join(" ");
+    const exch = [q.Rcvd, q.RecInfo, q.RecInfo2, q.RecInfo3].filter(Boolean).join(" ");
+    for (const v of [q.ID, q.Time.slice(11, 16), q.Band, q.Mode, q.Call, q.RST, q.RSTRcvd, q.Nr, exch, q.Calc.Points, mult]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    }
+    if (mult) tr.lastChild.className = "newmult";
+    tr.ondblclick = () => editQSO(q);
+    tb.appendChild(tr);
+  }
+}
+
+// Exchange columns of a QSO and the contest field each one shows.
+const exchangeColumns = { Rcvd: "RCVD", RecInfo: "RECINFO", RecInfo2: "RECINFO2", RecInfo3: "RECINFO3" };
+
+// editQSO is the QSO edit window.
+function editQSO(q) {
+  const label = Object.fromEntries(state.fields.map((f) => [f.name, f.label]));
+  const rows = [["Call", "Call"], ["Time", "Time (UTC)"], ["FreqKHz", "Freq kHz"], ["Mode", "Mode"], ["RST", "RST sent"], ["RSTRcvd", "RST rcvd"], ["Nr", "Nr sent"]];
+  for (const [col, field] of Object.entries(exchangeColumns)) if (label[field] || q[col]) rows.push([col, label[field] || col]);
+  rows.push(["Operator", "Operator"]);
+  const value = (k) => (k === "Time" ? q.Time.slice(0, 19).replace("T", " ") : q[k]);
+  const f = $("qsoForm");
+  f.innerHTML = `<h2 class="span2">QSO ${q.ID}</h2>` +
+    rows.map(([k, l]) => `<label>${esc(l)}<input name="${k}" value="${esc(value(k))}"></label>`).join("") +
+    `<label class="check span2"><input type="checkbox" name="XQSO" ${q.XQSO ? "checked" : ""}> X-QSO (not counted)</label>` +
+    '<div class="span2 buttons"><button value="save" class="primary">Save</button><button value="cancel">Cancel</button>' +
+    '<button type="button" id="qsoDelete" class="danger">Delete</button></div>';
+  const dlg = $("qsoDlg");
+  $("qsoDelete").onclick = (ev) => {
+    // Two clicks to delete: dialogs cannot use confirm() in the desktop window.
+    if (ev.target.dataset.armed) return dlg.close("delete");
+    ev.target.dataset.armed = "1";
+    ev.target.textContent = "Click again to delete";
+  };
+  dlg.returnValue = "";
+  dlg.showModal();
+  dlg.onclose = async () => {
+    try {
+      if (dlg.returnValue === "delete") return void (await api("DELETE", "/api/qso/" + q.ID));
+      if (dlg.returnValue !== "save") return;
+      const out = { ...q, XQSO: f.elements.XQSO.checked };
+      for (const [k] of rows) out[k] = f.elements[k].value.trim();
+      out.Call = out.Call.toUpperCase();
+      for (const col of Object.keys(exchangeColumns)) if (typeof out[col] === "string") out[col] = out[col].toUpperCase();
+      out.Mode = out.Mode.toUpperCase();
+      out.FreqKHz = parseFloat(out.FreqKHz) || 0;
+      out.Nr = parseInt(out.Nr, 10) || 0;
+      const t = new Date(out.Time.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(out.Time) ? "" : "Z"));
+      if (isNaN(t)) throw new Error("time must be YYYY-MM-DD HH:MM:SS");
+      out.Time = t.toISOString().replace(".000", "");
+      await api("PUT", "/api/qso/" + q.ID, out);
+    } catch (e) { setStatus(e.message); }
+  };
+}
+
+async function refreshSummary() {
+  const s = await api("GET", "/api/summary");
+  const t = $("summary");
+  const head = ["", "QSO", "Dup", ...s.mult_names, "Pts", "Avg"];
+  const row = (r) => [r.Key, r.QSOs, r.Dupes, ...r.Mults.map((m) => Math.round(m)), Math.round(r.Points), r.avg.toFixed(2)];
+  t.innerHTML = "<tr>" + head.map((h) => `<th>${h}</th>`).join("") + "</tr>" +
+    [...s.rows, s.total].map((r) => "<tr>" + row(r).map((v) => `<td>${v}</td>`).join("") + "</tr>").join("");
+  $("score").textContent = "Score " + Math.round(s.score).toLocaleString();
+}
+
+async function refreshRate() {
+  // The Rate window: caption / value rows, a group starts a new block.
+  const r = await api("GET", "/api/rate");
+  $("rate").innerHTML = r.rows.map((row) =>
+    `<tr${row.group ? ' class="group"' : ""}><td>${esc(row.label)}</td><td class="num"><b>${esc(row.value)}</b></td></tr>`).join("");
+}
+
+// refreshSolar fills the Solar data panel: the readings in two columns,
+// HF conditions by day and night, VHF conditions, coloured by level. The
+// server asks the service at most hourly.
+async function refreshSolar() {
+  const el = $("solar");
+  let a;
+  try { a = await api("GET", "/api/app/solar"); } catch (x) { el.textContent = x.message; return; }
+  if (!a.ok) { el.textContent = a.error ? "No solar data: " + a.error : "No solar data yet."; return; }
+  const v = a.view;
+  const val = (text, level) => `<td class="v ${level || ""}">${esc(text)}</td>`;
+  const pairs = [];
+  for (let i = 0; i < v.lines.length; i += 2) {
+    pairs.push("<tr>" + v.lines.slice(i, i + 2).map((l) => `<td>${esc(l.label)}</td>${val(l.value, l.level)}`).join("") + "</tr>");
+  }
+  let html = `<table>${pairs.join("")}</table>`;
+  if (v.bands.length) {
+    html += "<h3>HF conditions</h3><table><tr><td>Bands</td><td class=\"v\">Day</td><td class=\"v\">Night</td></tr>" +
+      v.bands.map((b) => `<tr><td>${esc(b.bands)}</td>${val(b.day, b.day_level)}${val(b.night, b.night_level)}</tr>`).join("") + "</table>";
+  }
+  if (v.vhf.length) {
+    html += "<h3>VHF conditions</h3><table>" + v.vhf.map((l) => `<tr><td>${esc(l.label)}</td>${val(l.value, l.level || "closed")}</tr>`).join("") + "</table>";
+  }
+  const updated = v.updated && !v.updated.startsWith("0001") ? "Updated " + v.updated.slice(0, 16).replace("T", " ") + "Z · " : "";
+  html += `<div class="foot">${esc(updated + v.source)}${a.error ? " · could not refresh, showing the last reading" : ""}</div>`;
+  el.innerHTML = html;
+}
+
+async function refreshMults() {
+  const tables = await api("GET", "/api/mults");
+  $("mults").innerHTML = tables.map((t) => `<h3>${t.name} (${t.values.filter((v) => v.bands.length).length}/${t.values.length})</h3>` +
+    '<div class="calls">' + t.values.map((v) => `<span title="${(v.description || "") + " " + v.bands.join(",")}" style="${v.bands.length ? "" : "color:var(--mult)"}">${v.value}</span>`).join("") + "</div>").join("");
+}
+
+async function refreshBandmap() {
+  const b = state.bmBand || (state.radio && state.radio.band) || (state.contest.bands || [])[0] || "20";
+  const spots = await api("GET", "/api/bandmap?band=" + encodeURIComponent(b));
+  const el = $("bandmap");
+  el.innerHTML = "";
+  for (const s of spots) {
+    const d = document.createElement("div");
+    d.className = "spot s" + s.Status;
+    d.textContent = `${s.FreqKHz.toFixed(1)}  ${s.Call.padEnd(10)}  ${s.Time.slice(11, 16)}  ${s.Spotter}`;
+    d.onclick = () => { api("POST", "/api/qsy", { radio: 1, freq: s.FreqKHz }).catch(() => {}); $("call").value = s.Call; $("freq").value = s.FreqKHz; check(); $("call").focus(); };
+    el.appendChild(d);
+  }
+}
+
+async function refreshNetwork() {
+  const st = await api("GET", "/api/network");
+  $("network").innerHTML = st.length ? "<table>" + st.map((s) => `<tr><td>${s.id}</td><td>${s.operator}</td><td>${s.band}</td><td>${s.mode}</td><td>${s.tx ? "TX" : ""}</td></tr>`).join("") + "</table>" : "Not networked";
+}
+
+// ---------- world map ----------
+
+// worldMap holds the map options (the desktop's context menu), radio 2's
+// frequency, the station in the entry line and the pending redraw.
+const worldMap = { opts: null, freq2: "", call: "", grid: "", key: "", timer: 0, seq: 0, frame: null, url: "", plain: "" };
+
+const gridRe = /^[A-R]{2}[0-9]{2}([A-X]{2})?$/i;
+
+// exchangeGrid is a locator typed in the exchange fields (app.ExchangeGrid).
+function exchangeGrid(e) {
+  for (const f of state.fields) for (const w of (e[f.name.toLowerCase()] || "").split(/\s+/)) if (gridRe.test(w)) return w;
+  return "";
+}
+
+// worldMapFollow marks the station in the entry line once typing pauses.
+function worldMapFollow(e) {
+  const call = e.call.length >= 2 ? e.call : "", grid = exchangeGrid(e);
+  if (call + " " + grid === worldMap.key) return;
+  worldMap.key = call + " " + grid;
+  worldMap.call = call;
+  worldMap.grid = grid;
+  worldMapLater();
+}
+
+// worldMapBar is the info bar: the entry's call, bearing, country and
+// distance, or the home station while no call is typed.
+function worldMapBar(res) {
+  const where = (l) => (l.grid ? `${l.grid} (${l.source})` : "country");
+  const km = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const p = res.partner, h = res.home;
+  if (!p) return h.ok ? `${h.call}  home  ${h.country}  ${where(h)}` : `${h.call}  home station not located`;
+  if (!p.ok) return `${p.call}  unknown country`;
+  return `${p.call}  Az ${Math.round(p.bearing)}°  ${p.country}  ${km(p.km)} km  ${where(p)}`;
+}
+
+async function refreshWorldMap() {
+  const img = $("worldmap");
+  if (!worldMap.opts) {
+    worldMap.opts = await api("GET", "/api/app/worldmap");
+    showWorldMapOptions();
+  }
+  const azimuthal = worldMap.opts.projection === "azimuthal";
+  let w = Math.max(160, img.parentElement.clientWidth - 24), h = Math.round(w / 2);
+  if (azimuthal) w = h = Math.min(w, 320);
+  img.style.width = azimuthal ? w + "px" : "";
+  const dpr = window.devicePixelRatio || 1;
+  const who = { call: worldMap.call, grid: worldMap.grid };
+  const q = new URLSearchParams({ w: Math.round(w * dpr), h: Math.round(h * dpr), freq: $("freq").value, freq2: worldMap.freq2, ...who });
+  const seq = ++worldMap.seq;
+  // With prefixes, the same picture without them is fetched too: moves
+  // use it, so that text is not magnified while the map zooms.
+  const get = (extra) => fetch("/api/app/worldmap.png?" + q + extra, { cache: "no-store" }).then(async (res) => {
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return { frame: JSON.parse(res.headers.get("X-Map-Frame") || "null"), url: URL.createObjectURL(await res.blob()) };
+  });
+  Promise.all([get(""), worldMap.opts.prefixes ? get("&plain=1") : null]).then(([full, plain]) => {
+    if (seq !== worldMap.seq) { // a newer picture is on its way
+      URL.revokeObjectURL(full.url);
+      if (plain) URL.revokeObjectURL(plain.url);
+      return;
+    }
+    worldMapShow(full.url, plain ? plain.url : full.url, full.frame);
+    $("worldmapMsg").textContent = "";
+  }).catch((x) => { $("worldmapMsg").textContent = x.message; });
+  api("GET", "/api/app/worldmap/locate?" + new URLSearchParams(who)).then((res) => { $("worldmapBar").textContent = worldMapBar(res); }, () => {});
+}
+
+// mapMove is how the previous picture's fractions of the image map onto
+// the next one's (next = previous × s + t, per axis), or null when the two
+// show the same part of the earth or cannot be blended. Frames are
+// worldmap.Frame: a lon/lat window, or an azimuthal centre and radius.
+function mapMove(a, b) {
+  if (!a || !b || (a.max_dist > 0) !== (b.max_dist > 0)) return null;
+  let m;
+  if (b.max_dist > 0) {
+    if (JSON.stringify(a.center) !== JSON.stringify(b.center)) return null;
+    const s = a.max_dist / b.max_dist;
+    m = { sx: s, sy: s, tx: 0.5 - 0.5 * s, ty: 0.5 - 0.5 * s };
+  } else {
+    const sx = a.lon_span / b.lon_span, sy = a.lat_span / b.lat_span;
+    const dMid = ((a.mid - b.mid + 540) % 360) - 180;
+    m = { sx, sy, tx: 0.5 - 0.5 * sx + dMid / b.lon_span, ty: (b.north - a.north) / b.lat_span };
+  }
+  const still = Math.abs(m.sx - 1) < 1e-6 && Math.abs(m.sy - 1) < 1e-6 && Math.abs(m.tx) < 1e-6 && Math.abs(m.ty) < 1e-6;
+  return still ? null : m;
+}
+
+const mapCSS = (m) => `translate(${m.tx * 100}%, ${m.ty * 100}%) scale(${m.sx}, ${m.sy})`;
+
+// worldMapShow puts a new picture in place: url, and plainURL the same
+// without country prefixes (the same URL when there are none). When it
+// shows another part of the earth, the old picture moves and zooms into
+// its place over a quarter second while the new one comes from where it
+// lay in the old: the one covering less of the earth fades on top of the
+// other. Both move without prefixes, which appear when the move ends.
+function worldMapShow(url, plainURL, frame) {
+  const img = $("worldmap");
+  const prevURL = worldMap.url, prevPlain = worldMap.plain;
+  worldMap.url = url;
+  worldMap.plain = plainURL;
+  const m = mapMove(worldMap.frame, frame);
+  worldMap.frame = frame;
+  document.querySelectorAll(".wmstage img.wmold").forEach((o) => o.remove());
+  img.getAnimations().forEach((a) => a.cancel());
+  const drop = (...urls) => new Set(urls).forEach((u) => { if (u && u !== url && u !== plainURL) URL.revokeObjectURL(u); });
+  if (!m || !prevURL || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    img.src = url;
+    drop(prevURL, prevPlain);
+    return;
+  }
+  const old = document.createElement("img");
+  old.className = "wmold";
+  old.src = prevPlain || prevURL;
+  old.style.width = img.offsetWidth + "px";
+  old.style.height = img.offsetHeight + "px";
+  const zoomIn = m.sx * m.sy > 1; // the new picture shows less of the earth
+  old.style.zIndex = zoomIn ? 0 : 2;
+  img.style.zIndex = 1;
+  img.parentElement.appendChild(old);
+  img.src = plainURL;
+  const timing = { duration: 250, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+  const back = { sx: 1 / m.sx, sy: 1 / m.sy, tx: -m.tx / m.sx, ty: -m.ty / m.sy };
+  img.animate([{ transform: mapCSS(back), opacity: zoomIn ? 0 : 1 }, { transform: "none", opacity: 1 }], timing)
+    .finished.then(() => { img.src = url; }, () => {});
+  old.animate([{ transform: "none", opacity: 1 }, { transform: mapCSS(m), opacity: zoomIn ? 1 : 0 }], timing)
+    .finished.then(() => { old.remove(); drop(prevURL, prevPlain); }, () => {});
+}
+
+// worldMapLater redraws once a burst of changes (resizing, wheel) pauses.
+function worldMapLater() {
+  clearTimeout(worldMap.timer);
+  worldMap.timer = setTimeout(refreshWorldMap, 200);
+}
+
+function showWorldMapOptions() {
+  const o = worldMap.opts;
+  $("wmProjection").value = o.projection;
+  $("wmGray").value = !o.gray_line ? "off" : o.terminator_only ? "line" : "on";
+  $("wmTwilight").value = o.twilight === "civil" ? "civil" : "nautical";
+  $("wmDF").checked = o.df_layer;
+  $("wmSpotters").value = o.spotters;
+  $("wmFit").checked = o.fit_station;
+  $("wmPrefixes").checked = o.prefixes;
+}
+
+async function setWorldMap(change) {
+  change(worldMap.opts);
+  worldMap.opts = await api("PUT", "/api/app/worldmap", worldMap.opts);
+  showWorldMapOptions();
+  worldMapLater();
+}
+
+function setupWorldMap() {
+  const zoom = (f) => setWorldMap((o) => { o.zoom = Math.min(3, Math.max(1, (o.zoom || 1) * f)); });
+  $("wmProjection").onchange = () => setWorldMap((o) => { o.projection = $("wmProjection").value; });
+  $("wmGray").onchange = () => setWorldMap((o) => { const v = $("wmGray").value; o.gray_line = v !== "off"; o.terminator_only = v === "line"; });
+  $("wmTwilight").onchange = () => setWorldMap((o) => { o.twilight = $("wmTwilight").value; });
+  $("wmDF").onchange = () => setWorldMap((o) => { o.df_layer = $("wmDF").checked; });
+  $("wmSpotters").onchange = () => setWorldMap((o) => { o.spotters = $("wmSpotters").value; });
+  $("wmFit").onchange = () => setWorldMap((o) => { o.fit_station = $("wmFit").checked; });
+  $("wmPrefixes").onchange = () => setWorldMap((o) => { o.prefixes = $("wmPrefixes").checked; });
+  $("wmZoomIn").onclick = () => zoom(1.2);
+  $("wmZoomOut").onclick = () => zoom(1 / 1.2);
+  // The mouse wheel zooms 5 % per step.
+  $("worldmap").addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.05 : 0.95); }, { passive: false });
+  window.addEventListener("resize", worldMapLater);
+}
+
+function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshWorldMap(); }
+
+// ---------- dialogs ----------
+
+const stationFields = ["Call", "Operators", "OpName", "Exchange", "State", "Grid", "CQZone", "ITUZone", "DXCC", "Category",
+  "Assisted", "Power", "Transmitter", "Band", "Mode", "Overlay", "StationCat", "TimeCat", "Class", "Club", "Name", "Email", "City", "Zip", "Country", "Location"];
+
+async function openStation() {
+  const st = await api("GET", "/api/station");
+  const f = $("stationForm");
+  f.innerHTML = stationFields.map((k) => `<label>${k}<input name="${k}" value="${st[k] || ""}"></label>`).join("") +
+    '<button value="save">Save</button><button value="cancel">Cancel</button>';
+  $("stationDlg").showModal();
+  $("stationDlg").onclose = async () => {
+    if ($("stationDlg").returnValue !== "save") return;
+    const out = { ...st };
+    for (const k of stationFields) out[k] = f.elements[k].value.trim();
+    try { await api("PUT", "/api/station", out); location.reload(); } catch (e) { setStatus(e.message); }
+  };
+}
+
+// messageKeys are the function key messages in key order: F1–F7, Ins, +.
+// The run (CQ) message is CWMessage<key>, the S&P one SP_CWMessage<key>.
+const messageKeys = [["1", "F1"], ["2", "F2"], ["3", "F3"], ["4", "F4"], ["5", "F5"], ["6", "F6"], ["7", "F7"], ["INS", "Ins"], ["PLUS", "+"]];
+
+// openMessages edits the messages side by side: CQ (run) left, S&P right.
+async function openMessages() {
+  const msgs = await api("GET", "/api/messages");
+  const f = $("msgForm");
+  const input = (k) => `<input name="${k}" value="${esc(msgs[k])}">`;
+  f.innerHTML = '<span></span><h3>CQ (Run)</h3><h3>S&amp;P</h3>' +
+    messageKeys.map(([k, name]) => `<b class="key">${name}</b>${input("CWMessage" + k)}${input("SP_CWMessage" + k)}`).join("") +
+    '<span></span><button value="cancel">Cancel</button><button value="save" class="primary">Save</button>';
+  $("msgDlg").showModal();
+  $("msgDlg").onclose = async () => {
+    if ($("msgDlg").returnValue !== "save") return;
+    const out = {};
+    for (const k of Object.keys(msgs)) out[k] = f.elements[k].value;
+    await api("PUT", "/api/messages", out);
+    renderFKeys();
+  };
+}
+
+// ---------- events ----------
+
+function connectEvents() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onmessage = (m) => {
+    const ev = JSON.parse(m.data);
+    switch (ev.type) {
+      case "qso": case "delete": case "rescore": refreshAll(); break;
+      case "radio":
+        state.radio = ev.data;
+        $("radio1").textContent = `Radio ${ev.data.radio}: ${(ev.data.state.FreqA / 1000).toFixed(1)} ${ev.data.mode}${ev.data.state.TX ? " TX" : ""}`;
+        if (!$("freq").matches(":focus")) $("freq").value = (ev.data.state.FreqA / 1000).toFixed(1);
+        if (ev.data.mode && [...$("mode").options].some((o) => o.value === ev.data.mode)) $("mode").value = ev.data.mode;
+        if (ev.data.radio === 2) worldMap.freq2 = String(ev.data.state.FreqA / 1000);
+        break;
+      case "spot": refreshBandmap(); break;
+      case "ownspot": worldMapLater(); break;
+      case "cluster_line": { const p = $("cluster"); p.textContent += ev.data + "\n"; p.scrollTop = p.scrollHeight; break; }
+      case "network": if (ev.data.kind === "text") setStatus(`${ev.data.from}: ${ev.data.text}`); refreshNetwork(); break;
+      case "warning": setStatus(ev.data); break;
+    }
+  };
+  ws.onclose = () => setTimeout(connectEvents, 2000);
+}
+
+// ---------- export / import ----------
+
+const importMessage = (res) => `imported ${res.imported} QSOs` + (res.problems && res.problems.length ? `, ${res.problems.length} problems` : "");
+
+// exportLog downloads the log in a format.
+function exportLog(fmt) { location.href = "/api/export?format=" + fmt; }
+function importLog() { $("importFile").click(); }
+
+// ---------- settings ----------
+
+const settingsEnums = {
+  "keyer.type": ["none", "winkeyer", "serial", "cat"],
+  "keyer.paddle": ["Iambic A", "Iambic B", "Ultimatic", "Bug"],
+  "so2r.type": ["none", "otrsp"],
+  "rotator.type": ["none", "pstrotator", "gs232"],
+  "network.mode": ["off", "server", "client"],
+  "lookup.service": ["none", "qrz", "hamqth"],
+};
+// Kept by the log chooser, not edited here.
+const settingsHidden = new Set(["last_log", "recent_logs"]);
+const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", check_updates: "Check for updates at start" })[k] ||
+  (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ").replace(/ (ms|min|khz)$/, (m) => " (" + m.trim() + ")");
+
+function settingInput(key, value, path, models) {
+  const name = `name="${esc(path)}"`;
+  const lbl = esc(settingsLabel(key));
+  if (typeof value === "boolean") return `<label class="check"><input type="checkbox" ${name} ${value ? "checked" : ""}> ${lbl}</label>`;
+  if (typeof value === "number") return `<label>${lbl}<input type="number" step="any" ${name} value="${value}"></label>`;
+  const options = /^radios\.\d+\.model$/.test(path) ? ["", ...models] : settingsEnums[path];
+  if (options) {
+    const list = options.includes(value) ? options : [value, ...options];
+    return `<label>${lbl}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(o || "none")}</option>`).join("") + "</select></label>";
+  }
+  const type = key === "password" ? "password" : "text";
+  const list = key === "port" ? 'list="ports" placeholder="serial:/dev/cu.usbserial:38400, tcp:host:port"' : "";
+  return `<label>${lbl}<input type="${type}" ${name} value="${esc(value)}" ${list}></label>`;
+}
+
+// settingsFields renders a settings object as nested fieldsets.
+function settingsFields(obj, path, models) {
+  let scalars = "", groups = "";
+  for (const [k, v] of Object.entries(obj)) {
+    const p = path ? path + "." + k : k;
+    if (settingsHidden.has(p)) continue;
+    if (Array.isArray(v)) v.forEach((item, i) => (groups += `<fieldset><legend>${esc(settingsLabel(k))} ${i + 1}</legend>${settingsFields(item, p + "." + i, models)}</fieldset>`));
+    else if (v !== null && typeof v === "object") groups += `<fieldset><legend>${esc(settingsLabel(k))}</legend>${settingsFields(v, p, models)}</fieldset>`;
+    else scalars += settingInput(k, v, p, models);
+  }
+  if (!path && scalars) scalars = `<fieldset><legend>General</legend>${scalars}</fieldset>`;
+  return scalars + groups;
+}
+
+// collectSettings copies the form back into obj, keeping each value's type.
+function collectSettings(obj, path, form) {
+  for (const [k, v] of Object.entries(obj)) {
+    const p = path ? path + "." + k : k;
+    if (settingsHidden.has(p)) continue;
+    if (v !== null && typeof v === "object") { collectSettings(v, p, form); continue; }
+    const el = form.elements[p];
+    if (!el) continue;
+    obj[k] = typeof v === "boolean" ? el.checked : typeof v === "number" ? parseFloat(el.value) || 0 : el.value.trim();
+  }
+  return obj;
+}
+
+async function openSettings() {
+  const [cfg, radios, ports] = await Promise.all([api("GET", "/api/app/settings"), api("GET", "/api/app/radios"), api("GET", "/api/app/ports")]);
+  $("ports").innerHTML = ports.map((p) => `<option value="serial:${esc(p)}">`).join("");
+  const f = $("settingsForm");
+  f.innerHTML = '<h2>Settings</h2><p class="subtle">Saved to ' + esc(app.settings) + ". Hardware and services restart when you save.</p>" +
+    settingsFields(cfg, "", radios.models) +
+    '<div class="buttons"><button value="save" class="primary">Save</button><button value="cancel">Cancel</button></div>';
+  const dlg = $("settingsDlg");
+  dlg.returnValue = "";
+  dlg.showModal();
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "save") return;
+    try {
+      await api("PUT", "/api/app/settings", collectSettings(cfg, "", f));
+      if (app.open && !$("logView").hidden) location.reload(); else showStart();
+    } catch (e) { setStatus(e.message); $("startStatus").textContent = e.message; }
+  };
+}
+
+// ---------- log chooser ----------
+
+async function refreshApp() { Object.assign(app, await api("GET", "/api/app")); }
+
+function show(view) {
+  $("startView").hidden = view !== "start";
+  $("logView").hidden = view !== "log";
+}
+
+async function showStart() {
+  await refreshApp();
+  show("start");
+  setTitle("OpenLog");
+  $("backToLog").hidden = !app.open;
+  $("dataError").hidden = !app.data_error;
+  if (app.data_error) {
+    $("dataError").textContent = app.data_error;
+  }
+  $("appVersion").textContent = app.version || "";
+  if (!state.updateAsked) { state.updateAsked = true; checkUpdate(false); }
+  const ul = $("recent");
+  ul.innerHTML = app.recent.length ? "" : '<li class="subtle">No recent logs</li>';
+  for (const p of app.recent) {
+    const li = document.createElement("li");
+    li.innerHTML = `<button class="link"><b>${esc(basename(p))}</b> <span class="subtle">${esc(dirname(p))}</span></button>`;
+    li.firstChild.onclick = () => openLog(p);
+    ul.appendChild(li);
+  }
+  updateNewPath();
+  if (!app.data_error && !state.contests) {
+    state.contests = await api("GET", "/api/app/contests");
+    filterContests();
+  }
+  $("contestSearch").focus();
+}
+
+// checkUpdate asks /api/app/update whether a newer OpenLog is out: at
+// start when the check_updates setting is on (failures stay silent), and
+// on Check for updates (force), which also says when there is none.
+async function checkUpdate(force) {
+  const note = $("updateNote");
+  let u;
+  try {
+    u = await api("GET", "/api/app/update" + (force ? "?force=1" : ""));
+  } catch (e) {
+    u = { error: e.message };
+  }
+  if (u.newer) {
+    note.innerHTML = `OpenLog ${esc(u.latest)} is available (this is ${esc(u.current)}). ` +
+      `<a href="${esc(u.url)}" target="_blank" rel="noopener">Download…</a>`;
+  } else if (!force) {
+    return;
+  } else if (u.error) {
+    note.textContent = "Could not check for updates: " + u.error;
+  } else {
+    note.textContent = `OpenLog ${u.current} is the latest version.`;
+  }
+  note.hidden = false;
+}
+
+function filterContests() {
+  const q = $("contestSearch").value.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  const list = (state.contests || []).filter((c) => words.every((w) => (c.id + " " + c.name).toLowerCase().includes(w)));
+  $("contestList").innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} — ${esc(c.id)}</option>`).join("");
+  if (list.length) $("contestList").selectedIndex = 0;
+  updateNewPath();
+}
+
+// The proposed file follows the contest until the user picks one.
+function updateNewPath() {
+  const inp = $("newPath");
+  if (inp.dataset.chosen) return;
+  const id = $("contestList").value || "contest";
+  inp.value = "";
+  inp.placeholder = `${app.log_dir || "."}/${id}-${new Date().getUTCFullYear()}.opl`;
+}
+
+async function openLog(path) {
+  try {
+    await api("POST", "/api/app/open", { path });
+    location.reload();
+  } catch (e) { $("startStatus").textContent = e.message; }
+}
+
+function setupStart() {
+  $("contestSearch").oninput = filterContests;
+  $("contestSearch").onkeydown = (ev) => {
+    const sel = $("contestList");
+    if (ev.key === "ArrowDown") { ev.preventDefault(); sel.selectedIndex = Math.min(sel.selectedIndex + 1, sel.options.length - 1); updateNewPath(); }
+    if (ev.key === "ArrowUp") { ev.preventDefault(); sel.selectedIndex = Math.max(sel.selectedIndex - 1, 0); updateNewPath(); }
+  };
+  $("contestList").onchange = updateNewPath;
+  $("backToLog").onclick = () => { show("log"); setTitle(state.contest.name + " — OpenLog"); $("call").focus(); };
+  $("startSettings").onclick = openSettings;
+  $("checkUpdates").onclick = () => checkUpdate(true);
+  $("openForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const path = $("openPath").value.trim();
+    if (path) openLog(path); else $("openPath").focus();
+  };
+  $("newPath").oninput = () => { $("newPath").dataset.chosen = $("newPath").value ? "1" : ""; };
+  $("newForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = $("newForm");
+    const station = {};
+    for (const k of ["Call", "Operators", "Grid", "Exchange", "Category", "Power", "Assisted", "Band"]) station[k] = f.elements[k].value.trim().toUpperCase();
+    try {
+      await api("POST", "/api/app/new", { contest: $("contestList").value, path: $("newPath").value.trim(), station });
+      location.reload();
+    } catch (e) { $("startStatus").textContent = e.message; }
+  };
+}
+
+// ---------- start ----------
+
+async function boot() {
+  setupStart();
+  await refreshApp();
+  if (!app.open) return showStart();
+  show("log");
+  await initLog();
+}
+
+async function initLog() {
+  const s = await api("GET", "/api/state");
+  state.contest = s.contest; state.fields = s.fields || []; state.running = s.running;
+  setTitle(s.contest.name + " — OpenLog");
+  $("contest").textContent = s.contest.name;
+  $("mycall").textContent = s.station.Call;
+  $("logname").textContent = s.log;
+  $("operator").value = s.operator || s.station.Call;
+  $("fields").innerHTML = state.fields.map((f) =>
+    `<label>${f.label}<input id="f_${f.name}" ${f.max_length ? `maxlength="${f.max_length}"` : ""}></label>`).join("");
+  $("mode").innerHTML = (s.contest.modes || ["CW", "SSB"]).map((m) => `<option>${m}</option>`).join("");
+  if (s.freq) $("freq").value = s.freq.toFixed(1); // without a radio the band comes from here
+  $("bmBand").innerHTML = '<option value="">radio</option>' + (s.contest.bands || []).map((b) => `<option>${b}</option>`).join("");
+  $("bmBand").onchange = () => { state.bmBand = $("bmBand").value; refreshBandmap(); };
+  $("opmode").textContent = state.running ? "RUN" : "S&P";
+  $("opmode").onclick = () => setRunning(!state.running);
+  $("call").addEventListener("input", () => { clearTimeout(state.checkTimer); state.checkTimer = setTimeout(check, 150); });
+  $("rescore").onclick = () => api("POST", "/api/rescore");
+  $("stationBtn").onclick = openStation;
+  $("msgBtn").onclick = openMessages;
+  $("operator").onchange = () => api("POST", "/api/operator", { call: $("operator").value });
+  $("clusterForm").onsubmit = (e) => { e.preventDefault(); api("POST", "/api/cluster/connect", { node: $("clusterNode").value }).then(() => setStatus("cluster connected"), (x) => setStatus(x.message)); };
+  $("clusterCmd").onsubmit = (e) => { e.preventDefault(); api("POST", "/api/cluster/send", { line: $("clusterLine").value }).catch((x) => setStatus(x.message)); $("clusterLine").value = ""; };
+  $("talkForm").onsubmit = (e) => { e.preventDefault(); api("POST", "/api/network/text", { text: $("talk").value }).catch((x) => setStatus(x.message)); $("talk").value = ""; };
+  $("importFile").onchange = async () => {
+    const f = $("importFile").files[0];
+    if (!f) return;
+    const fmt = /\.(log|cbr)$/i.test(f.name) ? "cabrillo" : "adif";
+    const res = await fetch("/api/import?format=" + fmt, { method: "POST", body: await f.text() }).then((r) => r.json());
+    $("importFile").value = "";
+    setStatus(res.error || importMessage(res));
+  };
+  $("importBtn").onclick = importLog;
+  $("exportSel").onchange = () => { const fmt = $("exportSel").value; $("exportSel").value = ""; if (fmt) exportLog(fmt); };
+  $("settingsBtn").onclick = openSettings;
+  $("logsBtn").onclick = showStart;
+  $("closeLog").onclick = () => api("POST", "/api/app/close").then(() => location.reload(), (x) => setStatus(x.message));
+  if (s.contest.rules || s.contest.web) {
+    $("rulesBtn").hidden = false;
+    $("rulesBtn").onclick = () => window.open(s.contest.rules || s.contest.web, "_blank", "noopener");
+  }
+  setInterval(() => { $("clock").textContent = new Date().toISOString().slice(11, 19) + "Z"; }, 1000);
+  setInterval(() => { refreshRate(); refreshBandmap(); }, 30000);
+  setInterval(refreshWorldMap, 60000); // the gray line moves
+  refreshSolar();
+  setInterval(refreshSolar, 600000);
+  setupWorldMap();
+  renderFKeys();
+  refreshAll();
+  connectEvents();
+}
+
+boot().catch((e) => { setStatus(e.message); $("startStatus").textContent = e.message; });

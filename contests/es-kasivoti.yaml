@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from ERAÜ's "LL-käsivõtmevõistluse
+# juhend 2026.a." (straight key contest, 45 minutes on 80 m CW).
+#
+# Your own exchange (station exchange) is your experience in years and
+# your age, two digits each, e.g. 1544; the serial follows as two digits.
+format: 1
+id: es-kasivoti
+name: ES Käsivõtmevõistlus
+aliases: [ES Kasivoti]
+group: ES
+web: https://kasivoti.erau.ee/
+rules: https://erau.ee/images/LL/Kasivoti_juhend.pdf
+checked: 2026-10-30
+
+bands: [80]
+modes: [CW]
+# Three 15-minute rounds from 09:30 Estonian time (1); one QSO with a
+# station per round (4).
+periods: {count: 3, length: 15m, contest: 45m}
+dupes: period
+
+sent: [serial]
+exchange:                          # experience + age + serial, e.g. 15 44 07 (5)
+  - {id: exp, label: Exp, kind: text, required: true, numeric: true, max_length: 2, check: '[0-9]{1,2}'}
+  - {id: age, label: Age, kind: text, required: true, numeric: true, max_length: 2, check: '[0-9]{1,2}'}
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 3, check: '[0-9]+'}
+
+# Each QSO scores the other operator's experience, plus 20 for up to 10
+# years and 10 for 11-20 years (6, 7).
+points:
+  - expr: 'let e = int(dest.exp); e + (e <= 10 ? 20 : e <= 20 ? 10 : 0)'
+
+# Your own experience points (with the same extra points) are added once
+# for each round you worked (6, 7): the multiplier counts the rounds.
+multipliers:
+  - name: Rounds
+    kind: expr
+    field: call
+    expr: 'dest.period'
+    quiet: true
+
+score: >-
+  let x = trim(my.exchange);
+  let e = len(x) >= 2 ? int(x[0:2]) : 0;
+  len(x) >= 2 ? points + mult1 * (e + (e <= 10 ? 20 : e <= 20 ? 10 : 0)) : points
+
+messages:
+  run:
+    f1: 'CQ TEST {mycall} {mycall} TEST'
+    f2: '{exchange} {serial2}'
+    f3: 'TU {mycall}'
+    f4: '{mycall}'
+    f5: '{call}'
+    f6: 'NR?'
+    f7: '?'
+    ins: '{call} {f2}'
+    plus: '{f3}{log}'
+  sp:
+    f1: '{mycall}'
+    f2: '{exchange} {serial2}'
+    f3: 'TU'
+
+cabrillo:
+  contest: ES-KASIVOTI
+  qso: [freq, mode, date, time, mycall, exchange, serial, call, exp, age, nr]

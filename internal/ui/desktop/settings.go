@@ -1,0 +1,229 @@
+package desktop
+
+import (
+	"fmt"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/muumif/openlog/internal/radio"
+	"github.com/muumif/openlog/internal/transport"
+)
+
+// settingsOptions are the choices for enumerated settings, by JSON path
+// (array indexes left out).
+var settingsOptions = map[string][]string{
+	"keyer.type":     {"none", "winkeyer", "serial", "cat"},
+	"keyer.paddle":   {"Iambic A", "Iambic B", "Ultimatic", "Bug"},
+	"so2r.type":      {"none", "otrsp"},
+	"rotator.type":   {"none", "pstrotator", "gs232"},
+	"network.mode":   {"off", "server", "client"},
+	"lookup.service": {"none", "qrz", "hamqth"},
+}
+
+// Settings the log chooser maintains, and folders that get a chooser.
+var (
+	settingsHidden  = map[string]bool{"last_log": true, "recent_logs": true}
+	settingsFolders = map[string]bool{"data_dir": true, "log_dir": true, "auto_backup.dir": true, "dvk.dir": true}
+)
+
+// settingsLabels override the labels derived from JSON names.
+var settingsLabels = map[string]string{
+	"esm": "Enter sends message", "dvk": "Voice keyer", "so2r": "SO2R", "ui": "Browser UI",
+	"url": "URL", "addr": "Address", "civ_addr": "CI-V address", "wpm": "WPM", "ptt": "PTT",
+	"key_rts": "Key on RTS", "poll_ms": "Poll interval (ms)", "ptt_lead_ms": "PTT lead (ms)",
+	"ptt_tail_ms": "PTT tail (ms)", "interval_min": "Interval (min)", "spot_age_min": "Spot age (min)",
+	"transverter_offset_khz": "Transverter offset (kHz)", "livescore": "Live score",
+	"qso": "QSO number", "freq": "Frequency", "period": "Period", "az": "Beam heading (Az.)", "lines": "Log lines", "data_dir": "Data folder", "log_dir": "Log folder",
+	"check_updates": "Check for updates at start",
+}
+
+func settingsLabel(name string) string {
+	if l, ok := settingsLabels[name]; ok {
+		return l
+	}
+	name = strings.ReplaceAll(name, "_", " ")
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+// settingsEditor builds form rows for config.Settings by reflection, so
+// every setting is editable without a hand-written form per option.
+type settingsEditor struct {
+	w      fyne.Window
+	models []string
+	ports  []string
+	apply  []func() error // copy the widgets back into the settings
+}
+
+// showSettings is the settings window: one tab per group,
+// opened on the tab named (the Settings menu items), or General.
+// Saving restarts the radios, keyer and services of the open log.
+func (u *UI) showSettings(open string) {
+	cfg := u.Manager.Settings()
+	ed := &settingsEditor{w: u.Window, models: []string{""}}
+	for _, m := range radio.Models() {
+		ed.models = append(ed.models, m.Name)
+	}
+	if ports, err := transport.ListSerial(); err == nil {
+		for _, p := range ports {
+			ed.ports = append(ed.ports, "serial:"+p)
+		}
+	}
+
+	general := widget.NewForm()
+	tabs := container.NewAppTabs(container.NewTabItem("General", container.NewVScroll(general)))
+	rv := reflect.ValueOf(&cfg).Elem()
+	for i := 0; i < rv.NumField(); i++ {
+		name := jsonName(rv.Type().Field(i))
+		if settingsHidden[name] {
+			continue
+		}
+		f := rv.Field(i)
+		switch f.Kind() {
+		case reflect.Struct:
+			tabs.Append(container.NewTabItem(settingsLabel(name), container.NewVScroll(ed.form(f, name))))
+		case reflect.Array:
+			for j := 0; j < f.Len(); j++ {
+				tab := fmt.Sprintf("%s %d", strings.TrimSuffix(settingsLabel(name), "s"), j+1)
+				tabs.Append(container.NewTabItem(tab, container.NewVScroll(ed.form(f.Index(j), name))))
+			}
+		default:
+			ed.add(general, f, name, name)
+		}
+	}
+	tabs.SetTabLocation(container.TabLocationLeading)
+	for _, t := range tabs.Items {
+		if t.Text == open {
+			tabs.Select(t)
+		}
+	}
+
+	d := dialog.NewCustomConfirm("Settings", "Save", "Cancel", tabs, func(ok bool) {
+		if !ok {
+			return
+		}
+		for _, apply := range ed.apply {
+			if err := apply(); err != nil {
+				u.showError(err)
+				return
+			}
+		}
+		if err := u.Manager.SetSettings(cfg); err != nil {
+			u.showError(err)
+			return
+		}
+		if u.view != nil {
+			u.showLog() // the station was restarted with the new settings
+		} else {
+			u.showChooser() // the data folder may have changed
+		}
+	}, u.Window)
+	d.Resize(fyne.NewSize(780, 660))
+	d.Show()
+}
+
+func jsonName(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	if name == "" {
+		return strings.ToLower(f.Name)
+	}
+	return name
+}
+
+// form lays out the fields of one settings group.
+func (ed *settingsEditor) form(v reflect.Value, group string) *widget.Form {
+	form := widget.NewForm()
+	for i := 0; i < v.NumField(); i++ {
+		name := jsonName(v.Type().Field(i))
+		ed.add(form, v.Field(i), group+"."+name, name)
+	}
+	return form
+}
+
+// add appends one editable setting; path is its JSON path.
+func (ed *settingsEditor) add(form *widget.Form, v reflect.Value, path, name string) {
+	label := settingsLabel(name)
+	switch v.Kind() {
+	case reflect.Bool:
+		c := widget.NewCheck("", nil)
+		c.SetChecked(v.Bool())
+		ed.apply = append(ed.apply, func() error { v.SetBool(c.Checked); return nil })
+		form.Append(label, c)
+	case reflect.Int:
+		e := widget.NewEntry()
+		e.SetText(strconv.FormatInt(v.Int(), 10))
+		ed.apply = append(ed.apply, func() error {
+			n, err := strconv.Atoi(strings.TrimSpace(e.Text))
+			if err != nil {
+				return fmt.Errorf("%s: %q is not a whole number", label, e.Text)
+			}
+			v.SetInt(int64(n))
+			return nil
+		})
+		form.Append(label, e)
+	case reflect.Float64:
+		e := widget.NewEntry()
+		e.SetText(strconv.FormatFloat(v.Float(), 'f', -1, 64))
+		ed.apply = append(ed.apply, func() error {
+			n, err := strconv.ParseFloat(strings.TrimSpace(e.Text), 64)
+			if err != nil {
+				return fmt.Errorf("%s: %q is not a number", label, e.Text)
+			}
+			v.SetFloat(n)
+			return nil
+		})
+		form.Append(label, e)
+	case reflect.String:
+		form.Append(label, ed.stringInput(v, path, name))
+	}
+}
+
+// stringInput picks a select for enumerations and radio models, a combo
+// box of detected serial ports for ports, and a folder chooser for folders.
+func (ed *settingsEditor) stringInput(v reflect.Value, path, name string) fyne.CanvasObject {
+	options := settingsOptions[path]
+	if path == "radios.model" {
+		options = ed.models
+	}
+	if options != nil {
+		s := widget.NewSelect(options, nil)
+		s.SetSelected(v.String())
+		ed.apply = append(ed.apply, func() error { v.SetString(s.Selected); return nil })
+		return s
+	}
+	if name == "port" {
+		se := widget.NewSelectEntry(ed.ports)
+		se.SetPlaceHolder("serial:/dev/cu.usbserial:38400 or tcp:host:port")
+		se.SetText(v.String())
+		ed.apply = append(ed.apply, func() error { v.SetString(strings.TrimSpace(se.Text)); return nil })
+		return se
+	}
+	e := widget.NewEntry()
+	if name == "password" {
+		e = widget.NewPasswordEntry()
+	}
+	e.SetText(v.String())
+	ed.apply = append(ed.apply, func() error { v.SetString(strings.TrimSpace(e.Text)); return nil })
+	if !settingsFolders[path] {
+		return e
+	}
+	choose := widget.NewButtonWithIcon("", theme.FolderOpenIcon(), func() {
+		d := dialog.NewFolderOpen(func(dir fyne.ListableURI, err error) {
+			if err == nil && dir != nil {
+				e.SetText(dir.Path())
+			}
+		}, ed.w)
+		if l := listerFor(e.Text); l != nil {
+			d.SetLocation(l)
+		}
+		d.Resize(fyne.NewSize(800, 520))
+		d.Show()
+	})
+	return container.NewBorder(nil, nil, nil, choose, e)
+}

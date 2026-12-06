@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the European HF Championship
+# rules (updated 30.6.2026). Only European stations take part; only
+# Europe-Europe QSOs count (CQ WW country list).
+#
+# Your own exchange is the last two digits of the year of your first
+# licence, e.g. 82.
+format: 1
+id: euhf
+name: European HF Championship
+aliases: [EU HF Championship, EUHFC]
+group: DX
+web: https://euhf.s5cc.eu/
+rules: https://euhf.s5cc.eu/euhfc_rules/
+checked: 2026-10-30
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                 # "once per band and mode" (7)
+
+sent: [rst]
+exchange:
+  - id: year
+    label: Year
+    kind: text
+    required: true
+    numeric: true
+    copy: true
+    max_length: 2
+    check: '[0-9]{2}'
+
+points:                          # 1 point per QSO, Europe only (1, 7)
+  - when: {my: {continent: EU}, dest: {continent: EU}}
+    points: 1
+  - points: 0
+
+multipliers:                     # different years, once per band regardless of mode (6)
+  - name: Years
+    kind: exchange
+    field: year
+    per: band
+    skip:
+      any:
+        - {my: {continent: {not: EU}}}
+        - {dest: {continent: {not: EU}}}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: EU-HF                 # not given by the rules
+  qso: [freq, mode, date, time, mycall, rst, exchange, call, rst_rcvd, year]

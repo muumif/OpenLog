@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the IARU HF World Championship
+# rules (ARRL, version 1.21).
+format: 1
+id: iaru-hf
+name: IARU HF World Championship
+aliases: [IARU HF Championship, IARUHF]
+group: DX
+web: https://www.arrl.org/iaru-hf-world-championship
+rules: https://contests.arrl.org/ContestRules/IARU-HF-Rules.pdf
+checked: 2026-10-30
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                 # "once per band and mode"
+
+sent: [rst]
+exchange:                        # ITU zone, or the society (HQ) / AC, R1, R2, R3 (4.2)
+  - id: zone
+    label: Zone/HQ
+    kind: text                   # a zone or a society: not checked as a zone
+    required: true
+    copy: true
+    max_length: 6
+    check: '[0-9]{1,2}|[A-Z][A-Z0-9]{1,5}'
+
+points:                          # 5.1
+  - when: {dest: {zone: {match: '[A-Z]'}}}
+    points: 1                    # HQ or IARU official
+  - when: {expr: 'int(dest.zone) == int(my.itu_zone)'}
+    points: 1                    # own zone, any continent
+  - when: {dest: {continent: same}}
+    points: 3
+  - points: 5
+
+multipliers:                     # 5.2: per band, not mode
+  - name: ITU zones
+    kind: itu_zone               # numeric zones only; HQs do not count as zones
+    field: zone
+    per: band
+  - name: HQ/Officials
+    kind: exchange
+    field: zone
+    per: band
+    skip: {dest: {zone: {match: '^[0-9]+$'}}}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {itu_zone}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {itu_zone}', f3: 'TU'}
+
+cabrillo:
+  contest: IARU-HF
+  qso: [freq, mode, date, time, mycall, rst, itu_zone, call, rst_rcvd, zone, transmitter]

@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the Stew Perry Topband
+# Distance Challenge rules (BARC). Set your grid square and power
+# (HIGH, LOW, QRP) in the station settings.
+#
+# The rules also double (low power) or quadruple (QRP) the points of a
+# QSO with a low-power or QRP station; the log checker applies those, as
+# the worked station's power is not part of the exchange.
+format: 1
+id: stew-perry
+name: Stew Perry Topband Distance Challenge
+aliases: [Stew Perry Top Band Distance Challenge, StewPerry]
+group: CW
+web: https://www.kkn.net/stew/
+rules: https://www.kkn.net/stew/stew_rules.html
+checked: 2026-10-30
+
+bands: [160]
+modes: [CW]
+dupes: band
+
+sent: []
+exchange:
+  - {id: loc, label: Grid, kind: grid4, required: true, copy: true, max_length: 4, check: '[A-R]{2}[0-9]{2}'}
+
+points:                          # 1 + 1 per 500 km between grid square centres
+  - expr: '1 + floor(qrb_km / 500)'
+
+# Own power: x1.5 for 5-100 W, x3 for QRP.
+score: >-
+  upper(my.power) in ["QRP"] ? points * 3 :
+  upper(my.power) in ["LOW", "LP"] ? points * 1.5 : points
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{grid4}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{grid4}', f3: 'TU'}
+
+cabrillo:
+  contest: STEW-PERRY            # not given by the rules
+  qso: [freq, mode, date, time, mycall, grid4, call, loc]

@@ -1,0 +1,101 @@
+# Call-field commands and message placeholders
+
+## Commands
+
+Type a command in the call field and press Enter. Commands are not case
+sensitive. **Help → Keyboard and commands** (or `HELP`) shows this list in
+the program. The table is `app.Commands`; `TestCommandsDocumented` checks
+that every command is listed here.
+
+| Command | What it does |
+|---|---|
+| `NEW` | create a new log |
+| `OPEN` | open a log |
+| `CLOSE` | close the log (asks first) |
+| `REOPEN` | close and open the log again |
+| `RELOAD` | read the contest definitions and reference data again |
+| `EXPORT` | export the log as Cabrillo |
+| `IMPORT` | import QSOs (ADIF or Cabrillo) |
+| `BACKUP` | save a copy of the log in the backup folder |
+| `DELETEALL` | delete every QSO (asks first) |
+| `RESCORE` | score the whole log again |
+| `QUIT`, `EXIT` | quit OpenLog (asks first) |
+| `OP` | change the operator |
+| `OPOUT` | log the operator out |
+| `RUN` | running: calling CQ |
+| `SP` | search and pounce |
+| `ESM` | turn Enter sends messages on or off |
+| `REPEAT` | turn the repeating CQ on or off |
+| `SELFSPOT` | spot myself on the cluster |
+| `ONLINE` | connect to the network |
+| `OFFLINE` | leave the network |
+| `SYNCALL` | send every QSO to the network |
+| `SETTINGS` | open the settings |
+| `NETWORK` | open the network settings |
+| `KEYER` | open the keyer settings |
+| `MESSAGES` | edit the function key messages |
+| `RECONNECT` | reconnect radios, keyer and other hardware |
+| `VERSION` | show the version |
+| `HELP` | show keys and commands |
+
+### Mode and frequency
+
+| Typed | What it does |
+|---|---|
+| a mode word | switch the entry and radio 1 to that mode |
+| a frequency in kHz, e.g. `14025` | set the entry frequency and tune radio 1 there; outside the amateur bands it is reported and nothing changes |
+
+Mode words: `CW`, `SSB`, `USB`, `LSB`, `AM`, `FM`, `RTTY`, `PSK31`,
+`PSK63`, `PSK125`, `FT8`, `FT4`, `Q65`, `JS8`, `JT65`, `MSK144`. `USB`
+and `LSB` log as SSB but set the radio to that sideband.
+
+### Words that are not commands
+
+Callsigns always contain a digit, so a word of three or more letters
+without one that is not in the tables above (`SWAP`, a typo) is never
+taken as a callsign: the status line says it is not a command and the
+call field is cleared. Shorter words (`DL`, `K`) and anything with a
+digit or `/` are callsigns.
+
+The browser UI handles frequencies typed in the call field but not yet the
+commands.
+
+## Message placeholders
+
+Function key messages (the contest's `messages:` and the ones edited with
+`MESSAGES`) are plain text with names in braces. Names are not case
+sensitive; an unknown name or a lone `{` is sent as typed. The list is
+`macro.Placeholders`.
+
+| Placeholder | Becomes |
+|---|---|
+| `{mycall}` | my callsign |
+| `{call}` | the worked station's callsign as entered |
+| `{corrected}` | the callsign as entered now (to send a corrected call) |
+| `{rst}` | report sent (599 / 59 when empty) |
+| `{rst_rcvd}` | report received |
+| `{serial}` | serial number sent, three digits (001) |
+| `{serial_nopad}` | serial number sent, no leading zeros |
+| `{serial2}` | serial number sent, two digits (01) |
+| `{exchange_or_serial}` | my exchange, or the serial number when I have none |
+| `{exchange}` | my exchange (contest configuration) |
+| `{state}` | my state or province |
+| `{grid}` | my locator |
+| `{grid4}` | my locator, four characters |
+| `{cq_zone}` | my CQ zone |
+| `{itu_zone}` | my ITU zone |
+| `{country}` | my country prefix |
+| `{name}` | my name |
+| `{power}` | my power category |
+| `{class}` | my class |
+| `{operator}` | the operator's callsign |
+| `{freq}` | frequency in kHz |
+| `{band}` | band |
+| `{mode}` | mode |
+| `{time}` | QSO time, HHMM UTC |
+| `{log}` | log the QSO (as Enter) |
+| `{f1}` … `{f12}` | send that function key message |
+| `{zone}`, `{dok}` … | the received exchange field with that id in the contest's `exchange:` |
+
+Example: `{call} {rst} {serial}` on Ins sends the call and the exchange;
+`TU {mycall}{log}` on + thanks and logs.

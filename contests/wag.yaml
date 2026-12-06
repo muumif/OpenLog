@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the Worked All Germany (DARC)
+# rules. German stations set their DOK as station exchange; others leave
+# it empty and send a serial. Non-German stations work German stations only.
+format: 1
+id: wag
+name: Worked All Germany
+aliases: [WAG]
+group: DX
+web: https://www.darc.de/der-club/referate/conteste/wag-contest/en/
+rules: https://www.darc.de/der-club/referate/conteste/wag-contest/en/rules/
+checked: 2026-10-30
+
+bands: [80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                 # once per band per mode
+
+sent: [rst]
+exchange:
+  - id: exch
+    label: DOK/Nr
+    kind_by:
+      - {when: {dest: {country: DL}}, kind: text}    # DOK, or NM for non-members
+      - {kind: serial}
+    required: true
+    copy: true
+    max_length: 5
+
+points:
+  - {when: {my: {country: {not: DL}}, dest: {country: DL}}, points: 3}
+  - {when: {my: {country: {not: DL}}}, points: 0}    # non-German QSOs only with Germany
+  - {when: {dest: {country: DL}}, points: 1}
+  - {when: {dest: {continent: EU}}, points: 3}
+  - {points: 5}
+
+multipliers:                     # per band, CW and SSB separately
+  - name: Countries              # German stations: DXCC/WAE entities
+    kind: country
+    per: band_mode
+    skip: {my: {country: {not: DL}}}
+  - name: DOK districts          # others: first letter of the DOK; NM does not count
+    kind: expr
+    field: exch
+    expr: 'upper(field_value) == "NM" ? "" : upper(field_value[0:1])'
+    per: band_mode
+    skip:
+      any:
+        - {my: {country: DL}}
+        - {dest: {country: {not: DL}}}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ WAG {mycall} {mycall} TEST', f2: '{rst} {exchange_or_serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_serial}', f3: 'TU'}
+
+cabrillo:
+  contest: WAG
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_serial, call, rst_rcvd, exch, transmitter]

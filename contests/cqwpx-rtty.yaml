@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the CQ WPX RTTY Contest rules.
+format: 1
+id: cqwpx-rtty
+name: CQ WPX RTTY
+aliases: [CQ WPX RTTY Contest, CQWPXR]
+group: DIGITAL
+web: https://www.cqwpxrtty.com/
+rules: https://www.cqwpxrtty.com/rules.htm
+checked: 2026-10-30
+
+bands: [80, 40, 20, 15, 10]
+modes: [RTTY]
+dupes: band                      # once per band for QSO credit (V.B)
+min_off_time: 60m
+first_serial: 1
+
+sent: [rst, serial]
+exchange:
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 5, check: '[0-9]+'}
+
+points:                          # V.B: double on 7 and 3.5 MHz
+  - {when: {dest: {country: same}, band: [80, 40]}, points: 2}
+  - {when: {dest: {country: same}}, points: 1}
+  - {when: {dest: {continent: same}, band: [80, 40]}, points: 4}
+  - {when: {dest: {continent: same}}, points: 2}
+  - {when: {band: [80, 40]}, points: 6}
+  - {points: 3}
+
+multipliers:
+  - {name: Prefixes, kind: prefix, per: contest}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}', f2: '{rst} {serial}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial}', f3: 'TU'}
+
+cabrillo:
+  contest: CQ-WPX-RTTY
+  qso: [freq, mode, date, time, mycall, rst, serial, call, rst_rcvd, nr, transmitter]

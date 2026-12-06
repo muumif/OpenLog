@@ -1,0 +1,167 @@
+package radio
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Kenwood implements the ';'-terminated ASCII CAT protocol used by Kenwood,
+// Elecraft (K3/K4/KX2/KX3), FlexRadio SmartSDR CAT, Expert/SunSDR, ELAD,
+// QRP Labs, Xiegu and modern Yaesu radios. Dialect differences are flags.
+type Kenwood struct {
+	Family     string
+	FreqDigits int    // FA/FB digit count: 11 (Kenwood) or 9 (Yaesu)
+	Yaesu      bool   // Yaesu mode codes and "MD0x" form
+	CWText     string // command prefix for CAT CW: "KY " (Kenwood/Elecraft), "KY" (Yaesu), "" none
+	TXCmd      string // "TX;" or "TX1;"
+	RXCmd      string // "RX;" or "TX0;"
+}
+
+// NewKenwood returns the classic Kenwood dialect.
+func NewKenwood(family string) *Kenwood {
+	return &Kenwood{Family: family, FreqDigits: 11, CWText: "KY ", TXCmd: "TX;", RXCmd: "RX;"}
+}
+
+// NewYaesuCAT returns the modern Yaesu (FTDX101/FT991/FT710/FTDX10) dialect.
+func NewYaesuCAT(family string) *Kenwood {
+	return &Kenwood{Family: family, FreqDigits: 9, Yaesu: true, CWText: "KM", TXCmd: "TX1;", RXCmd: "TX0;"}
+}
+
+func (k *Kenwood) Name() string { return k.Family }
+
+func (k *Kenwood) Poll() [][]byte {
+	if k.Yaesu {
+		return [][]byte{[]byte("FA;"), []byte("FB;"), []byte("MD0;"), []byte("TX;"), []byte("FT;")}
+	}
+	return [][]byte{[]byte("IF;"), []byte("FB;")}
+}
+
+func (k *Kenwood) SetFreq(vfo int, hz float64) []byte {
+	cmd := "FA"
+	if vfo == 1 {
+		cmd = "FB"
+	}
+	return []byte(fmt.Sprintf("%s%0*d;", cmd, k.FreqDigits, int64(hz)))
+}
+
+// kenwoodModes are the MD codes; "9" reads as DATA (FSK-R shares it).
+var kenwoodModes = newModeTable([]modeCode[string]{
+	{LSB, "1"}, {USB, "2"}, {CW, "3"}, {FM, "4"}, {AM, "5"}, {RTTY, "6"}, {CWR, "7"}, {Data, "9"}, {RTTYR, "9"},
+}...)
+
+var yaesuModes = newModeTable([]modeCode[string]{
+	{LSB, "1"}, {USB, "2"}, {CW, "3"}, {FM, "4"}, {AM, "5"}, {RTTY, "6"}, {CWR, "7"}, {Data, "C"}, {DataR, "8"}, {RTTYR, "9"},
+}...)
+
+func (k *Kenwood) SetMode(m Mode) []byte {
+	if k.Yaesu {
+		if c, ok := yaesuModes.code(m); ok {
+			return []byte("MD0" + c + ";")
+		}
+		return nil
+	}
+	if c, ok := kenwoodModes.code(m); ok {
+		return []byte("MD" + c + ";")
+	}
+	return nil
+}
+
+func (k *Kenwood) SetPTT(on bool) []byte {
+	if on {
+		return []byte(k.TXCmd)
+	}
+	return []byte(k.RXCmd)
+}
+
+func (k *Kenwood) SetSplit(on bool) []byte {
+	if k.Yaesu {
+		if on {
+			return []byte("FT3;")
+		}
+		return []byte("FT2;")
+	}
+	if on {
+		return []byte("FR0;FT1;")
+	}
+	return []byte("FR0;FT0;")
+}
+
+// SendCW sends up to 24 characters per KY command.
+func (k *Kenwood) SendCW(text string) []byte {
+	if k.CWText == "" {
+		return nil
+	}
+	text = strings.ToUpper(text)
+	var b strings.Builder
+	for len(text) > 0 {
+		n := min(24, len(text))
+		chunk := text[:n]
+		text = text[n:]
+		if k.Yaesu {
+			b.WriteString("KM1" + chunk + ";KY1;")
+			continue
+		}
+		b.WriteString(k.CWText + fmt.Sprintf("%-24s", chunk) + ";")
+	}
+	return []byte(b.String())
+}
+
+func (k *Kenwood) Split(buf []byte) ([][]byte, []byte) { return splitOn(buf, ';') }
+
+func (k *Kenwood) Decode(f []byte, s *State) {
+	str := string(f)
+	if len(str) < 2 {
+		return
+	}
+	cmd, arg := str[:2], str[2:]
+	switch cmd {
+	case "FA":
+		if hz, err := strconv.ParseFloat(arg, 64); err == nil {
+			s.FreqA = hz
+		}
+	case "FB":
+		if hz, err := strconv.ParseFloat(arg, 64); err == nil {
+			s.FreqB = hz
+		}
+	case "MD":
+		if k.Yaesu && len(arg) == 2 {
+			arg = arg[1:]
+		}
+		modes := kenwoodModes
+		if k.Yaesu {
+			modes = yaesuModes
+		}
+		if m, ok := modes.mode(arg); ok {
+			s.Mode = m
+		}
+	case "TX":
+		if k.Yaesu {
+			s.TX = arg != "0"
+		}
+	case "FT":
+		s.Split = arg == "1"
+	case "IF":
+		decodeKenwoodIF(arg, s)
+	}
+}
+
+// decodeKenwoodIF parses IF[f(11)][step(5)][rit(+/-5)][rit][xit][bank(1)][mem(2)][tx(1)][mode(1)][vfo(1)][scan(1)][split(1)]...
+func decodeKenwoodIF(a string, s *State) {
+	if len(a) < 31 {
+		return
+	}
+	if hz, err := strconv.ParseFloat(a[0:11], 64); err == nil {
+		s.FreqA = hz
+	}
+	if off, err := strconv.Atoi(strings.TrimLeft(a[16:21], "+")); err == nil {
+		s.RITOffset = off
+	}
+	s.RIT = a[21] == '1'
+	s.TX = a[26] == '1'
+	if m, ok := kenwoodModes.mode(string(a[27])); ok {
+		s.Mode = m
+	}
+	s.ActiveVFO = int(a[28] - '0')
+	s.Split = a[30] == '1'
+}

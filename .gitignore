@@ -1,0 +1,36 @@
+# Downloaded reference data (country files, MASTER.SCP); never vendored
+data/
+
+# Build output
+/openlog
+/openlog-desktop
+/openlog.exe
+/openlog-desktop.exe
+build/
+*.test
+*.out
+coverage.*
+
+# Logs written by the app (logs made by earlier versions may sit here)
+*.opl
+*.opl-journal
+*.opl-wal
+*.opl-shm
+*.dxn
+*.dxn-journal
+*.dxn-wal
+*.dxn-shm
+*.dxl
+*.dxl-journal
+*.dxl-wal
+*.dxl-shm
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Windows resource object made by scripts/build-windows.sh
+cmd/openlog-desktop/*.syso

@@ -1,0 +1,191 @@
+package app
+
+import (
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/muumif/openlog/internal/contest"
+	"github.com/muumif/openlog/internal/qso"
+	"github.com/muumif/openlog/internal/scoring"
+)
+
+// ruleQSO is one QSO with the points and new multipliers the sponsor's
+// rules give it.
+type ruleQSO struct {
+	call, band, mode, rcvd, recinfo string
+	points                          float64
+	mults                           string // sorted, space separated
+}
+
+// TestDefinitionRules checks hand-worked QSOs against the sponsors'
+// rules.
+func TestDefinitionRules(t *testing.T) {
+	d := loadTestData(t)
+	tests := []struct {
+		id    string
+		st    scoring.Station
+		qsos  []ruleQSO
+		score float64 // 0: not checked
+	}{
+		{"iaru-hf", scoring.Station{Call: "W1AW"}, []ruleQSO{
+			{"K1ABC/4", "20", "CW", "08", "", 1, "8"}, // own ITU zone (5.1.1)
+			{"DA0HQ", "20", "CW", "DARC", "", 1, "DARC"},
+			{"VE3EJ", "20", "CW", "04", "", 3, "4"},
+			{"DL1ABC", "20", "CW", "28", "", 5, "28"},
+			{"DL1ABC", "20", "SSB", "28", "", 5, ""}, // other mode: a QSO, zone already worked on the band
+		}, 15 * 4}, // 15 points x zones 8, 4, 28 and DARC
+		{"euhf", scoring.Station{Call: "ES5TV"}, []ruleQSO{
+			{"DL1ABC", "20", "CW", "82", "", 1, "82"},
+			{"W1AW", "20", "CW", "75", "", 0, ""}, // Europe only
+			{"SM5ABC", "40", "CW", "82", "", 1, "82"},
+		}, 0},
+		{"sac", scoring.Station{Call: "SM7IUN"}, []ruleQSO{
+			{"DL1ABC", "20", "CW", "1", "", 2, "DL"},
+			{"W1AW", "20", "CW", "2", "", 3, "K"},
+			{"OH2BH", "20", "CW", "3", "", 0, ""}, // Scandinavia - Scandinavia
+			{"RA3AA", "20", "CW", "4", "", 0, ""}, // 2026: not eligible
+		}, 0},
+		{"sac", scoring.Station{Call: "ES5TV"}, []ruleQSO{
+			{"SM5ABC", "20", "CW", "1", "", 1, "SM5"},
+			{"OH0X", "80", "CW", "2", "", 1, "OH0"},
+			{"W1AW", "20", "CW", "3", "", 0, ""},
+		}, 0},
+		{"sac", scoring.Station{Call: "W1AW"}, []ruleQSO{
+			{"SM5ABC", "80", "CW", "1", "", 3, "SM5"},
+			{"SM5ABC", "20", "CW", "2", "", 1, "SM5"},
+		}, 0},
+		{"wae", scoring.Station{Call: "SM7IUN"}, []ruleQSO{
+			{"W1AW", "80", "CW", "1", "", 1, "K1"}, // call areas of big countries
+			{"JA1ABC", "80", "CW", "2", "", 1, "JA1"},
+			{"DL1ABC", "80", "CW", "3", "", 0, ""}, // Europe - Europe
+		}, 2 * (2 * 4)}, // 2 QSOs x 2 multipliers weighted x4 on 80 m
+		{"wae-rtty", scoring.Station{Call: "SM7IUN"}, []ruleQSO{
+			{"DL1ABC", "40", "RTTY", "1", "", 1, "DL"},
+			{"W1AW", "40", "RTTY", "2", "", 1, "K1"},
+		}, 2 * (2 * 3)},
+		{"iota", scoring.Station{Call: "GM3ABC", Exchange: "EU-005"}, []ruleQSO{
+			{"SM7IUN", "20", "CW", "1", "", 5, ""},
+			{"EI2ABC", "20", "CW", "2", "EU-115", 15, "EU-115"},
+			{"GM4XYZ", "20", "CW", "3", "EU-005", 5, "EU-005"},
+		}, 0},
+		{"iota", scoring.Station{Call: "SM7IUN"}, []ruleQSO{
+			{"W1AW", "20", "CW", "1", "", 2, ""},
+			{"EI2ABC", "20", "CW", "2", "EU-115", 15, "EU-115"},
+		}, 0},
+		{"nrau-baltic", scoring.Station{Call: "ES5TV"}, []ruleQSO{
+			{"SM5ABC", "80", "CW", "1", "SL", 2, "SL"},
+			{"W1AW", "80", "CW", "2", "TL", 0, ""},
+			{"SM5ABC", "80", "SSB", "3", "SL", 2, "SL"}, // per band per mode
+		}, 0},
+		{"yota", scoring.Station{Call: "W1AW"}, []ruleQSO{
+			{"DL1ABC", "20", "CW", "8", "", 13, "8"},
+			{"K6XX", "20", "CW", "30", "", 1, "30"},
+			{"DL2ABC", "20", "SSB", "30", "", 2, ""},
+		}, 0},
+		{"okom", scoring.Station{Call: "SM7IUN"}, []ruleQSO{
+			{"OK1ABC", "20", "CW", "APA", "", 10, "APA OK"},
+			{"DL1ABC", "20", "CW", "5", "", 3, "DL"},
+			{"SM5ABC", "20", "CW", "6", "", 1, "SM"},
+			{"W1AW/MM", "20", "CW", "7", "", 5, ""},
+		}, 0},
+		{"okom", scoring.Station{Call: "OK1ABC", Exchange: "APA"}, []ruleQSO{
+			{"OM3XYZ", "20", "CW", "BBA", "", 3, "BBA OM"}, // OK - OM counts as another country
+			{"OK2XYZ", "20", "CW", "CKR", "", 2, "CKR OK"},
+		}, 0},
+		{"wag", scoring.Station{Call: "W1AW"}, []ruleQSO{
+			{"DL1ABC", "20", "CW", "P05", "", 3, "P"},
+			{"DL2ABC", "20", "CW", "NM", "", 3, ""},
+			{"SM5ABC", "20", "CW", "1", "", 0, ""},
+		}, 0},
+		{"stew-perry", scoring.Station{Call: "SM7IUN", Grid: "JO65", Power: "QRP"}, []ruleQSO{
+			{"OH2BH", "160", "CW", "KP20", "", 2, ""}, // about 760 km
+		}, 2 * 3},
+	}
+	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	for _, tt := range tests {
+		def := d.Contests.Find(tt.id)
+		if def == nil {
+			t.Fatalf("%s missing", tt.id)
+		}
+		var qs []*qso.QSO
+		for i, r := range tt.qsos {
+			qs = append(qs, &qso.QSO{ID: i + 1, Nr: i + 1, Call: r.call, Band: r.band, Mode: r.mode,
+				Rcvd: r.rcvd, RecInfo: r.recinfo, Time: start.Add(time.Duration(i) * time.Minute)})
+		}
+		got, err := scoreCopy(d, def, tt.st, qs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, r := range tt.qsos {
+			c := got.qsos[i].Calc
+			if c.Points != r.points || newMults(c) != r.mults || c.Dupe || c.Invalid {
+				t.Errorf("%s as %s, %s %s %s %s: points %v mults [%s] dupe %v invalid %v (%s); want %v [%s]",
+					tt.id, tt.st.Call, r.call, r.band, r.mode, r.rcvd, c.Points, newMults(c), c.Dupe, c.Invalid, c.Reason, r.points, r.mults)
+			}
+		}
+		if tt.score != 0 && got.sum.Score != tt.score {
+			t.Errorf("%s as %s: score %v, want %v", tt.id, tt.st.Call, got.sum.Score, tt.score)
+		}
+	}
+}
+
+// TestDefinitionFormats checks the format expressions applied when a QSO
+// is logged: IOTA references get their dash, ages lose leading zeros.
+func TestDefinitionFormats(t *testing.T) {
+	d := loadTestData(t)
+	for _, tt := range []struct {
+		id, rcvd, recinfo, wantRcvd, wantRecInfo string
+	}{
+		{"iota", "1", "eu115", "1", "EU-115"},
+		{"yota", "08", "", "8", ""},
+	} {
+		s, err := NewLog(d, t.TempDir()+"/f.opl", tt.id, scoring.Station{Call: "SM7IUN"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := s.Log(Entry{Call: "DL1ABC", Rcvd: tt.rcvd, RecInfo: tt.recinfo, Mode: "CW", FreqKHz: 14025})
+		s.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", tt.id, err)
+		}
+		if q.Rcvd != tt.wantRcvd || q.RecInfo != tt.wantRecInfo {
+			t.Errorf("%s: logged %q %q, want %q %q", tt.id, q.Rcvd, q.RecInfo, tt.wantRcvd, tt.wantRecInfo)
+		}
+	}
+}
+
+type scored struct {
+	qsos []*qso.QSO
+	sum  scoring.Summary
+}
+
+// scoreCopy scores copies of qsos with def.
+func scoreCopy(data *Data, def *contest.Definition, st scoring.Station, qsos []*qso.QSO) (scored, error) {
+	rules, err := scoring.Compile(def)
+	if err != nil {
+		return scored{}, err
+	}
+	e := scoring.NewEngine(rules, data.CountryFile(def), st)
+	cp := make([]*qso.QSO, len(qsos))
+	for i, q := range qsos {
+		c := *q
+		c.Calc = qso.Calc{}
+		cp[i] = &c
+	}
+	e.EvaluateAll(cp)
+	return scored{qsos: cp, sum: e.Summary()}, nil
+}
+
+// newMults lists the multiplier values a QSO set, in sorted order.
+func newMults(c qso.Calc) string {
+	var v []string
+	for i, m := range c.Mults {
+		if c.IsNewMult(i + 1) {
+			v = append(v, m)
+		}
+	}
+	sort.Strings(v)
+	return strings.Join(v, " ")
+}

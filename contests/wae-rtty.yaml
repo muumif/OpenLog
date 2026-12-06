@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the WAE DX Contest rules,
+# RTTY part (DARC, November): everybody works everybody, and both the
+# European and the non-European multipliers count for all stations (12).
+#
+# QTCs are not yet supported by OpenLog: the score shown counts QSOs
+# only, and QTC traffic is not logged or exported.
+format: 1
+id: wae-rtty
+name: Worked All Europe DX RTTY
+aliases: [WAEDC RTTY, WAE_RTTY]
+group: DIGITAL
+web: https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/
+rules: https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/wae-rules/
+checked: 2026-10-30
+
+bands: [80, 40, 20, 15, 10]
+modes: [RTTY]
+dupes: band
+min_off_time: 60m
+
+sent: [rst, serial]
+exchange:
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 4, check: '[0-9]+'}
+
+points:
+  - {points: 1}
+
+multipliers:
+  - name: WAE countries
+    kind: country
+    per: band
+    band_factor: {80: 4, 40: 3, 20: 2, 15: 2, 10: 2}
+    skip: {dest: {continent: {not: EU}}}
+  - name: DX countries
+    kind: country
+    per: band
+    band_factor: {80: 4, 40: 3, 20: 2, 15: 2, 10: 2}
+    skip: {dest: {continent: EU}}
+    rules:
+      - {when: {dest: {country: [K, VE, VK, ZL, ZS, JA, BY, PY, UA9]}}, use: call_area}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ WAE {mycall} {mycall} TEST', f2: '{rst} {serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'NR?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial}', f3: 'TU'}
+
+cabrillo:
+  contest: DARC-WAEDC-RTTY       # not given by the rules
+  qso: [freq, mode, date, time, mycall, rst, serial, call, rst_rcvd, nr, transmitter]

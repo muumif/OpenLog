@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the CQ WW RTTY DX Contest rules.
+format: 1
+id: cqww-rtty
+name: CQ World Wide RTTY
+aliases: [CQWWR]
+group: DIGITAL
+web: https://www.cqwwrtty.com/
+rules: https://www.cqwwrtty.com/rules.htm
+checked: 2026-10-30
+
+bands: [80, 40, 20, 15, 10]
+modes: [RTTY]
+dupes: band                      # "once per band" (IV.B)
+
+sent: [rst]
+exchange:                        # RST + CQ zone; US/VE add state/province (III)
+  - {id: zone, label: Zone, kind: cq_zone, required: true, numeric: true, copy: true, max_length: 2, check: '0?[1-9]|[1-3][0-9]|40'}
+  - {id: qth, label: QTH, kind: list, copy: true, max_length: 3}
+
+points:                          # IV.B
+  - {when: {dest: {country: same}}, points: 1}
+  - {when: {dest: {continent: same}}, points: 2}
+  - {points: 3}
+
+multipliers:                     # IV.C, each once per band
+  - name: Zones
+    kind: cq_zone
+    field: zone
+    per: band
+  - name: Countries
+    kind: country
+    per: band
+    skip: {dest: {call: {match: '/MM$'}}}   # maritime mobile: zone only
+  - name: W/VE QTHs              # 48 states, DC and 14 Canadian areas; not KL7/KH6
+    kind: list
+    field: qth
+    per: band
+    skip: {dest: {country: {not: [K, VE]}}}
+
+score: points * mults
+
+list:
+  - {id: AL, name: Alabama}
+  - {id: AZ, name: Arizona}
+  - {id: AR, name: Arkansas}
+  - {id: CA, name: California}
+  - {id: CO, name: Colorado}
+  - {id: CT, name: Connecticut}
+  - {id: DE, name: Delaware}
+  - {id: DC, name: District of Columbia}
+  - {id: FL, name: Florida}
+  - {id: GA, name: Georgia}
+  - {id: ID, name: Idaho}
+  - {id: IL, name: Illinois}
+  - {id: IN, name: Indiana}
+  - {id: IA, name: Iowa}
+  - {id: KS, name: Kansas}
+  - {id: KY, name: Kentucky}
+  - {id: LA, name: Louisiana}
+  - {id: ME, name: Maine}
+  - {id: MD, name: Maryland}
+  - {id: MA, name: Massachusetts}
+  - {id: MI, name: Michigan}
+  - {id: MN, name: Minnesota}
+  - {id: MS, name: Mississippi}
+  - {id: MO, name: Missouri}
+  - {id: MT, name: Montana}
+  - {id: NE, name: Nebraska}
+  - {id: NV, name: Nevada}
+  - {id: NH, name: New Hampshire}
+  - {id: NJ, name: New Jersey}
+  - {id: NM, name: New Mexico}
+  - {id: NY, name: New York}
+  - {id: NC, name: North Carolina}
+  - {id: ND, name: North Dakota}
+  - {id: OH, name: Ohio}
+  - {id: OK, name: Oklahoma}
+  - {id: OR, name: Oregon}
+  - {id: PA, name: Pennsylvania}
+  - {id: RI, name: Rhode Island}
+  - {id: SC, name: South Carolina}
+  - {id: SD, name: South Dakota}
+  - {id: TN, name: Tennessee}
+  - {id: TX, name: Texas}
+  - {id: UT, name: Utah}
+  - {id: VT, name: Vermont}
+  - {id: VA, name: Virginia}
+  - {id: WA, name: Washington}
+  - {id: WV, name: West Virginia}
+  - {id: WI, name: Wisconsin}
+  - {id: WY, name: Wyoming}
+  - {id: NB, name: New Brunswick}
+  - {id: NS, name: Nova Scotia}
+  - {id: QC, name: Quebec, aliases: [PQ]}
+  - {id: ON, name: Ontario}
+  - {id: MB, name: Manitoba}
+  - {id: SK, name: Saskatchewan}
+  - {id: AB, name: Alberta}
+  - {id: BC, name: British Columbia}
+  - {id: NWT, name: Northwest Territories, aliases: [NT]}
+  - {id: NF, name: Newfoundland, aliases: [NL]}
+  - {id: LB, name: Labrador}
+  - {id: NU, name: Nunavut}
+  - {id: YT, name: Yukon}
+  - {id: PEI, name: Prince Edward Island, aliases: [PE]}
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}', f2: '{rst} {cq_zone} {state}'}
+  sp: {f1: '{mycall}', f2: '{rst} {cq_zone} {state}', f3: 'TU'}
+
+cabrillo:
+  contest: CQ-WW-RTTY
+  location: state
+  qso: [freq, mode, date, time, mycall, rst, cq_zone, state, call, rst_rcvd, zone, qth, transmitter]
