@@ -61,7 +61,7 @@ prints the install command for the missing ones on Debian/Ubuntu, Fedora,
 Arch, openSUSE and Alpine):
 
 ```sh
-sudo apt install gcc pkg-config libgl-dev xorg-dev libwayland-dev libxkbcommon-dev    # Debian/Ubuntu
+sudo apt install gcc pkg-config libgl-dev libegl-dev xorg-dev libwayland-dev libxkbcommon-dev    # Debian/Ubuntu
 sudo dnf install gcc pkgconf-pkg-config libglvnd-devel libX11-devel libXext-devel libXrandr-devel libXxf86vm-devel \
                  libXi-devel libXcursor-devel libXinerama-devel wayland-devel libxkbcommon-devel  # Fedora
 sudo pacman -S gcc pkgconf libglvnd libx11 libxext libxrandr libxxf86vm libxi libxcursor libxinerama wayland libxkbcommon  # Arch

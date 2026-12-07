@@ -28,7 +28,7 @@ TAGS=""
 # GLFW includes and links the X11 / Wayland libraries); check them before
 # a long build and name the packages that provide the missing ones.
 X11_PC="x11 xext xrandr xxf86vm xi xcursor xinerama"
-WL_PC="wayland-client wayland-cursor wayland-egl xkbcommon"
+WL_PC="egl wayland-client wayland-cursor wayland-egl xkbcommon"
 case "$TAGS" in
 x11) NEED="gl $X11_PC" ;;
 wayland) NEED="gl $WL_PC" ;;
@@ -63,6 +63,11 @@ pkgname() {
 	arch:gl) echo libglvnd ;;
 	suse:gl) echo Mesa-libGL-devel ;;
 	alpine:gl) echo mesa-dev ;;
+	debian:egl) echo libegl-dev ;;
+	fedora:egl) echo libglvnd-devel ;;
+	arch:egl) echo libglvnd ;;
+	suse:egl) echo Mesa-libEGL-devel ;;
+	alpine:egl) echo mesa-dev ;;
 	debian:wayland-*) echo libwayland-dev ;;
 	alpine:wayland-*) echo wayland-dev ;;
 	fedora:wayland-* | suse:wayland-*) echo wayland-devel ;;
@@ -220,7 +225,7 @@ License: GPL-3.0-or-later
  libraries linked into the programs are in
  /usr/lib/openlog/THIRD_PARTY_LICENSES.txt.
 COPYRIGHT
-	DEPENDS="libc6, libgl1, libx11-6, libxext6, libxrandr2, libxxf86vm1, libxi6, libxcursor1, libxinerama1, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0"
+	DEPENDS="libc6, libgl1, libegl1, libx11-6, libxext6, libxrandr2, libxxf86vm1, libxi6, libxcursor1, libxinerama1, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0"
 	cat > "$ROOT/DEBIAN/control" <<CONTROL
 Package: openlog
 Version: $VERSION

@@ -24,7 +24,7 @@ concurrency:
 env:
   # The cgo libraries the desktop app links on Linux (scripts/build-linux.sh).
   LINUX_DEV_PACKAGES: >-
-    pkg-config libgl-dev libx11-dev libxext-dev libxrandr-dev libxxf86vm-dev
+    pkg-config libgl-dev libegl-dev libx11-dev libxext-dev libxrandr-dev libxxf86vm-dev
     libxi-dev libxcursor-dev libxinerama-dev libwayland-dev libxkbcommon-dev
 
 jobs:
