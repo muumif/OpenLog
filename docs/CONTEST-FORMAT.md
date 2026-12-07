@@ -69,10 +69,11 @@ cabrillo:
 | `name` | The contest's name, stored in log headers. |
 | `aliases` | Other names of the contest (e.g. in older log headers); a log whose header names one of them opens with this definition. |
 | `group`, `web`, `rules`, `checked` | Group in the contest list, home page, rules URL, date the rules were last checked. |
+| `general` | `true`: a general log (everyday logging, not a contest). It is listed before the contests, the new-log form leaves out the contest category (sent exchange, category, power, assisted, band), `dupes` defaults to `none`, the entry line says when and how often the call was worked before, the Check callsign window shows only the bands in use, and ADIF leaves out the contest fields (`SRX_STRING`, `STX`, `CONTEST_ID`). `general.yaml` is the built-in one. |
 | `country_list` | Country list for `country` fields and multipliers: `wae` (default: DXCC entities plus the WAE list's extra European countries, as CQ and DARC contests use) or `dxcc` (DXCC entities only). |
 | `bands` | Band names (`160` … `10`, `6`, `2`, `70CM` …). |
 | `modes` | `CW`, `SSB`, `RTTY`, `FT8` … |
-| `dupes` | Once per `contest`, `band` (default), `mode`, `band_mode`, `period`, `period_band`, `period_mode`, `period_band_mode`. |
+| `dupes` | Once per `contest`, `band` (default), `mode`, `band_mode`, `period`, `period_band`, `period_mode`, `period_band_mode`; `none`: a repeat is never a dupe. |
 | `dupe_window` | Re-working is allowed after this time, e.g. `30m`. |
 | `portable_distinct` | `true`: K1ABC and K1ABC/P are different stations. |
 | `min_off_time` | Shortest off time, e.g. `60m`. |
@@ -94,7 +95,7 @@ cabrillo:
 exchange:
   - id: zone            # name used everywhere else in the file (dest.zone, {zone}, field: zone)
     label: Zone         # column caption (default: id)
-    kind: cq_zone       # serial, cq_zone, itu_zone, grid, grid4, list, name, text, continent
+    kind: cq_zone       # serial, cq_zone, itu_zone, grid, grid4, list, name, text, note, continent
     required: true
     numeric: true
     copy: true          # prefill from an earlier QSO with the station
@@ -106,6 +107,14 @@ exchange:
     in_list: true       # or be in the multiplier list
     format: 'pad2(field_value)'   # expression that rewrites the value
 ```
+
+`note` is free text, such as a comment: it keeps lower case and spaces as typed,
+and in the entry line Space, `+`, `=` and `;` are typed instead of acting as
+keys (Tab or Enter leave the field). The other kinds are upper case.
+
+An ADIF field whose value is one exchange field (`adif: {NAME: '{dx_name}'}`)
+is also read back into that field when an ADIF file is imported, so logs
+from other programs keep the name and comment.
 
 `kind_by` instead of `kind` picks the kind by condition (the first that holds):
 
@@ -215,7 +224,8 @@ Keys: `f1`–`f7`, `ins`, `plus`. Names in braces: `mycall`, `call`,
 `corrected`, `rst`, `rst_rcvd`, `serial` (3 digits), `serial2` (2 digits),
 `serial_nopad`, `exchange_or_serial` (your exchange if you set one, else
 the serial: for contests where the host country sends a district and
-everyone else a serial), `cq_zone`,
+everyone else a serial), `exchange_or_itu_zone` (the same, but the ITU
+zone instead of the serial), `cq_zone`,
 `itu_zone`, `country`, `exchange`, `state`, `grid`, `grid4`, `name`,
 `power`, `class`, `operator`, `freq`, `band`, `mode`, `time`, `log` (logs
 the QSO), `f1`–`f12` (sends that message), and exchange field ids.
@@ -236,7 +246,7 @@ livescore:
 ```
 
 Cabrillo `qso` items: `freq`, `mode`, `date`, `time`, `mycall`, `call`,
-`rst` (sent), `rst_rcvd`, `serial` (sent), `exchange_or_serial`, `cq_zone`, `itu_zone`,
+`rst` (sent), `rst_rcvd`, `serial` (sent), `exchange_or_serial`, `exchange_or_itu_zone`, `cq_zone`, `itu_zone`,
 `exchange`, `state`, `grid`, `grid4`, `name`, `power`, `class` (own station),
 `transmitter` (only for multi-transmitter logs), `points`, `period`, and
 exchange field ids (received).

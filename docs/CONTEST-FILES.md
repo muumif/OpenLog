@@ -4,8 +4,9 @@ A contest file tells OpenLog how a contest works: bands and modes, the
 exchange, dupes, points, multipliers, function key messages and the
 export formats. Contest files are YAML (format 1,
 [CONTEST-FORMAT.md](CONTEST-FORMAT.md)), written for OpenLog from the
-sponsors' rules and published under CC BY 4.0. 22 are built in
-(`contests/*.yaml`).
+sponsors' rules and published under CC BY 4.0. 23 contests are built in
+(`contests/*.yaml`), plus the general log (`general.yaml`) for everyday
+logging.
 
 The YAML loader translates each file into the engine's model
 (`internal/contest.Definition`, a list of `KEY=value` pairs, `lower.go`),
@@ -43,6 +44,8 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 
 | File | Contest | Modes | Notes |
 |---|---|---|---|
+| `general.yaml` | General log | any | Not a contest (`general: true`): every band, no dupes ("worked before" instead), name and comment, one point per QSO; listed first |
+| `9adx.yaml` | 9A DX Contest | CW, SSB | 9A stations send their county (station exchange), others their ITU zone (`{exchange_or_itu_zone}`); counties, ITU zones and countries per band and mode; 2 extra points per QSO 23:00–04:59 UTC |
 | `arrldx.yaml` | ARRL International DX | CW, SSB | W/VE send state/province, DX send power; DXCC country list |
 | `cq160.yaml` | CQ WW 160-Meter Contest | CW, SSB | |
 | `cqwpx.yaml` | CQ WPX | CW, SSB | |
@@ -150,6 +153,7 @@ Rule keys split their values at `;`, so a condition cannot contain `;`.
 |---|---|
 | `CONTESTNAME` | Name shown in lists and stored in log headers (default: the id) |
 | `CONTESTGROUP` | Group in the contest list |
+| `GENERAL_LOG` | `YES`: a general log, not a contest (`Definition.General`): listed first, no contest category in the new-log form, "worked before" on the entry line, no contest fields in ADIF |
 | `CONTESTWEB`, `CONTESTRULES` | Home page, rules URL |
 | `BANDS` | Contest bands (`160;80;40;20;15;10`, `6`, `2`, `70CM` …); QSOs on other bands are invalid |
 | `MODES` | Contest modes; QSOs in other modes are invalid |
@@ -162,7 +166,7 @@ Rule keys split their values at `;`, so a condition cannot contain `;`.
 
 | Key | Meaning |
 |---|---|
-| `DOUBLE_QSO` | When a repeat QSO is a dupe (default `PER_BAND`). The value is read by its parts: `PERIOD`, `BAND`, `MODE`, `RCVD`, `RECINFO` add that to the dupe key, `SLASH` keeps `/P` etc. as a different station, a `_DAY` suffix allows one QSO per UTC day, `MINUTE_DIFFERENCE` allows a repeat after `DOUBLE_QSO_MINUTE_DIFFERENCE` minutes. `ALL` (nothing added) is once per contest. Examples: `ALL`, `PER_BAND`, `PER_BAND_MODE`, `PER_PERIOD_BAND`, `PER_BAND_MINUTE_DIFFERENCE` |
+| `DOUBLE_QSO` | When a repeat QSO is a dupe (default `PER_BAND`). The value is read by its parts: `PERIOD`, `BAND`, `MODE`, `RCVD`, `RECINFO` add that to the dupe key, `SLASH` keeps `/P` etc. as a different station, a `_DAY` suffix allows one QSO per UTC day, `MINUTE_DIFFERENCE` allows a repeat after `DOUBLE_QSO_MINUTE_DIFFERENCE` minutes. `ALL` (nothing added) is once per contest; `NONE` is never a dupe. Examples: `ALL`, `PER_BAND`, `PER_BAND_MODE`, `PER_PERIOD_BAND`, `PER_BAND_MINUTE_DIFFERENCE` |
 | `DOUBLE_QSO_MINUTE_DIFFERENCE` | Minutes for `MINUTE_DIFFERENCE` |
 | `DOUBLE_QSO_MODE_CHECK` | `YES` adds the mode to any rule |
 | `SLASH_MULTIPLE_QSOS` | `YES`: K1ABC and K1ABC/P are different stations |
@@ -191,7 +195,7 @@ A QSO has up to four received fields, the slots `RCVD`, `RECINFO`,
 | Setting | Meaning |
 |---|---|
 | `_NAME` | Column caption (default: the slot name) |
-| `_TYPE` | `NR` (serial), `CQZONE` (1–40), `ITUZONE` (1–90), `GRID`, `GRID4`, `MULT` (a list value), `NAME`, `CUSTOM` (free text), `CONT`. Or by condition: `DXCC:^(K\|VE)$=MULT;!DXCC:^(K\|VE)$=NR` (first match; with no match the field is not used for this QSO) |
+| `_TYPE` | `NR` (serial), `CQZONE` (1–40), `ITUZONE` (1–90), `GRID`, `GRID4`, `MULT` (a list value), `NAME`, `CUSTOM` (free text), `NOTE` (free text kept as typed: spaces and lower case), `CONT`. Or by condition: `DXCC:^(K\|VE)$=MULT;!DXCC:^(K\|VE)$=NR` (first match; with no match the field is not used for this QSO) |
 | `_MANDATORY` | The QSO is invalid without it |
 | `_NUMERIC` | Numeric field: with type `NR`, a value that is not a number makes the QSO invalid |
 | `_COPY` | Prefill from an earlier QSO with the same station |
@@ -353,6 +357,7 @@ writes these keys.
 | YAML | Engine keys |
 |---|---|
 | `name`, `group`, `web`, `rules` | `CONTESTNAME`, `CONTESTGROUP`, `CONTESTWEB`, `CONTESTRULES` |
+| `general: true` | `GENERAL_LOG=YES` (and `DOUBLE_QSO=NONE` unless `dupes` is given) |
 | `bands`, `modes` | `BANDS`, `MODES` |
 | `country_list: dxcc` | `DXCC_DB_USE_ARRL_LIST=YES` |
 | `dupes`, `dupe_window`, `portable_distinct` | `DOUBLE_QSO`, `DOUBLE_QSO_MINUTE_DIFFERENCE`, `SLASH_MULTIPLE_QSOS` |

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog general log: everyday logging rather than a contest. Any band
+# and mode, no dupes (the entry line says when a call was worked
+# before), the operator's name (copied from the last QSO with the call)
+# and a free-text comment. One point per QSO, so the summary counts QSOs.
+format: 1
+id: general
+name: General log
+group: General
+general: true
+
+# HF first: a new log starts on the first band (160 m).
+bands: [160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4, 2, 222, 70, 902, 23, 13, 9, 6CM, 3CM, 24G, 2190, 630]
+modes: [SSB, CW, FM, AM, RTTY, PSK31, FT8, FT4, JS8, SSTV]
+
+sent: [rst]
+exchange:
+  - {id: dx_name, label: Name, kind: name, copy: true, max_length: 20}
+  - {id: comment, label: Comment, kind: note, max_length: 60}
+
+score: points
+
+messages:
+  run: {f1: 'CQ {mycall}', f2: '{call} {rst}', f3: 'TU 73', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {rst}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst}', f3: 'TU 73', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?'}
+
+adif:
+  NAME: '{dx_name}'
+  COMMENT: '{comment}'

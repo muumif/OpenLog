@@ -1,9 +1,10 @@
 # OpenLog
 
 A ham radio contest logger written in Go. Contest rules are data-driven.
-OpenLog's own definitions for 22 contests (CQ WW, CQ WPX, ARRL DX, IARU
+A general log for everyday logging (any band and mode, no dupes, name
+and comment) and OpenLog's own definitions for 23 contests (CQ WW, CQ WPX, ARRL DX, IARU
 HF, EU HF, SAC, NRAU-Baltic, CQ WW/WPX RTTY, CQ 160, CWT, WAG, OK-OM, SP DX,
-YOTA, IOTA, WW Digi, Stew Perry, WAE, ES-LL-KV, ES Käsivõti) are built in
+YOTA, IOTA, WW Digi, Stew Perry, WAE, ES-LL-KV, ES Käsivõti, 9A DX) are built in
 (`contests/*.yaml`, CC BY 4.0; format in `docs/CONTEST-FORMAT.md`, overview
 in `docs/CONTEST-FILES.md`); your own YAML files go in `contests/` beside
 the settings file. The band plan is built in too.
@@ -184,7 +185,9 @@ The world map is drawn from [Natural Earth](https://www.naturalearthdata.com)
 outlines (public domain), packed by `scripts/mkearth`. Country files by Jim
 Reisert AD1C ([country-files.com](https://www.country-files.com)); call
 database from [Super Check Partial](https://www.supercheckpartial.com);
-solar data by N0NBH ([hamqsl.com](https://www.hamqsl.com)).
+solar data by N0NBH ([hamqsl.com](https://www.hamqsl.com)); the contest
+calendar on the start screen from the WA7BNM Contest Calendar
+([contestcalendar.com](https://www.contestcalendar.com)).
 
 ## License
 

@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the 9A DX Contest rules
+# (Croatian Amateur Radio Association, HRS). Croatian stations set their
+# county (licence plate) abbreviation as station exchange; others leave
+# it empty and send their ITU zone.
+format: 1
+id: 9adx
+name: 9A DX Contest
+aliases: [9A-DX, Croatian DX Contest]
+group: DX
+web: https://9adx-contest.com/
+rules: https://9adx-contest.com/rules.php
+checked: 2026-12-07
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                 # multipliers count per band and mode
+
+sent: [rst]
+exchange:                        # 9A: county abbreviation; others: ITU zone
+  - id: exch
+    label: Cty/Zone
+    kind_by:
+      - {when: {dest: {country: 9A}}, kind: list}
+      - {kind: itu_zone}
+    required: true
+    copy: true
+    max_length: 2
+    check: '0?[1-9]|[1-8][0-9]|90'   # an ITU zone ...
+    in_list: true                    # ... or a county
+
+# Night bonus: every QSO from 23:00 UTC Saturday to 04:59 UTC Sunday
+# scores 2 points more (the contest runs 14:00 Saturday to 13:59 Sunday,
+# so the hour alone tells the night).
+points:
+  # Croatian stations
+  - when: {my: {country: 9A}, dest: {country: 9A}}
+    expr: '1 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {my: {country: 9A}, dest: {continent: EU}, band: [160, 80]}
+    expr: '4 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {my: {country: 9A}, dest: {continent: EU}}
+    expr: '2 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {my: {country: 9A}, band: [160, 80]}
+    expr: '10 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {my: {country: 9A}, band: 40}
+    expr: '8 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {my: {country: 9A}}
+    expr: '6 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  # Everyone else
+  - when: {dest: {country: 9A}, band: [160, 80, 40]}
+    expr: '10 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {dest: {country: 9A}}
+    expr: '6 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {dest: {continent: different}, band: [160, 80, 40]}
+    expr: '6 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {dest: {continent: different}}
+    expr: '3 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - when: {band: [160, 80, 40]}  # own continent, own country included
+    expr: '2 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+  - expr: '1 + (int(dest.hour) >= 23 || int(dest.hour) <= 4 ? 2 : 0)'
+
+multipliers:                     # the same for everyone, per band and mode
+  - name: Counties               # 9A licence plate abbreviations
+    kind: list
+    field: exch
+    per: band_mode
+    skip: {dest: {country: {not: 9A}}}
+  - name: ITU zones              # from the zone sent by non-9A stations
+    kind: itu_zone
+    field: exch
+    per: band_mode
+    skip: {dest: {country: 9A}}
+  - name: Countries              # DXCC and WAE lists
+    kind: country
+    per: band_mode
+
+score: points * mults
+
+list:
+  - {id: BJ, name: Bjelovar}
+  - {id: BM, name: Beli Manastir}
+  - {id: CK, name: Čakovec}
+  - {id: DA, name: Daruvar}
+  - {id: DE, name: Delnice}
+  - {id: DJ, name: Đakovo}
+  - {id: DU, name: Dubrovnik}
+  - {id: GS, name: Gospić}
+  - {id: IM, name: Imotski}
+  - {id: KA, name: Karlovac}
+  - {id: KC, name: Koprivnica}
+  - {id: KR, name: Krapina}
+  - {id: KT, name: Kutina}
+  - {id: KZ, name: Križevci}
+  - {id: MA, name: Makarska}
+  - {id: NA, name: Našice}
+  - {id: NG, name: Nova Gradiška}
+  - {id: OG, name: Ogulin}
+  - {id: OS, name: Osijek}
+  - {id: PU, name: Pula}
+  - {id: PZ, name: Požega}
+  - {id: RI, name: Rijeka}
+  - {id: SB, name: Slavonski Brod}
+  - {id: SI, name: Šibenik}
+  - {id: SK, name: Sisak}
+  - {id: SL, name: Slatina}
+  - {id: ST, name: Split}
+  - {id: VK, name: Vinkovci}
+  - {id: VT, name: Virovitica}
+  - {id: VU, name: Vukovar}
+  - {id: VZ, name: Varaždin}
+  - {id: ZD, name: Zadar}
+  - {id: ZG, name: Zagreb}
+  - {id: ZU, name: Županja}
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {exchange_or_itu_zone}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_itu_zone}', f3: 'TU'}
+
+cabrillo:
+  contest: 9A-DX
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_itu_zone, call, rst_rcvd, exch, transmitter]
