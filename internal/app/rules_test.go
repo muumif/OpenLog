@@ -99,6 +99,22 @@ func TestDefinitionRules(t *testing.T) {
 			{"DL2ABC", "20", "CW", "NM", "", 3, ""},
 			{"SM5ABC", "20", "CW", "1", "", 0, ""},
 		}, 0},
+		{"9adx", scoring.Station{Call: "9A1A", Exchange: "ZG"}, []ruleQSO{
+			{"9A2AA", "20", "CW", "ST", "", 1, "9A ST"}, // 9A - 9A
+			{"DL1ABC", "80", "CW", "28", "", 4, "28 DL"},
+			{"DL1ABC", "20", "CW", "28", "", 2, "28 DL"},
+			{"W1AW", "40", "CW", "08", "", 8, "8 K"},
+			{"W1AW", "20", "SSB", "08", "", 6, "8 K"},
+			{"9A2AA", "20", "SSB", "ST", "", 1, "9A ST"}, // multipliers per band and mode
+		}, 0},
+		{"9adx", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
+			{"9A1A", "160", "CW", "ZG", "", 10, "9A ZG"},
+			{"9A1A", "20", "CW", "ZG", "", 6, "9A ZG"},
+			{"W1AW", "40", "CW", "08", "", 6, "8 K"}, // other continent
+			{"W1AW", "20", "CW", "08", "", 3, "8 K"},
+			{"DL2ABC", "40", "CW", "28", "", 2, "28 DL"}, // own continent, own country
+			{"OH2BH", "20", "CW", "18", "", 1, "18 OH"},
+		}, 28 * 12},
 		{"stew-perry", scoring.Station{Call: "SM7IUN", Grid: "JO65", Power: "QRP"}, []ruleQSO{
 			{"OH2BH", "160", "CW", "KP20", "", 2, ""}, // about 760 km
 		}, 2 * 3},
@@ -127,6 +143,34 @@ func TestDefinitionRules(t *testing.T) {
 		}
 		if tt.score != 0 && got.sum.Score != tt.score {
 			t.Errorf("%s as %s: score %v, want %v", tt.id, tt.st.Call, got.sum.Score, tt.score)
+		}
+	}
+}
+
+// TestNineADXNightBonus checks the 9A DX Contest's 2 extra points for
+// QSOs from 23:00 Saturday to 04:59 Sunday UTC.
+func TestNineADXNightBonus(t *testing.T) {
+	d := loadTestData(t)
+	def := d.Contests.Find("9adx")
+	if def == nil {
+		t.Fatal("9adx missing")
+	}
+	for _, tt := range []struct {
+		at     time.Time
+		points float64
+	}{
+		{time.Date(2026, 12, 19, 22, 59, 0, 0, time.UTC), 6},
+		{time.Date(2026, 12, 19, 23, 0, 0, 0, time.UTC), 8},
+		{time.Date(2026, 12, 20, 4, 59, 0, 0, time.UTC), 8},
+		{time.Date(2026, 12, 20, 5, 0, 0, 0, time.UTC), 6},
+	} {
+		q := &qso.QSO{ID: 1, Nr: 1, Call: "9A1A", Band: "20", Mode: "CW", Rcvd: "ZG", Time: tt.at}
+		got, err := scoreCopy(d, def, scoring.Station{Call: "DL1ABC"}, []*qso.QSO{q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := got.qsos[0].Calc.Points; p != tt.points {
+			t.Errorf("%s: %v points, want %v", tt.at.Format("Mon 15:04"), p, tt.points)
 		}
 	}
 }

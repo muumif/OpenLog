@@ -241,7 +241,8 @@ func (cv cabValues) get(name string) string {
 var cabPlaceholders = map[string]string{
 	"MYCALL": "mycall", "EXCHANGE": "exchange", "STATE": "state", "GRID": "grid", "GRID4": "grid4",
 	"OPNAME": "name", "POWER": "power", "CLASS": "class", "EXCHORSERIAL": "exchange_or_serial",
-	"SERIAL": "serial", "OPERATOR": "operator", "BAND": "band",
+	"EXCHORITUZONE": "exchange_or_itu_zone",
+	"SERIAL":        "serial", "OPERATOR": "operator", "BAND": "band",
 }
 
 func (cv cabValues) render(terms []*cabTerm) string {

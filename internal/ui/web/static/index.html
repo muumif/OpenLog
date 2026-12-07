@@ -12,7 +12,7 @@
 <div id="startView" hidden>
   <header>
     <strong>OpenLog</strong>
-    <span class="subtle">Contest logger <span id="appVersion"></span></span>
+    <span id="appVersion" class="subtle"></span>
     <nav class="menu">
       <button id="backToLog" hidden>Back to log</button>
       <button id="checkUpdates">Check for updates</button>
@@ -22,34 +22,45 @@
   <div id="dataError" class="notice" hidden></div>
   <div id="updateNote" class="notice info" hidden></div>
   <main class="start">
+    <div class="stack">
+      <section class="panel">
+        <h2>Open a log</h2>
+        <ul id="recent" class="recent"></ul>
+        <form id="openForm" class="row">
+          <input id="openPath" placeholder="path to an .opl, .dxn or .dxl log">
+          <button id="openBtn">Open</button>
+        </form>
+      </section>
+      <section id="calendarPanel" class="panel" hidden>
+        <h2>Contest calendar <small class="subtle">contests longer than 2 hours, coming days (UTC)</small></h2>
+        <ul id="calendar" class="recent calendar"></ul>
+        <p class="subtle">From the <a href="https://www.contestcalendar.com" target="_blank" rel="noopener">WA7BNM Contest Calendar</a></p>
+      </section>
+    </div>
     <section class="panel">
-      <h2>Open a log</h2>
-      <ul id="recent" class="recent"></ul>
-      <form id="openForm" class="row">
-        <input id="openPath" placeholder="path to an .opl, .dxn or .dxl log">
-        <button id="openBtn">Open</button>
-      </form>
-    </section>
-    <section class="panel">
-      <h2>New log</h2>
-      <form id="newForm" class="newform" autocomplete="off">
-        <label class="span2">Contest<input id="contestSearch" placeholder="search, e.g. CQ WW, WPX, IARU, field day"></label>
-        <select id="contestList" class="span2" size="8"></select>
-        <label>Callsign<input name="Call" class="upper" required></label>
-        <label>Operators<input name="Operators" class="upper"></label>
-        <label>Grid square<input name="Grid" class="upper"></label>
-        <label>Sent exchange<input name="Exchange" class="upper" placeholder="zone, state, power…"></label>
-        <label>Operator category<select name="Category"><option>SINGLE-OP</option><option>MULTI-OP</option><option>CHECKLOG</option></select></label>
-        <label>Power<select name="Power"><option>HIGH</option><option>LOW</option><option>QRP</option></select></label>
-        <label>Assisted<select name="Assisted"><option>NON-ASSISTED</option><option>ASSISTED</option></select></label>
-        <label>Band<select name="Band"><option>ALL</option><option>160M</option><option>80M</option><option>40M</option><option>20M</option><option>15M</option><option>10M</option><option>6M</option><option>2M</option></select></label>
-        <label class="span2">Log file
-          <input id="newPath"></label>
-        <div class="span2"><button class="primary">Create log</button></div>
-      </form>
+      <h2>New log <small class="subtle">pick a contest to start a log</small></h2>
+      <input id="contestSearch" class="contestsearch" placeholder="search, e.g. CQ WW, WPX, IARU, field day" autocomplete="off">
+      <ul id="contestList" class="recent contests"></ul>
     </section>
   </main>
   <div id="startStatus" class="status pad"></div>
+  <dialog id="newDlg">
+      <form id="newForm" class="newform" autocomplete="off">
+        <h3 id="newTitle" class="span2">New log</h3>
+        <label>Callsign<input name="Call" class="upper" required></label>
+        <label>Operators<input name="Operators" class="upper"></label>
+        <label>Grid square<input name="Grid" class="upper"></label>
+        <label class="contest-only">Sent exchange<input name="Exchange" class="upper" placeholder="zone, state, power…"></label>
+        <label class="contest-only">Operator category<select name="Category"><option>SINGLE-OP</option><option>MULTI-OP</option><option>CHECKLOG</option></select></label>
+        <label class="contest-only">Power<select name="Power"><option>HIGH</option><option>LOW</option><option>QRP</option></select></label>
+        <label class="contest-only">Assisted<select name="Assisted"><option>NON-ASSISTED</option><option>ASSISTED</option></select></label>
+        <label class="contest-only">Band<select name="Band"><option>ALL</option><option>160M</option><option>80M</option><option>40M</option><option>20M</option><option>15M</option><option>10M</option><option>6M</option><option>2M</option></select></label>
+        <label class="span2">Log file
+          <input id="newPath"></label>
+        <div id="newStatus" class="span2 status"></div>
+        <div class="span2 buttons"><button type="button" id="newCancel">Cancel</button><button class="primary">Create log</button></div>
+      </form>
+  </dialog>
 </div>
 
 <!-- Logging windows. -->

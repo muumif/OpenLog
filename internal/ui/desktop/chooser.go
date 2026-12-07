@@ -23,6 +23,7 @@ type chooser struct {
 
 	updateNote *fyne.Container // the newer release, when one is out (showUpdateNote)
 	servers    *serversCard    // network servers on the LAN
+	calendar   *calendarCard   // coming contests; nil when the setting is off
 }
 
 func newChooser(u *UI) *chooser {
@@ -30,7 +31,7 @@ func newChooser(u *UI) *chooser {
 	title := widget.NewLabelWithStyle(AppName, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	title.SizeName = theme.SizeNameHeadingText
 	settings := widget.NewButtonWithIcon("Settings…", theme.SettingsIcon(), func() { u.showSettings("") })
-	header := container.NewHBox(title, widget.NewLabel("Contest logger"), layout.NewSpacer())
+	header := container.NewHBox(title, layout.NewSpacer())
 	if s, _ := u.Manager.Current(); s != nil {
 		header.Add(widget.NewButtonWithIcon("Back to "+s.Def.Name(), theme.NavigateBackIcon(), u.showLog))
 	}
@@ -51,7 +52,7 @@ func newChooser(u *UI) *chooser {
 			notice(note, widget.WarningImportance)
 		}
 		for _, d := range data.Contests.Definitions {
-			c.contests = append(c.contests, ContestChoice{d.ID, d.Name()})
+			c.contests = append(c.contests, ContestChoice{ID: d.ID, Name: d.Name(), General: d.General()})
 		}
 	}
 	c.updateNote = container.NewVBox()
@@ -62,8 +63,16 @@ func newChooser(u *UI) *chooser {
 	top.Add(widget.NewSeparator())
 
 	c.servers = newServersCard(c)
-	body := container.NewBorder(c.servers.content, nil, nil, nil, container.NewGridWithColumns(2, c.openCard(), c.newCard()))
-	c.content = container.NewBorder(top, nil, nil, nil, container.NewPadded(body))
+	left := c.openCard()
+	if u.upcoming != nil && u.Manager.Settings().ContestCalendar {
+		c.calendar = newCalendarCard(c)
+		left = container.NewGridWithRows(2, left, c.calendar.content)
+	}
+	body := container.NewBorder(c.servers.content, nil, nil, nil, container.NewGridWithColumns(2, left, c.newCard()))
+	// The panels keep PanelGap around themselves; this adds as much
+	// again at the window's edges.
+	c.content = container.NewBorder(top, nil, nil, nil,
+		container.New(layout.NewCustomPaddedLayout(PanelGap, PanelGap, PanelGap, PanelGap), body))
 	return c
 }
 
@@ -82,7 +91,7 @@ func (c *chooser) openCard() fyne.CanvasObject {
 		recent.Add(widget.NewLabel("No recent logs"))
 	}
 	open := widget.NewButtonWithIcon("Open Log…", theme.FolderOpenIcon(), c.u.openLogDialog)
-	return widget.NewCard("Open a log", "", container.NewBorder(nil, open, nil, nil, container.NewVScroll(recent)))
+	return Panel("Open a log", "", container.NewBorder(nil, open, nil, nil, container.NewVScroll(recent)))
 }
 
 // newCard is the new-log form (NewLogCard, shared with the server window).
@@ -91,6 +100,7 @@ func (c *chooser) newCard() fyne.CanvasObject {
 		Window:      c.u.Window,
 		Contests:    c.contests,
 		DefaultPath: c.u.Manager.DefaultLogPath,
+		LastCall:    c.u.Manager.LastCall,
 		Create: func(path, contestID string, st scoring.Station) error {
 			if err := c.u.Manager.Create(path, contestID, st); err != nil {
 				return err

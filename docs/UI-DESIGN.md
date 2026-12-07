@@ -17,7 +17,9 @@ something here and the code disagree, fix one of them.
    nothing focused already lands there (`logView.captureKeys`).
 3. **Dense but readable.** Small screens carry many windows. Use the
    theme's padding and no extra margins; put long content in a scroll
-   inside the window, never make the window larger.
+   inside the window, never make the window larger. The start screens
+   (log chooser, server window) are the exception: their sections are
+   `Panel`s, set apart (below).
 4. **Present, don't decide.** Widgets only show data and call into
    `internal/app`. Logic shared by both UIs (formatting rules aside)
    belongs there, so the desktop and browser stay in step.
@@ -151,11 +153,29 @@ With no log open the bar is Log, Settings (All settings…) and Help.
 
 ### Log chooser
 
-The New log card is `NewLogCard` (`newlog.go`), shared with the server
-window.
+Every section is a `Panel` (`panel.go`), not a `widget.Card` (which
+draws in the window's own background, so cards run together): a
+sub-heading title, an optional muted subtitle, the content, on the menu
+background with a 1 px separator-coloured outline and rounded corners,
+`panelPad` (12) inside and `PanelGap` (8) around, so 16 between two
+panels; the chooser adds `PanelGap` at the window's edges. The server
+window uses the same panels. The browser start screen and the server
+admin page do the same with 20 px gaps and roomier panel padding.
+
+The New log panel is `NewLogCard` (`newlog.go`), shared with the server
+window: only the contest search and list ("Pick a contest to start a
+log"; general log first). A click on a contest, or Enter in the search
+(the first one listed), opens the **New log: <contest>** dialog: callsign,
+operators, grid square, the contest rows (sent exchange, category,
+power, assisted, band; hidden for a general log), log file, then Cancel
+and Create log (high importance; Enter in the callsign creates too). It
+stays open on an error. An empty callsign is filled in with the last
+log's (`Manager.LastCall`, setting `last_call`, not shown in Settings).
+The list keeps no selection, so the same contest can be picked again.
+The browser UI (`#newDlg`) and the server admin page do the same.
 
 Top to bottom: a header (Settings…, Back to the open log), the
-**Network servers** card, then the Open and New log cards side by side.
+**Network servers** panel, then the Open and New log panels side by side.
 The servers card (`network.go`, `serversCard`) lists one low-importance,
 left-aligned button per server found: name, contest, stations, QSOs,
 address, a computer icon (an account icon and "(password)" when the
@@ -164,6 +184,18 @@ server…** sits on its right. The list grows with the servers, so after
 changing it refresh the card and the chooser's content, not just the
 list. Discovery runs only while the chooser is shown (started in
 `showChooser`, stopped in `closeView`).
+
+The **Contest calendar** card (`calendar.go`, `calendarCard`) sits under
+Open a log, the two sharing the left column (a two-row grid). One row
+per contest: a low-importance, left-aligned button "Sat 12 Dec 1200Z
+  36 h   Title" (a contest on now: "On now until Sun 1559Z", high
+importance) with a pencil icon when OpenLog has the contest (it opens
+the new-log dialog for it) or a calendar icon (it opens the calendar's
+page), and an info icon button on the right that opens the page. A muted
+note stands in while it loads, on an error or with no contests; the
+source is credited at the bottom. Only http(s) links from the feed are
+opened. The browser chooser stacks the same list under Open a log
+(`.stack`), with a "details" link per row.
 
 ### Inner windows
 

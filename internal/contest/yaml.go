@@ -29,6 +29,10 @@ type File struct {
 	Web     string   `yaml:"web"`
 	Rules   string   `yaml:"rules"`
 	Checked string   `yaml:"checked"`
+	// General marks a general log (everyday logging, not a contest):
+	// no dupes, the entry line says when a call was worked before, and
+	// the new-log form leaves out the contest category.
+	General bool `yaml:"general"`
 
 	CountryList      string   `yaml:"country_list"` // wae (default) or dxcc
 	Bands            []string `yaml:"bands"`

@@ -12,12 +12,23 @@ header { display: flex; gap: 16px; align-items: center; padding: 8px 16px; backg
 header button { margin-left: auto; }
 .badge { padding: 2px 8px; border-radius: 4px; background: var(--muted); color: #fff; font-size: 12px; }
 .badge.on { background: var(--good); }
-main { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; padding: 12px 16px; }
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; overflow: auto; }
+main { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 20px; padding: 20px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 14px 18px; overflow: auto; }
+.muted { color: var(--muted); font-weight: normal; }
+input.search { width: 100%; margin: 2px 0 6px; }
+ul.contests { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+ul.contests button { border: 0; background: none; padding: 3px 0; width: 100%; text-align: left; }
+ul.contests li.active button { color: var(--accent); }
+dialog { border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); width: min(620px, 90vw); }
+dialog h3 { font-size: 15px; color: var(--text); margin: 0 0 4px; }
+.buttons { display: flex; gap: 8px; justify-content: flex-end; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+dialog .status { padding: 0; }
 .panel.wide { grid-column: 1 / -1; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
 h3 { font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
 label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); }
+[hidden] { display: none !important; } /* hidden beats display: flex */
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
 input, select, button { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text); }
 button { cursor: pointer; }

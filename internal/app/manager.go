@@ -11,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muumif/openlog/internal/calendar"
 	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/fsutil"
+	"github.com/muumif/openlog/internal/logstore"
 	"github.com/muumif/openlog/internal/lookup"
 	"github.com/muumif/openlog/internal/scoring"
 	"github.com/muumif/openlog/internal/solar"
@@ -36,8 +38,9 @@ type Manager struct {
 	dataErr error
 	session *Session
 	station *Station
-	answers *lookup.Store // QRZ.com / HamQTH answers shared by all logs (lookupStoreLocked)
-	solar   *solar.Feed   // solar-terrestrial data shared by all logs (Solar)
+	answers *lookup.Store  // QRZ.com / HamQTH answers shared by all logs (lookupStoreLocked)
+	solar   *solar.Feed    // solar-terrestrial data shared by all logs (Solar)
+	cal     *calendar.Feed // the contest calendar (UpcomingContests)
 
 	update    *update.Result // last update check answer (CheckUpdate)
 	updateURL string         // releases API address; "" is update.LatestURL (tests)
@@ -232,7 +235,39 @@ func (m *Manager) attachLocked(s *Session) error {
 	}
 	m.cfg.LastLog = path
 	m.cfg.AddRecent(path)
+	if call := s.Station().Call; call != "" {
+		m.cfg.LastCall = call
+	}
 	return config.Save(m.SettingsPath, m.cfg)
+}
+
+// LastCall is the station callsign of the last log opened or made, for
+// a new log. Settings from before it was kept fall back to the header of
+// the most recent log.
+func (m *Manager) LastCall() string {
+	m.mu.Lock()
+	call, recent := m.cfg.LastCall, m.cfg.RecentLogs
+	m.mu.Unlock()
+	if call != "" || len(recent) == 0 {
+		return call
+	}
+	path := recent[0]
+	if IsForeignLog(path) {
+		path = LogPath(path)
+	}
+	if _, err := os.Stat(path); err != nil {
+		return "" // never create a file just to read it
+	}
+	st, err := logstore.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer st.Close()
+	h, err := st.Header()
+	if err != nil {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(h[logstore.HdrCallsign]))
 }
 
 // Reload rereads the reference data (contest definitions, country files,
@@ -324,7 +359,7 @@ func (m *Manager) closeLocked() {
 func (m *Manager) SetSettings(cfg config.Settings) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cfg.LastLog, cfg.RecentLogs = m.cfg.LastLog, m.cfg.RecentLogs
+	cfg.LastLog, cfg.RecentLogs, cfg.LastCall = m.cfg.LastLog, m.cfg.RecentLogs, m.cfg.LastCall
 	dataChanged := cfg.DataDir != m.cfg.DataDir || m.data == nil
 	m.cfg = cfg
 	saveErr := config.Save(m.SettingsPath, cfg)

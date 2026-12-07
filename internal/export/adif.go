@@ -62,6 +62,7 @@ func WriteADIF(w io.Writer, c *Context) error {
 	bw.WriteString("<EOH>\r\n")
 	var keys []adifKey
 	contestID := ""
+	general := c.Def != nil && c.Def.General() // no contest fields; NAME, COMMENT … from ADIF_KEYS
 	if c.Def != nil {
 		keys = parseADIFKeys(c.Def.All("ADIF_KEYS"))
 		contestID = c.Def.GetDefault("LIVESCORE_CONTEST_NAME", strings.ReplaceAll(c.Def.Get("CABRILLO_CONTEST_NAME"), "{MODE}", ""))
@@ -85,14 +86,18 @@ func WriteADIF(w io.Writer, c *Context) error {
 		rstRcvd, _ := vars("rst_rcvd")
 		writeField(bw, "RST_SENT", rst)
 		writeField(bw, "RST_RCVD", rstRcvd)
-		if q.Nr > 0 {
-			writeField(bw, "STX", strconv.Itoa(q.Nr))
+		if !general {
+			if q.Nr > 0 {
+				writeField(bw, "STX", strconv.Itoa(q.Nr))
+			}
+			writeField(bw, "SRX_STRING", strings.TrimSpace(strings.Join([]string{q.Rcvd, q.RecInfo, q.RecInfo2, q.RecInfo3}, " ")))
 		}
-		writeField(bw, "SRX_STRING", strings.TrimSpace(strings.Join([]string{q.Rcvd, q.RecInfo, q.RecInfo2, q.RecInfo3}, " ")))
 		writeField(bw, "STATION_CALLSIGN", strings.ToUpper(st.Call))
 		writeField(bw, "OPERATOR", strings.ToUpper(q.Operator))
 		writeField(bw, "MY_GRIDSQUARE", strings.ToUpper(st.Grid))
-		writeField(bw, "CONTEST_ID", strings.TrimSuffix(contestID, "-"))
+		if !general {
+			writeField(bw, "CONTEST_ID", strings.TrimSuffix(contestID, "-"))
+		}
 		if q.Calc.CQZone != "" {
 			writeField(bw, "CQZ", q.Calc.CQZone)
 		}
@@ -175,6 +180,14 @@ var adifFieldRe = regexp.MustCompile(`(?i)<([A-Z0-9_]+):(\d+)(?::[A-Z])?>`)
 // ReadADIF parses ADIF records into QSOs. Unknown records are skipped and
 // reported through problems.
 func ReadADIF(r io.Reader) (qsos []*qso.QSO, problems []string, err error) {
+	return ReadADIFFields(r, nil)
+}
+
+// ReadADIFFields is ReadADIF that also fills exchange fields from ADIF
+// fields: fill maps an ADIF field (NAME) to an exchange field (RCVD).
+// OpenLog's own APP_ fields still come first, and a mapped field beats
+// SRX_STRING.
+func ReadADIFFields(r io.Reader, fill map[string]string) (qsos []*qso.QSO, problems []string, err error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, nil, err
@@ -192,6 +205,13 @@ func ReadADIF(r io.Reader) (qsos []*qso.QSO, problems []string, err error) {
 		if err != nil {
 			problems = append(problems, "skipped a record: "+err.Error())
 			continue
+		}
+		for adifName, name := range fill {
+			if v := strings.TrimSpace(fields[adifName]); v != "" && fields[appField+name] == "" {
+				if p := q.ExchangeRef(name); p != nil {
+					*p = v
+				}
+			}
 		}
 		qsos = append(qsos, q)
 	}

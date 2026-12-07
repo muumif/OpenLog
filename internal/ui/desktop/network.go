@@ -40,7 +40,7 @@ func newServersCard(c *chooser) *serversCard {
 	sc := &serversCard{c: c, list: container.NewVBox()}
 	connect := widget.NewButtonWithIcon("Connect to server…", theme.ComputerIcon(), c.u.connectDialog)
 	sc.setServers(nil)
-	sc.content = widget.NewCard("Network servers", "", container.NewBorder(nil, nil, nil, container.NewVBox(connect), sc.list))
+	sc.content = Panel("Network servers", "", container.NewBorder(nil, nil, nil, container.NewVBox(connect), sc.list))
 	return sc
 }
 

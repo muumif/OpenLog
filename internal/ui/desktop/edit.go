@@ -110,8 +110,9 @@ func (l *entryLine) saveEdit() {
 	edit := *q
 	edit.Call = strings.ToUpper(e.Call)
 	edit.RST, edit.RSTRcvd = e.RST, e.RSTRcvd
-	edit.Rcvd, edit.RecInfo, edit.RecInfo2, edit.RecInfo3 = strings.ToUpper(e.Rcvd), strings.ToUpper(e.RecInfo),
-		strings.ToUpper(e.RecInfo2), strings.ToUpper(e.RecInfo3)
+	ses := l.v.ses
+	edit.Rcvd, edit.RecInfo = ses.CleanExchange("RCVD", e.Rcvd), ses.CleanExchange("RECINFO", e.RecInfo)
+	edit.RecInfo2, edit.RecInfo3 = ses.CleanExchange("RECINFO2", e.RecInfo2), ses.CleanExchange("RECINFO3", e.RecInfo3)
 	if e.FreqKHz > 0 {
 		edit.FreqKHz = e.FreqKHz
 	}

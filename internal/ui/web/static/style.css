@@ -33,12 +33,15 @@ form#entryForm.partly { outline-color: rgb(255 184 77 / 60%); }
 form#entryForm.unknown { outline-color: rgb(255 107 107 / 60%); }
 form#entryForm.dupe input, form#entryForm.dupe select { background: #8e1515; color: #fff; }
 label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); }
+[hidden] { display: none !important; } /* hidden beats display: flex */
 input, select, button { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text); }
 input.call { font-size: 20px; width: 11em; text-transform: uppercase; font-family: ui-monospace, monospace; }
 #fields input { text-transform: uppercase; font-family: ui-monospace, monospace; font-size: 18px; width: 7em; }
+#fields input.note { text-transform: none; width: 20em; } /* free text, typed as is */
 .info { margin-top: 8px; min-height: 1.4em; font-family: ui-monospace, monospace; }
 .info .dupe { color: var(--dupe); font-weight: 700; }
 .info .mult { color: var(--mult); font-weight: 700; }
+.info .worked { color: var(--accent); font-weight: 700; }
 .status { color: var(--dupe); min-height: 1.2em; }
 .fkeys { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .fkeys button { font-size: 12px; max-width: 12em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -86,9 +89,21 @@ button.link { border: 0; background: none; padding: 4px 0; text-align: left; cur
 .pad { padding: 0 16px; }
 .notice { margin: 12px 16px 0; padding: 8px 12px; border: 1px solid var(--dupe); border-radius: 6px; color: var(--dupe); }
 .notice.info { border-color: var(--accent); color: inherit; }
-main.start { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-main.start .panel { max-height: none; }
+/* The start screen sets its panels apart more than the logging screen. */
+main.start { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; padding: 20px; }
+main.start .panel { max-height: none; padding: 14px 18px; }
+main.start .stack { gap: 20px; }
+input.contestsearch { width: 100%; margin-bottom: 6px; }
+ul.contests { max-height: 60vh; overflow: auto; }
+ul.contests li.active button.link { color: var(--accent); }
+#newDlg form { width: min(620px, 86vw); }
+#newDlg h3 { font-size: 15px; color: var(--text); margin: 0 0 4px; }
 ul.recent { list-style: none; margin: 0 0 12px; padding: 0; }
+.stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+ul.calendar li { display: flex; gap: 8px; align-items: baseline; }
+ul.calendar li button.link { flex: 1; }
+ul.calendar li.running button.link { color: var(--accent); font-weight: bold; }
+ul.calendar .when { font-family: ui-monospace, monospace; font-size: 12px; }
 form.newform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 form.newform select[size] { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
 input.upper { text-transform: uppercase; }

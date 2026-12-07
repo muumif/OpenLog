@@ -176,9 +176,10 @@ func (u *UI) logTab() fyne.CanvasObject {
 
 	var contests []desktop.ContestChoice
 	for _, c := range u.srv.Contests() {
-		contests = append(contests, desktop.ContestChoice{ID: c.ID, Name: c.Name})
+		contests = append(contests, desktop.ContestChoice{ID: c.ID, Name: c.Name, General: c.General})
 	}
-	// The same contest picker and station form as the logger's log chooser.
+	// The same contest picker and station dialog as the logger's log
+	// chooser.
 	u.newLog = desktop.NewNewLogCard(desktop.NewLogOptions{
 		Window:      u.Window,
 		Contests:    contests,
@@ -187,7 +188,7 @@ func (u *UI) logTab() fyne.CanvasObject {
 		Create:      u.createLog,
 		OnError:     u.showError,
 	})
-	openCard := widget.NewCard("Master log", "The log every station's copy follows",
+	openCard := desktop.Panel("Master log", "The log every station's copy follows",
 		container.NewVBox(u.logPath, u.logInfo, container.NewBorder(nil, nil, nil, open, openPath)))
 	openPath.OnSubmitted = u.openLog
 	return container.NewPadded(container.NewGridWithColumns(2, container.NewVBox(openCard), u.newLog.Content))

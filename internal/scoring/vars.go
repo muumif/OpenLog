@@ -67,6 +67,11 @@ func (e *Engine) Vars(q *qso.QSO) macro.Resolver {
 				return "", false
 			}
 			return padSerial(q.Nr, 3), true
+		case "exchange_or_itu_zone": // own exchange (e.g. a county), else the ITU zone
+			if st.Exchange != "" {
+				return strings.ToUpper(st.Exchange), true
+			}
+			return e.own.field("ITUZONE"), true
 		}
 		if q == nil {
 			return "", false

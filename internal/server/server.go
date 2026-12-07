@@ -928,8 +928,9 @@ func (s *Server) DefaultLogPath(contestID string) string {
 
 // Contest is a contest a log can be made for.
 type Contest struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	General bool   `json:"general,omitempty"` // a general log, not a contest
 }
 
 // Contests lists the contest definitions.
@@ -939,7 +940,7 @@ func (s *Server) Contests() []Contest {
 	}
 	var out []Contest
 	for _, d := range s.data.Contests.Definitions {
-		out = append(out, Contest{ID: d.ID, Name: d.Name()})
+		out = append(out, Contest{ID: d.ID, Name: d.Name(), General: d.General()})
 	}
 	return out
 }

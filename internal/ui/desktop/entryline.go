@@ -34,6 +34,8 @@ type fieldEntry struct {
 	onRune  func(rune) bool
 	onChord func(*desktop.CustomShortcut) bool
 	flat    bool // drawn without box or border (the entry line)
+	// keepCase: typed as is (note fields), not turned to upper case.
+	keepCase bool
 }
 
 // CreateRenderer draws flat fields as just their text and cursor; the
@@ -81,7 +83,9 @@ func (e *fieldEntry) TypedRune(r rune) {
 	if e.onRune != nil && e.onRune(r) {
 		return
 	}
-	r = unicode.ToUpper(r)
+	if !e.keepCase {
+		r = unicode.ToUpper(r)
+	}
 	if e.allowed != nil && !e.allowed(r) {
 		return
 	}
@@ -111,6 +115,9 @@ func (e *fieldEntry) TypedKey(k *fyne.KeyEvent) {
 func callRune(r rune) bool { return r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '/' }
 func textRune(r rune) bool { return r > ' ' && r < 127 }
 func freqRune(r rune) bool { return r >= '0' && r <= '9' || r == '.' }
+
+// noteRune allows free text: spaces and any printable character.
+func noteRune(r rune) bool { return unicode.IsPrint(r) }
 
 // exchangeFields are the contest's received-exchange fields, in entry order.
 var exchangeFields = qso.ExchangeFields[:]
@@ -170,6 +177,11 @@ func newEntryLine(v *logView) *entryLine {
 			continue
 		}
 		e := l.input(textRune, "")
+		if v.ses.IsNote(name) {
+			// Free text: Space, + = and ; are typed, not keys; Tab or
+			// Enter leave the field.
+			e.allowed, e.keepCase, e.onRune = noteRune, true, nil
+		}
 		l.fields[name] = e
 		l.order = append(l.order, e)
 		if f.Mandatory {
@@ -521,6 +533,9 @@ func (l *entryLine) showCheck(r app.CheckResult) {
 	if r.Country != "" {
 		add(fmt.Sprintf("%s (%s) %s CQ%d ITU%d  %.0f°  %.0f km", r.Country, r.DXCC, r.Continent, r.CQZone, r.ITUZone, r.Bearing, r.DistanceKm), theme.ColorNameForeground, false)
 	}
+	if r.Worked > 0 && r.Last != nil && l.v.ses.Def.General() {
+		add(workedBefore(r), theme.ColorNamePrimary, true)
+	}
 	if len(r.WorkedOn) > 0 {
 		add("worked: "+strings.Join(r.WorkedOn, ", "), theme.ColorNameForeground, false)
 	}
@@ -550,6 +565,16 @@ func (l *entryLine) showCheck(r app.CheckResult) {
 			f.SetText(v)
 		}
 	}
+}
+
+// workedBefore is a general log's note on a call already in the log:
+// how often, and the latest QSO.
+func workedBefore(r app.CheckResult) string {
+	times := "once"
+	if r.Worked > 1 {
+		times = fmt.Sprintf("%d×", r.Worked)
+	}
+	return fmt.Sprintf("WORKED BEFORE %s, last %s %s %s", times, r.Last.Time.UTC().Format("2006-01-02 15:04"), r.Last.Band, r.Last.Mode)
 }
 
 // rateDelay is how long the call must stay unchanged, after the check,

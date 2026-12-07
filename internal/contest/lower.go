@@ -47,6 +47,7 @@ var exchangeSlots = qso.ExchangeFields[:]
 var fieldKinds = map[string]string{
 	"serial": "NR", "cq_zone": "CQZONE", "itu_zone": "ITUZONE", "grid": "GRID",
 	"grid4": "GRID4", "list": "MULT", "name": "NAME", "text": "CUSTOM", "continent": "CONT",
+	"note": "NOTE",
 }
 
 // cabrilloNames maps Cabrillo QSO line items to the export's terms;
@@ -54,7 +55,7 @@ var fieldKinds = map[string]string{
 var cabrilloNames = map[string]string{
 	"freq": "FREQ", "mode": "MODE", "date": "DATE", "time": "TIME", "mycall": "MYCALL",
 	"call": "CALL", "rst": "SENT", "rst_rcvd": "RCVD1", "serial": "NR",
-	"exchange_or_serial": "EXCHORSERIAL", "cq_zone": "MYCQZONE", "itu_zone": "MYITUZONE",
+	"exchange_or_serial": "EXCHORSERIAL", "exchange_or_itu_zone": "EXCHORITUZONE", "cq_zone": "MYCQZONE", "itu_zone": "MYITUZONE",
 	"exchange": "EXCHANGE", "state": "STATE", "grid": "GRID", "grid4": "GRID4", "name": "OPNAME",
 	"power": "POWER", "class": "CLASS", "transmitter": "(STN)", "points": "PTS", "period": "PERIOD",
 }
@@ -69,7 +70,7 @@ var messageKeys = map[string]string{
 var scopes = map[string]string{
 	"contest": "ALL", "band": "PER_BAND", "mode": "PER_MODE", "band_mode": "PER_BAND_MODE",
 	"period": "PER_PERIOD", "period_band": "PER_PERIOD_BAND", "period_mode": "PER_PERIOD_MODE",
-	"period_band_mode": "PER_PERIOD_BAND_MODE",
+	"period_band_mode": "PER_PERIOD_BAND_MODE", "none": "NONE",
 }
 
 type lowering struct {
@@ -115,6 +116,9 @@ func (l *lowering) lower() {
 	l.optional("CONTESTGROUP", f.Group)
 	l.optional("CONTESTWEB", f.Web)
 	l.optional("CONTESTRULES", f.Rules)
+	if f.General {
+		l.set("GENERAL_LOG", "YES")
+	}
 	if len(f.Bands) == 0 {
 		l.errorf("bands: missing")
 	}
@@ -263,7 +267,11 @@ func unsafeInKey(s string) bool { return strings.ContainsAny(s, ";=") || strings
 
 func (l *lowering) lowerDupes() {
 	f := l.f
-	v := cmp.Or(f.Dupes, "band")
+	def := "band"
+	if f.General {
+		def = "none"
+	}
+	v := cmp.Or(f.Dupes, def)
 	rule, ok := scopes[v]
 	if !ok {
 		l.errorf("dupes: unknown value %q", v)

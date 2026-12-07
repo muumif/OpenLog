@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,15 @@ func (s *Session) CheckCall(e Entry) CallGrid {
 		column = func(x *qso.QSO) string { return scoring.PeriodLabel(x.Period) }
 	} else {
 		g.Columns = s.Def.Bands()
+		if s.Def.General() {
+			// A general log allows every band: show the ones in use
+			// (and the entry's), so the grid stays readable.
+			used := map[string]bool{q.Band: true}
+			for _, x := range s.qsos {
+				used[x.Band] = true
+			}
+			g.Columns = slices.DeleteFunc(slices.Clone(g.Columns), func(b string) bool { return !used[b] })
+		}
 	}
 	g.Column = column(q)
 	if len(q.Call) < 3 {

@@ -145,5 +145,9 @@ func (d *Definition) Bands() []string { return d.List("BANDS") }
 // Modes lists the contest modes.
 func (d *Definition) Modes() []string { return d.List("MODES") }
 
+// General reports whether this is a general log (GENERAL_LOG=YES):
+// everyday logging rather than a contest.
+func (d *Definition) General() bool { return d.Bool("GENERAL_LOG", false) }
+
 // Group is the CONTESTGROUP used to organize the contest selection list.
 func (d *Definition) Group() string { return d.Get("CONTESTGROUP") }

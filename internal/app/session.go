@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -312,9 +313,9 @@ type Entry struct {
 // toQSO builds a QSO from an entry, filling band/time defaults.
 func (s *Session) toQSO(e Entry) *qso.QSO {
 	q := &qso.QSO{
-		Call: strings.ToUpper(strings.TrimSpace(e.Call)), RST: e.RST, Rcvd: strings.ToUpper(strings.TrimSpace(e.Rcvd)),
-		RecInfo: strings.ToUpper(strings.TrimSpace(e.RecInfo)), RecInfo2: strings.ToUpper(strings.TrimSpace(e.RecInfo2)),
-		RecInfo3: strings.ToUpper(strings.TrimSpace(e.RecInfo3)), FreqKHz: e.FreqKHz, Mode: strings.ToUpper(e.Mode),
+		Call: strings.ToUpper(strings.TrimSpace(e.Call)), RST: e.RST, Rcvd: s.CleanExchange("RCVD", e.Rcvd),
+		RecInfo: s.CleanExchange("RECINFO", e.RecInfo), RecInfo2: s.CleanExchange("RECINFO2", e.RecInfo2),
+		RecInfo3: s.CleanExchange("RECINFO3", e.RecInfo3), FreqKHz: e.FreqKHz, Mode: strings.ToUpper(e.Mode),
 		Band: e.Band, Stn: e.Stn, Period: e.Period, Time: e.Time, Nr: e.Nr, RSTRcvd: strings.TrimSpace(e.RSTRcvd),
 		Operator: s.Operator(), OriginStnID: s.StationID,
 	}
@@ -345,6 +346,23 @@ func (s *Session) toQSO(e Entry) *qso.QSO {
 		*p = s.formatField(name, *p)
 	}
 	return q
+}
+
+// IsNote reports whether an exchange field (RCVD, RECINFO …) is free
+// text (kind note): spaces, lower case and + = ; are kept as typed.
+func (s *Session) IsNote(name string) bool {
+	fr := s.Rules.Fields[name]
+	return fr != nil && fr.Type == "NOTE"
+}
+
+// CleanExchange tidies a typed exchange value: trimmed, and upper case
+// unless the field is a note.
+func (s *Session) CleanExchange(name, v string) string {
+	v = strings.TrimSpace(v)
+	if s.IsNote(name) {
+		return v
+	}
+	return strings.ToUpper(v)
 }
 
 // formatField applies FIELD_x_FORMAT_FX and default zone/number padding.
@@ -521,9 +539,20 @@ type CheckResult struct {
 	Prefill    map[string]string `json:"prefill"`
 	Warning    string            `json:"warning,omitempty"`
 	WorkedOn   []string          `json:"worked_on"` // bands already worked (check window)
+	// Worked counts the QSOs with this exact call in the log, and Last
+	// is the latest of them: a general log shows them instead of dupes.
+	Worked int      `json:"worked"`
+	Last   *PastQSO `json:"last,omitempty"`
 	// CallStatus classifies every call in Partials, NPlusOne and InLog for
 	// colouring, relative to the band and mode of the entry.
 	CallStatus map[string]CallStatus `json:"call_status"`
+}
+
+// PastQSO is an earlier QSO with a call, as the entry line shows it.
+type PastQSO struct {
+	Time time.Time `json:"time"`
+	Band string    `json:"band"`
+	Mode string    `json:"mode"`
 }
 
 // CallStatus is how the check windows colour a call.
@@ -575,8 +604,14 @@ func (s *Session) Check(e Entry) CheckResult {
 		if len(q.Call) >= 2 && strings.Contains(x.Call, q.Call) && !slices.Contains(r.InLog, x.Call) {
 			r.InLog = append(r.InLog, x.Call)
 		}
-		if x.Call == q.Call && !slices.Contains(r.WorkedOn, x.Band+" "+x.Mode) {
-			r.WorkedOn = append(r.WorkedOn, x.Band+" "+x.Mode)
+		if x.Call == q.Call {
+			if !slices.Contains(r.WorkedOn, x.Band+" "+x.Mode) {
+				r.WorkedOn = append(r.WorkedOn, x.Band+" "+x.Mode)
+			}
+			r.Worked++
+			if r.Last == nil || x.Time.After(r.Last.Time) {
+				r.Last = &PastQSO{Time: x.Time, Band: x.Band, Mode: x.Mode}
+			}
 		}
 	}
 	calc := s.Engine.Preview(q)
@@ -1158,15 +1193,35 @@ func (s *Session) Import(r io.Reader, format string) (int, []string, error) {
 	return s.ImportADIF(r)
 }
 
-// ImportADIF merges QSOs from an ADIF file.
+// ImportADIF merges QSOs from an ADIF file. An extra ADIF field the
+// definition writes from one exchange field (adif: NAME: '{dx_name}')
+// is read back into it, so a general log takes NAME and COMMENT from
+// other loggers' files.
 func (s *Session) ImportADIF(r io.Reader) (int, []string, error) {
-	qs, problems, err := export.ReadADIF(r)
+	fill := map[string]string{}
+	for _, k := range s.Def.All("ADIF_KEYS") {
+		field, value, _ := strings.Cut(k, ";")
+		if m := singlePlaceholder.FindStringSubmatch(value); m != nil && s.Def.Fields[m[1]] != "" {
+			fill[strings.ToUpper(field)] = s.Def.Fields[m[1]]
+		}
+	}
+	qs, problems, err := export.ReadADIFFields(r, fill)
 	if err != nil {
 		return 0, problems, err
+	}
+	for _, q := range qs {
+		for _, name := range qso.ExchangeFields {
+			if p := q.ExchangeRef(name); p != nil {
+				*p = s.CleanExchange(name, *p)
+			}
+		}
 	}
 	n, err := s.Merge(qs)
 	return n, problems, err
 }
+
+// singlePlaceholder matches a value that is one exchange field: "{dx_name}".
+var singlePlaceholder = regexp.MustCompile(`^\{([a-z0-9_]+)\}$`)
 
 // ImportCabrillo merges QSOs from a Cabrillo file of this contest.
 func (s *Session) ImportCabrillo(r io.Reader) (int, []string, error) {

@@ -34,7 +34,10 @@ function entry() {
     mode: $("mode").value,
     freq: parseFloat($("freq").value) || (state.radio ? state.radio.state.FreqA / 1000 : 0),
   };
-  for (const f of state.fields) e[f.name.toLowerCase()] = $("f_" + f.name).value.trim().toUpperCase();
+  for (const f of state.fields) {
+    const v = $("f_" + f.name).value.trim();
+    e[f.name.toLowerCase()] = f.note ? v : v.toUpperCase(); // a note keeps its case
+  }
   return e;
 }
 
@@ -63,6 +66,10 @@ async function check() {
   if (r.new_mults && r.new_mults.length) parts.push('<span class="mult">NEW MULT ' + r.new_mults.join(" ") + "</span>");
   if (r.invalid) parts.push('<span class="dupe">' + r.invalid + "</span>");
   if (r.country) parts.push(`${r.country} (${r.dxcc}) ${r.continent} CQ${r.cq_zone} ITU${r.itu_zone} · ${Math.round(r.bearing)}° · ${Math.round(r.distance_km)} km`);
+  if (state.contest.general && r.worked && r.last) {
+    const times = r.worked > 1 ? r.worked + "×" : "once";
+    parts.push(`<span class="worked">WORKED BEFORE ${times}, last ${r.last.time.slice(0, 16).replace("T", " ")} ${esc(r.last.band)} ${esc(r.last.mode)}</span>`);
+  }
   if (r.worked_on && r.worked_on.length) parts.push("worked: " + r.worked_on.join(", "));
   if (r.warning) parts.push('<span class="dupe">' + r.warning + "</span>");
   $("info").innerHTML = parts.join(" · ");
@@ -180,13 +187,15 @@ document.addEventListener("keydown", async (ev) => {
   const alt = (letter) => ev.altKey && ev.code === "Key" + letter;
   if (/^F[1-7]$/.test(k)) { ev.preventDefault(); return sendKey(k.slice(1)); }
   if (k === "Insert") { ev.preventDefault(); return sendKey("INS"); }
-  if (k === "+" && document.activeElement.tagName === "INPUT" && document.activeElement.closest("#entryForm")) { ev.preventDefault(); await sendKey("PLUS"); return logQSO(); }
+  // In a note field (free text) Space and + are typed.
+  const inNote = document.activeElement.classList.contains("note");
+  if (k === "+" && !inNote && document.activeElement.tagName === "INPUT" && document.activeElement.closest("#entryForm")) { ev.preventDefault(); await sendKey("PLUS"); return logQSO(); }
   if (k === "Escape") { ev.preventDefault(); api("POST", "/api/abort"); return setStatus("TX stopped"); }
   if (k === "Enter" && document.activeElement.closest("#entryForm")) {
     ev.preventDefault();
     return ev.ctrlKey ? logQSO() : enterPressed();
   }
-  if (k === " " && document.activeElement.closest("#entryForm") && document.activeElement.tagName === "INPUT") { ev.preventDefault(); return nextField(); }
+  if (k === " " && !inNote && document.activeElement.closest("#entryForm") && document.activeElement.tagName === "INPUT") { ev.preventDefault(); return nextField(); }
   if (alt("W")) { ev.preventDefault(); return wipe(); }
   if (alt("R")) { ev.preventDefault(); return setRunning(!state.running); }
   if (alt("P")) { ev.preventDefault(); const e = entry(); return api("POST", "/api/spot", { call: e.call, freq: e.freq }).then(() => setStatus("spotted " + e.call), (x) => setStatus(x.message)); }
@@ -267,7 +276,8 @@ function editQSO(q) {
       const out = { ...q, XQSO: f.elements.XQSO.checked };
       for (const [k] of rows) out[k] = f.elements[k].value.trim();
       out.Call = out.Call.toUpperCase();
-      for (const col of Object.keys(exchangeColumns)) if (typeof out[col] === "string") out[col] = out[col].toUpperCase();
+      const notes = new Set(state.fields.filter((x) => x.note).map((x) => x.name));
+      for (const [col, field] of Object.entries(exchangeColumns)) if (typeof out[col] === "string" && !notes.has(field)) out[col] = out[col].toUpperCase();
       out.Mode = out.Mode.toUpperCase();
       out.FreqKHz = parseFloat(out.FreqKHz) || 0;
       out.Nr = parseInt(out.Nr, 10) || 0;
@@ -602,8 +612,8 @@ const settingsEnums = {
   "lookup.service": ["none", "qrz", "hamqth"],
 };
 // Kept by the log chooser, not edited here.
-const settingsHidden = new Set(["last_log", "recent_logs"]);
-const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", check_updates: "Check for updates at start" })[k] ||
+const settingsHidden = new Set(["last_log", "recent_logs", "last_call"]);
+const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", check_updates: "Check for updates at start", contest_calendar: "Contest calendar on the start screen" })[k] ||
   (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ").replace(/ (ms|min|khz)$/, (m) => " (" + m.trim() + ")");
 
 function settingInput(key, value, path, models) {
@@ -687,6 +697,7 @@ async function showStart() {
   }
   $("appVersion").textContent = app.version || "";
   if (!state.updateAsked) { state.updateAsked = true; checkUpdate(false); }
+  loadCalendar();
   const ul = $("recent");
   ul.innerHTML = app.recent.length ? "" : '<li class="subtle">No recent logs</li>';
   for (const p of app.recent) {
@@ -695,13 +706,53 @@ async function showStart() {
     li.firstChild.onclick = () => openLog(p);
     ul.appendChild(li);
   }
-  updateNewPath();
   if (!app.data_error && !state.contests) {
     state.contests = await api("GET", "/api/app/contests");
     filterContests();
   }
   $("contestSearch").focus();
 }
+
+// loadCalendar lists the coming contests from /api/app/calendar (when
+// the contest_calendar setting is on). A contest OpenLog has a
+// definition for picks it in the New log form; the others, and the
+// "rules" link, open the calendar's page.
+async function loadCalendar() {
+  const panel = $("calendarPanel"), ul = $("calendar");
+  let c;
+  try {
+    c = await api("GET", "/api/app/calendar");
+  } catch (e) {
+    c = { enabled: true, entries: [], error: e.message };
+  }
+  panel.hidden = !c.enabled;
+  if (!c.enabled) return;
+  const page = (link) => /^https?:\/\//.test(link) ? link : "";
+  const day = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "").replace(/(\d\d):(\d\d)$/, "$1$2Z");
+  ul.innerHTML = "";
+  if (!c.entries.length) {
+    ul.innerHTML = `<li class="subtle">${c.error ? "The contest calendar could not be read: " + esc(c.error) : "No contests in the calendar for the coming days."}</li>`;
+    return;
+  }
+  for (const e of c.entries) {
+    const li = document.createElement("li");
+    if (e.running) li.className = "running";
+    const end = new Date(e.end).toLocaleString("en-GB", { timeZone: "UTC", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "").replace(/(\d\d):(\d\d)$/, "$1$2Z");
+    const when = e.running ? "On now until " + end : day(e.start);
+    const link = page(e.link);
+    li.innerHTML = `<button class="link" title="${e.contest ? "Start a log for this contest" : "Open the calendar's page"}">` +
+      `<span class="when">${esc(when)}</span> · ${e.hours} h · <b>${esc(e.title)}</b></button>` +
+      (link ? `<a href="${esc(link)}" target="_blank" rel="noopener">details</a>` : "");
+    li.firstChild.onclick = () => {
+      if (e.contest) pickContest(e.contest);
+      else if (link) window.open(link, "_blank", "noopener");
+    };
+    ul.appendChild(li);
+  }
+}
+
+// pickContest starts a log for a calendar contest.
+function pickContest(id) { startNewLog(id); }
 
 // checkUpdate asks /api/app/update whether a newer OpenLog is out: at
 // start when the check_updates setting is on (failures stay silent), and
@@ -727,22 +778,45 @@ async function checkUpdate(force) {
   note.hidden = false;
 }
 
+// filterContests lists the contests matching every word of the search;
+// a click (or Enter in the search, for the highlighted one) starts a log.
 function filterContests() {
   const q = $("contestSearch").value.trim().toLowerCase();
   const words = q.split(/\s+/).filter(Boolean);
-  const list = (state.contests || []).filter((c) => words.every((w) => (c.id + " " + c.name).toLowerCase().includes(w)));
-  $("contestList").innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} — ${esc(c.id)}</option>`).join("");
-  if (list.length) $("contestList").selectedIndex = 0;
-  updateNewPath();
+  state.shownContests = (state.contests || []).filter((c) => words.every((w) => (c.id + " " + c.name).toLowerCase().includes(w)));
+  state.contestPick = 0;
+  const ul = $("contestList");
+  ul.innerHTML = "";
+  for (const c of state.shownContests) {
+    const li = document.createElement("li");
+    li.innerHTML = `<button class="link">${esc(c.name)} <span class="subtle">— ${esc(c.id)}</span></button>`;
+    li.firstChild.onclick = () => startNewLog(c.id);
+    ul.appendChild(li);
+  }
+  markContestPick();
 }
 
-// The proposed file follows the contest until the user picks one.
-function updateNewPath() {
+function markContestPick() {
+  [...$("contestList").children].forEach((li, i) => li.classList.toggle("active", i === state.contestPick));
+}
+
+// startNewLog opens the station dialog for a new log of the contest:
+// the callsign of the last log when none is typed, the contest category
+// unless it is a general log, and the proposed file.
+function startNewLog(id) {
+  const c = (state.contests || []).find((x) => x.id === id);
+  if (!c) return;
+  state.newContest = id;
+  $("newTitle").textContent = "New log: " + c.name;
+  for (const el of document.querySelectorAll("#newForm .contest-only")) el.hidden = !!c.general;
+  const f = $("newForm");
+  if (!f.elements.Call.value && app.last_call) f.elements.Call.value = app.last_call;
   const inp = $("newPath");
-  if (inp.dataset.chosen) return;
-  const id = $("contestList").value || "contest";
-  inp.value = "";
+  inp.value = ""; inp.dataset.chosen = "";
   inp.placeholder = `${app.log_dir || "."}/${id}-${new Date().getUTCFullYear()}.opl`;
+  $("newStatus").textContent = "";
+  $("newDlg").showModal();
+  f.elements.Call.focus();
 }
 
 async function openLog(path) {
@@ -755,11 +829,12 @@ async function openLog(path) {
 function setupStart() {
   $("contestSearch").oninput = filterContests;
   $("contestSearch").onkeydown = (ev) => {
-    const sel = $("contestList");
-    if (ev.key === "ArrowDown") { ev.preventDefault(); sel.selectedIndex = Math.min(sel.selectedIndex + 1, sel.options.length - 1); updateNewPath(); }
-    if (ev.key === "ArrowUp") { ev.preventDefault(); sel.selectedIndex = Math.max(sel.selectedIndex - 1, 0); updateNewPath(); }
+    const n = (state.shownContests || []).length;
+    if (ev.key === "ArrowDown") { ev.preventDefault(); state.contestPick = Math.min(state.contestPick + 1, n - 1); markContestPick(); }
+    if (ev.key === "ArrowUp") { ev.preventDefault(); state.contestPick = Math.max(state.contestPick - 1, 0); markContestPick(); }
+    if (ev.key === "Enter" && n) { ev.preventDefault(); startNewLog(state.shownContests[state.contestPick].id); }
   };
-  $("contestList").onchange = updateNewPath;
+  $("newCancel").onclick = () => { $("newDlg").close(); $("contestSearch").focus(); };
   $("backToLog").onclick = () => { show("log"); setTitle(state.contest.name + " — OpenLog"); $("call").focus(); };
   $("startSettings").onclick = openSettings;
   $("checkUpdates").onclick = () => checkUpdate(true);
@@ -775,9 +850,9 @@ function setupStart() {
     const station = {};
     for (const k of ["Call", "Operators", "Grid", "Exchange", "Category", "Power", "Assisted", "Band"]) station[k] = f.elements[k].value.trim().toUpperCase();
     try {
-      await api("POST", "/api/app/new", { contest: $("contestList").value, path: $("newPath").value.trim(), station });
+      await api("POST", "/api/app/new", { contest: state.newContest, path: $("newPath").value.trim(), station });
       location.reload();
-    } catch (e) { $("startStatus").textContent = e.message; }
+    } catch (e) { $("newStatus").textContent = e.message; }
   };
 }
 
@@ -800,7 +875,7 @@ async function initLog() {
   $("logname").textContent = s.log;
   $("operator").value = s.operator || s.station.Call;
   $("fields").innerHTML = state.fields.map((f) =>
-    `<label>${f.label}<input id="f_${f.name}" ${f.max_length ? `maxlength="${f.max_length}"` : ""}></label>`).join("");
+    `<label>${f.label}<input id="f_${f.name}"${f.note ? ' class="note"' : ""} ${f.max_length ? `maxlength="${f.max_length}"` : ""}></label>`).join("");
   $("mode").innerHTML = (s.contest.modes || ["CW", "SSB"]).map((m) => `<option>${m}</option>`).join("");
   if (s.freq) $("freq").value = s.freq.toFixed(1); // without a radio the band comes from here
   $("bmBand").innerHTML = '<option value="">radio</option>' + (s.contest.bands || []).map((b) => `<option>${b}</option>`).join("");

@@ -20,22 +20,26 @@
     <div id="logInfo">No log open.</div>
     <h3>Open a log</h3>
     <form id="openForm" class="row"><input id="openPath" placeholder="/path/to/contest.opl" size="40"><button>Open</button></form>
-    <h3>New log</h3>
+    <h3>New log <span class="muted">pick a contest to start a log</span></h3>
+    <input id="contestSearch" class="search" placeholder="search, e.g. CQ WW, WPX, IARU, field day" autocomplete="off">
+    <ul id="contestList" class="contests"></ul>
+  </section>
+  <dialog id="newDlg">
     <form id="newForm" class="grid">
-      <label class="wide">Contest<input id="contestSearch" placeholder="search, e.g. CQ WW, WPX, IARU, field day" autocomplete="off"></label>
-      <select id="contestList" class="wide" size="8"></select>
+      <h3 id="newTitle" class="wide">New log</h3>
       <label>Callsign<input id="newCall" class="up" required></label>
       <label>Operators<input id="newOps" class="up"></label>
       <label>Grid square<input id="newGrid" class="up"></label>
-      <label>Sent exchange<input id="newExch" class="up"></label>
-      <label>Category<select id="newCat"><option>MULTI-OP</option><option>SINGLE-OP</option><option>CHECKLOG</option></select></label>
-      <label>Power<select id="newPower"><option>HIGH</option><option>LOW</option><option>QRP</option></select></label>
-      <label>Assisted<select id="newAssisted"><option>NON-ASSISTED</option><option>ASSISTED</option></select></label>
-      <label>Band<select id="newBand"><option>ALL</option><option>160M</option><option>80M</option><option>40M</option><option>20M</option><option>15M</option><option>10M</option><option>6M</option><option>2M</option></select></label>
+      <label class="contest-only">Sent exchange<input id="newExch" class="up"></label>
+      <label class="contest-only">Category<select id="newCat"><option>MULTI-OP</option><option>SINGLE-OP</option><option>CHECKLOG</option></select></label>
+      <label class="contest-only">Power<select id="newPower"><option>HIGH</option><option>LOW</option><option>QRP</option></select></label>
+      <label class="contest-only">Assisted<select id="newAssisted"><option>NON-ASSISTED</option><option>ASSISTED</option></select></label>
+      <label class="contest-only">Band<select id="newBand"><option>ALL</option><option>160M</option><option>80M</option><option>40M</option><option>20M</option><option>15M</option><option>10M</option><option>6M</option><option>2M</option></select></label>
       <label class="wide">Log file<input id="newPath"></label>
-      <button>Create log</button>
+      <div id="newStatus" class="wide status"></div>
+      <div class="wide buttons"><button type="button" id="newCancel">Cancel</button><button class="primary">Create log</button></div>
     </form>
-  </section>
+  </dialog>
   <section class="panel">
     <h2>Network</h2>
     <form id="netForm" class="grid">

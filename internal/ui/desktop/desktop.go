@@ -43,6 +43,9 @@ type UI struct {
 	runAfter func(time.Duration, func()) // delayed work: debounced checks and refreshes
 	// discover finds network servers on the LAN (tests replace it).
 	discover func(context.Context, time.Duration) ([]network.ServerInfo, error)
+	// upcoming reads the contest calendar for the chooser; nil (tests)
+	// leaves the calendar out.
+	upcoming func(context.Context) ([]app.CalendarEntry, error)
 }
 
 // New creates the application and its main window.
@@ -50,7 +53,9 @@ func New(m *app.Manager) *UI {
 	a := fyneapp.NewWithID(appID)
 	a.SetIcon(fyne.NewStaticResource("icon.png", icon.PNG(256)))
 	a.Settings().SetTheme(newTheme())
-	return newUI(a, m)
+	u := newUI(a, m)
+	u.upcoming = m.UpcomingContests
+	return u
 }
 
 func newUI(a fyne.App, m *app.Manager) *UI {
@@ -106,6 +111,9 @@ func (u *UI) showChooser() {
 	u.Window.SetTitle(AppName)
 	c.focus()
 	c.servers.start()
+	if c.calendar != nil {
+		c.calendar.load()
+	}
 }
 
 func (u *UI) closeView() {

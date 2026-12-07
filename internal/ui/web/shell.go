@@ -45,6 +45,7 @@ func NewShell(m *app.Manager) *Shell {
 		"GET /api/app/worldmap/locate": sh.worldMapLocate,
 		"GET /api/app/solar":           sh.solarData,
 		"GET /api/app/update":          sh.updateCheck,
+		"GET /api/app/calendar":        sh.calendarList,
 	}
 	for pattern, h := range routes {
 		sh.mux.HandleFunc(pattern, h)
@@ -103,11 +104,12 @@ func (sh *Shell) current() *Server {
 
 func (sh *Shell) appState(w http.ResponseWriter, r *http.Request) {
 	res := map[string]any{
-		"open":     false,
-		"recent":   sh.Manager.Recent(),
-		"log_dir":  sh.Manager.LogDir(),
-		"settings": sh.Manager.SettingsPath,
-		"version":  export.ProgramVersion,
+		"open":      false,
+		"recent":    sh.Manager.Recent(),
+		"log_dir":   sh.Manager.LogDir(),
+		"last_call": sh.Manager.LastCall(), // proposed for a new log
+		"settings":  sh.Manager.SettingsPath,
+		"version":   export.ProgramVersion,
 	}
 	if data, err := sh.Manager.Data(); err != nil {
 		res["data_error"] = "Contest definitions could not be loaded: " + err.Error()
@@ -132,12 +134,13 @@ func (sh *Shell) contests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type contestInfo struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		General bool   `json:"general,omitempty"` // a general log, not a contest
 	}
 	out := make([]contestInfo, 0, len(data.Contests.Definitions))
 	for _, d := range data.Contests.Definitions {
-		out = append(out, contestInfo{d.ID, d.Name()})
+		out = append(out, contestInfo{d.ID, d.Name(), d.General()})
 	}
 	writeJSON(w, out)
 }

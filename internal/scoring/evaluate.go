@@ -289,6 +289,9 @@ func (e *Engine) isDupe(q *qso.QSO) bool { return e.isDupeKey(e.dupeKey(q), q) }
 
 // isDupeKey is isDupe for q's dupe key dk.
 func (e *Engine) isDupeKey(dk string, q *qso.QSO) bool {
+	if e.Rules.dupe.none {
+		return false
+	}
 	prev := e.dupes[dk]
 	if len(prev) == 0 {
 		return false

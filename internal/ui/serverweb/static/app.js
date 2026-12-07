@@ -86,29 +86,29 @@ function setup() {
     refresh();
   };
   // The same contest picker as the logger's log chooser: the search
-  // filters the list, arrow keys move in it, and the proposed file
-  // follows the contest until the operator types one.
+  // filters the list, arrow keys move in it, and a click or Enter opens
+  // the station dialog.
   $("contestSearch").oninput = filterContests;
   $("contestSearch").onkeydown = (ev) => {
-    const sel = $("contestList");
-    if (ev.key === "ArrowDown") { ev.preventDefault(); sel.selectedIndex = Math.min(sel.selectedIndex + 1, sel.options.length - 1); proposePath(); }
-    if (ev.key === "ArrowUp") { ev.preventDefault(); sel.selectedIndex = Math.max(sel.selectedIndex - 1, 0); proposePath(); }
+    const n = shownContests.length;
+    if (ev.key === "ArrowDown") { ev.preventDefault(); contestPick = Math.min(contestPick + 1, n - 1); markContestPick(); }
+    if (ev.key === "ArrowUp") { ev.preventDefault(); contestPick = Math.max(contestPick - 1, 0); markContestPick(); }
+    if (ev.key === "Enter" && n) { ev.preventDefault(); startNewLog(shownContests[contestPick].id); }
   };
-  $("contestList").onchange = proposePath;
+  $("newCancel").onclick = () => $("newDlg").close();
   $("newPath").oninput = () => { $("newPath").dataset.chosen = $("newPath").value ? "1" : ""; };
   $("newForm").onsubmit = async (e) => {
     e.preventDefault();
-    const f = { contest: $("contestList").value, call: $("newCall").value, operators: $("newOps").value, grid: $("newGrid").value,
+    const f = { contest: newContest, call: $("newCall").value, operators: $("newOps").value, grid: $("newGrid").value,
       exchange: $("newExch").value, category: $("newCat").value, power: $("newPower").value, assisted: $("newAssisted").value,
       band: $("newBand").value, path: $("newPath").value.trim() };
-    if (!f.contest) { showError(new Error("choose a contest")); return; }
     try {
       await api("POST", "/api/log/new", f);
-      showError(null);
+      $("newStatus").textContent = "";
       for (const id of ["newCall", "newOps", "newGrid", "newExch", "newPath"]) $(id).value = "";
       $("newPath").dataset.chosen = "";
-      proposePath();
-    } catch (x) { showError(x); }
+      $("newDlg").close();
+    } catch (x) { $("newStatus").textContent = x.message; }
     refresh();
   };
   $("netForm").onsubmit = (e) => {
@@ -165,24 +165,42 @@ function connect() {
   ws.onclose = () => setTimeout(connect, 2000);
 }
 
-let contests = [];
+let contests = [], shownContests = [], contestPick = 0, newContest = "";
 
 // filterContests lists the contests matching every word of the search.
 function filterContests() {
   const words = $("contestSearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list = contests.filter((c) => words.every((w) => (c.id + " " + c.name).toLowerCase().includes(w)));
-  $("contestList").innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} — ${esc(c.id)}</option>`).join("");
-  if (list.length) $("contestList").selectedIndex = 0;
-  proposePath();
+  shownContests = contests.filter((c) => words.every((w) => (c.id + " " + c.name).toLowerCase().includes(w)));
+  contestPick = 0;
+  const ul = $("contestList");
+  ul.innerHTML = "";
+  for (const c of shownContests) {
+    const li = document.createElement("li");
+    li.innerHTML = `<button>${esc(c.name)} <span class="muted">— ${esc(c.id)}</span></button>`;
+    li.firstChild.onclick = () => startNewLog(c.id);
+    ul.appendChild(li);
+  }
+  markContestPick();
 }
 
-// proposePath fills in a file for the selected contest unless the
-// operator typed one.
-async function proposePath() {
-  const id = $("contestList").value;
-  if ($("newPath").dataset.chosen || !id) return;
+function markContestPick() {
+  [...$("contestList").children].forEach((li, i) => li.classList.toggle("active", i === contestPick));
+}
+
+// startNewLog opens the station dialog for a new master log of the
+// contest: no contest category for a general log, a proposed file.
+async function startNewLog(id) {
+  const c = contests.find((x) => x.id === id);
+  if (!c) return;
+  newContest = id;
+  $("newTitle").textContent = "New log: " + c.name;
+  for (const el of document.querySelectorAll("#newForm .contest-only")) el.hidden = !!c.general;
+  $("newPath").value = ""; $("newPath").dataset.chosen = "";
+  $("newStatus").textContent = "";
+  $("newDlg").showModal();
+  $("newCall").focus();
   const r = await api("GET", "/api/default-path?contest=" + encodeURIComponent(id)).catch(() => null);
-  if (r && !$("newPath").dataset.chosen && $("contestList").value === id) $("newPath").value = r.path;
+  if (r && !$("newPath").dataset.chosen && newContest === id) $("newPath").value = r.path;
 }
 
 (async function boot() {

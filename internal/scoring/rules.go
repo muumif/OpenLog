@@ -34,6 +34,7 @@ type Rules struct {
 
 // dupeRule is the parsed DOUBLE_QSO rule: what a dupe key is made of.
 type dupeRule struct {
+	none                  bool // NONE: a repeat is never a dupe (general logs)
 	fullCall              bool // SLASH or SLASH_MULTIPLE_QSOS: K1ABC/P is not K1ABC
 	period, band, mode    bool
 	rcvd, recinfo, perDay bool
@@ -192,6 +193,7 @@ func Compile(d *contest.Definition) (*Rules, error) {
 	r.modeGroups = parseModeGroups(d.All("MODE_GROUP"))
 	rule := r.DoubleQSO
 	r.dupe = dupeRule{
+		none:       rule == "NONE",
 		fullCall:   strings.Contains(rule, "SLASH") || d.Bool("SLASH_MULTIPLE_QSOS", false),
 		period:     strings.Contains(rule, "PERIOD"),
 		band:       strings.Contains(rule, "BAND"),

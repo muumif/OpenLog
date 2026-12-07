@@ -6,8 +6,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // Library is the set of contest definitions OpenLog offers: its own
@@ -79,8 +81,13 @@ func LoadLibraries(builtin fs.FS, dir string) (*Library, error) {
 			lib.Definitions = append(lib.Definitions, d)
 		}
 	}
+	// General logs come first, then the contests by name.
 	sort.Slice(lib.Definitions, func(i, j int) bool {
-		return strings.ToLower(lib.Definitions[i].Name()) < strings.ToLower(lib.Definitions[j].Name())
+		a, b := lib.Definitions[i], lib.Definitions[j]
+		if a.General() != b.General() {
+			return a.General()
+		}
+		return strings.ToLower(a.Name()) < strings.ToLower(b.Name())
 	})
 	return lib, nil
 }
@@ -138,6 +145,68 @@ func (l *Library) Search(q string) []*Definition {
 	for _, d := range l.Definitions {
 		if strings.Contains(strings.ToLower(d.ID), q) || strings.Contains(strings.ToLower(d.Name()), q) {
 			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// MatchTitle finds the definition a contest calendar's title names, or
+// nil: the one whose name or alias, as words, all appear in the title
+// ("CQ World Wide" in "CQ World Wide DX Contest, SSB"), the most words
+// winning; or whose words run together appear in the title's
+// ("CQ Worldwide"). Words like "contest" and a parenthesised part of the
+// name do not count, and a title naming RTTY or digital modes only
+// matches a definition that does too. General logs never match.
+func (l *Library) MatchTitle(title string) *Definition {
+	tw := titleWords(title)
+	joined := strings.Join(tw, "")
+	have := map[string]bool{}
+	for _, w := range tw {
+		have[w] = true
+	}
+	var best *Definition
+	bestN := 0
+	for _, d := range l.Definitions {
+		if d.General() {
+			continue
+		}
+		for _, name := range append([]string{d.Name()}, d.Aliases...) {
+			words := titleWords(name)
+			if len(words) == 0 || len(words) <= bestN {
+				continue
+			}
+			ok := true
+			for _, w := range words {
+				ok = ok && have[w]
+			}
+			if run := strings.Join(words, ""); !ok && len(words) > 1 && len(run) >= 8 {
+				ok = strings.Contains(joined, run)
+			}
+			for _, m := range []string{"rtty", "digi", "digital", "ft8", "ft4"} {
+				ok = ok && (!have[m] || slices.Contains(words, m))
+			}
+			if ok {
+				best, bestN = d, len(words)
+			}
+		}
+	}
+	return best
+}
+
+// titleWords are the lower case words of a contest title, without the
+// ones every title has and without a parenthesised part.
+func titleWords(s string) []string {
+	if i := strings.IndexByte(s, '('); i > 0 {
+		s = s[:i]
+	}
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		switch w {
+		case "contest", "test", "the", "of":
+		default:
+			out = append(out, w)
 		}
 	}
 	return out

@@ -112,6 +112,7 @@ var Placeholders = []Placeholder{
 	{"serial_nopad", "serial number sent, no leading zeros"},
 	{"serial2", "serial number sent, two digits (01)"},
 	{"exchange_or_serial", "my exchange, or the serial number when I have none"},
+	{"exchange_or_itu_zone", "my exchange, or my ITU zone when I have none"},
 	{"exchange", "my exchange (contest configuration)"},
 	{"state", "my state or province"},
 	{"grid", "my locator"},

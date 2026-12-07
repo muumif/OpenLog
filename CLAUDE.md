@@ -28,7 +28,7 @@ OPENLOG_SCREENSHOTS=/some/dir go test ./internal/ui/desktop/   # saves chooser/l
 go build -o openlog ./cmd/openlog      # CLI + browser UI
 go run ./cmd/openlog-server            # network server, headless (CGO off); admin page http://127.0.0.1:8074
 go run ./cmd/openlog-server-desktop    # network server with a window
-./openlog validate                   # all contest definitions must compile: "22 definitions checked, 0 with errors"
+./openlog validate                   # all contest definitions must compile: "24 definitions checked, 0 with errors"
 ./openlog update                     # download the reference files now
 go run ./scripts/mklicenses -o THIRD_PARTY_LICENSES.txt   # licences of everything linked (build scripts ship it)
 ./openlog version -check             # print the version, ask GitHub for a newer release
@@ -52,7 +52,7 @@ The linker warning `ignoring duplicate libraries: '-lobjc'` from Fyne is harmles
 | `internal/logstore` | logs: `.opl`, and `.dxn`/`.dxl` opened as copies; same SQLite schema v7 |
 | `internal/export` | Cabrillo, ADIF, text, CSV, EDI, summary (+ Cabrillo/ADIF import) |
 | `internal/radio keyer so2r rotator antenna audio transport` | station hardware |
-| `internal/cluster network livescore lookup stats solar` | networking/services (`network`: multi-op protocol, `Conn`, handshake, discovery, N1MM broadcasts; `solar`: N0NBH solar-terrestrial feed, `Manager.Solar`) |
+| `internal/cluster network livescore lookup stats solar calendar` | networking/services (`network`: multi-op protocol, `Conn`, handshake, discovery, N1MM broadcasts; `solar`: N0NBH solar-terrestrial feed, `Manager.Solar`; `calendar`: WA7BNM contest calendar RSS, `Manager.UpcomingContests`) |
 | `internal/server` | network server engine: master log `Session`, journal (`.journal.jsonl`, seq/rev), stations, clusters, chat, serial numbers, `server.json` |
 | `internal/version`, `internal/update` | `version.Number`, the one place the version is set; the update check (GitHub's latest release, semver compare), used through `Manager.CheckUpdate` |
 | `internal/httpx`, `internal/fsutil` | shared HTTP GET/POST with timeout, status check and size limit (`httpx.Request`); atomic file writes and copies (temp file + rename) |

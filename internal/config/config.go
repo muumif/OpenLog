@@ -59,10 +59,13 @@ type Settings struct {
 	LastLog string `json:"last_log"`
 	// RecentLogs lists recently opened logs, most recent first.
 	RecentLogs []string `json:"recent_logs"`
-	LogDir     string   `json:"log_dir"`
-	Radios     [2]Radio `json:"radios"`
-	Keyer      Keyer    `json:"keyer"`
-	SO2R       struct {
+	// LastCall is the station callsign of the last log opened or made,
+	// proposed for the next new log.
+	LastCall string   `json:"last_call"`
+	LogDir   string   `json:"log_dir"`
+	Radios   [2]Radio `json:"radios"`
+	Keyer    Keyer    `json:"keyer"`
+	SO2R     struct {
 		Type string `json:"type"` // none, otrsp
 		Port string `json:"port"`
 	} `json:"so2r"`
@@ -129,6 +132,9 @@ type Settings struct {
 	WorldMap      WorldMap `json:"world_map"`
 	// CheckUpdates asks GitHub at start whether a newer OpenLog is out.
 	CheckUpdates bool `json:"check_updates"`
+	// ContestCalendar lists the coming contests from the WA7BNM Contest
+	// Calendar on the log chooser.
+	ContestCalendar bool `json:"contest_calendar"`
 }
 
 // Defaults returns a usable starting configuration.
@@ -144,6 +150,7 @@ func Defaults() Settings {
 	s.RepeatSeconds = 6
 	s.LogFields.Lines = 6
 	s.CheckUpdates = true
+	s.ContestCalendar = true
 	// Defaults: gray line on, nautical twilight, spotters on the
 	// station's bands, Mercator, no zoom, country prefixes shown.
 	s.WorldMap = WorldMap{GrayLine: true, Twilight: "nautical", Spotters: SpottersBand, Projection: "mercator", Zoom: 1, FitStation: true, Prefixes: true}

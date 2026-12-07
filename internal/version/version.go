@@ -6,4 +6,4 @@ package version
 // Number is OpenLog's version in semantic versioning (MAJOR.MINOR.PATCH).
 // Bump it as CLAUDE.md describes ("Versioning") in the change that
 // warrants it; a release is the tag v<Number>.
-const Number = "2.0.0"
+const Number = "2.1.0"

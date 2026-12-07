@@ -124,6 +124,7 @@ type fieldInfo struct {
 	MaxLength int    `json:"max_length"`
 	Numeric   bool   `json:"numeric"`
 	Mandatory bool   `json:"mandatory"`
+	Note      bool   `json:"note,omitempty"` // free text: spaces and case kept
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -131,12 +132,14 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	var fields []fieldInfo
 	for _, n := range qso.ExchangeFields {
 		if f := ses.Rules.Fields[n]; f != nil && f.Visible {
-			fields = append(fields, fieldInfo{Name: n, Label: f.Label, MaxLength: f.MaxLength, Numeric: f.Numeric, Mandatory: f.Mandatory})
+			fields = append(fields, fieldInfo{Name: n, Label: f.Label, MaxLength: f.MaxLength, Numeric: f.Numeric,
+				Mandatory: f.Mandatory, Note: ses.IsNote(n)})
 		}
 	}
 	writeJSON(w, map[string]any{
 		"contest": map[string]any{"id": ses.Def.ID, "name": ses.Def.Name(), "bands": ses.Def.Bands(), "modes": ses.Def.Modes(),
-			"web": ses.Def.Get("CONTESTWEB"), "rules": ses.Def.Get("CONTESTRULES"), "mults": ses.Summary().MultNames},
+			"web": ses.Def.Get("CONTESTWEB"), "rules": ses.Def.Get("CONTESTRULES"), "mults": ses.Summary().MultNames,
+			"general": ses.Def.General()},
 		"fields":   fields,
 		"station":  ses.Station(),
 		"operator": ses.Operator(),

@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -15,8 +16,13 @@ import (
 	"github.com/muumif/openlog/internal/scoring"
 )
 
-// ContestChoice is a contest offered by the new-log form.
-type ContestChoice struct{ ID, Name string }
+// ContestChoice is a contest offered by the new-log form. General marks
+// a general log (contest.Definition.General), which needs no contest
+// category.
+type ContestChoice struct {
+	ID, Name string
+	General  bool
+}
 
 // NewLogOptions configure a NewLogCard.
 type NewLogOptions struct {
@@ -26,24 +32,35 @@ type NewLogOptions struct {
 	Category string
 	// DefaultPath proposes a file for a contest's log.
 	DefaultPath func(contestID string) string
+	// LastCall, if set, gives the callsign of the last log, filled in
+	// when the callsign is empty.
+	LastCall func() string
 	// Create makes the log; path is "" or ends in app.LogExt.
 	Create  func(path, contestID string, st scoring.Station) error
 	OnError func(error)
 }
 
-// NewLogCard is the new-log form: a contest search over a list, the
-// station data and the log file. The log chooser and the server window
+// NewLogCard starts a new log: a contest search over a list on the
+// start screen; picking a contest opens a dialog for the station data
+// and the log file. The log chooser and the server window
 // (internal/ui/serverdesktop) both use it, so contests are picked the
 // same way in each.
 type NewLogCard struct {
-	// Content is the card to place.
+	// Content is the panel to place.
 	Content fyne.CanvasObject
 
 	o        NewLogOptions
 	search   *widget.Entry
 	list     *widget.List
 	shown    []ContestChoice
-	selected string // contest ID
+	selected string        // contest ID of the open dialog
+	name     string        // its name
+	general  bool          // it is a general log
+	dialog   dialog.Dialog // the station dialog, nil when closed
+	// contestRows are the label and input of the rows a general log
+	// does not need (sent exchange, category, power, assisted, band).
+	contestRows []fyne.CanvasObject
+	form        *fyne.Container
 
 	call, operators, grid, exchange *fieldEntry
 	category, power, assisted, band *widget.Select
@@ -51,12 +68,17 @@ type NewLogCard struct {
 	pathEdited, settingPath         bool
 }
 
-// NewNewLogCard builds the form, with the first contest selected.
+// NewNewLogCard builds the contest list and the station form.
 func NewNewLogCard(o NewLogOptions) *NewLogCard {
 	n := &NewLogCard{o: o}
 	n.search = widget.NewEntry()
 	n.search.SetPlaceHolder("Search contests, e.g. CQ WW, WPX, IARU, field day")
 	n.search.OnChanged = n.filter
+	n.search.OnSubmitted = func(string) { // Enter: the first one listed
+		if len(n.shown) > 0 {
+			n.Start(n.shown[0].ID)
+		}
+	}
 	n.list = widget.NewList(
 		func() int { return len(n.shown) },
 		func() fyne.CanvasObject { return widget.NewLabel("") },
@@ -64,9 +86,12 @@ func NewNewLogCard(o NewLogOptions) *NewLogCard {
 			obj.(*widget.Label).SetText(n.shown[i].Name + "  —  " + n.shown[i].ID)
 		},
 	)
+	// A tap starts a log; the row is unselected again so the same
+	// contest can be picked twice.
 	n.list.OnSelected = func(i widget.ListItemID) {
-		n.selected = n.shown[i].ID
-		n.proposePath()
+		id := n.shown[i].ID
+		n.list.UnselectAll()
+		n.Start(id)
 	}
 
 	upper := func(placeholder string) *fieldEntry {
@@ -95,39 +120,111 @@ func NewNewLogCard(o NewLogOptions) *NewLogCard {
 	}
 	folder := widget.NewButtonWithIcon("", theme.FolderIcon(), n.chooseFolder)
 
-	form := widget.NewForm(
-		widget.NewFormItem("Callsign", n.call),
-		widget.NewFormItem("Operators", n.operators),
-		widget.NewFormItem("Grid square", n.grid),
-		widget.NewFormItem("Sent exchange", n.exchange),
-		widget.NewFormItem("Category", n.category),
-		widget.NewFormItem("Power", n.power),
-		widget.NewFormItem("Assisted", n.assisted),
-		widget.NewFormItem("Band", n.band),
-		widget.NewFormItem("Log file", container.NewBorder(nil, nil, nil, folder, n.path)),
-	)
-	create := widget.NewButtonWithIcon("Create Log", theme.DocumentCreateIcon(), n.create)
-	create.Importance = widget.HighImportance
+	// A form layout rather than widget.Form, so the contest rows can be
+	// hidden for a general log.
+	n.form = container.New(layout.NewFormLayout())
+	row := func(label string, input fyne.CanvasObject, contestOnly bool) {
+		l := widget.NewRichTextWithText(label)
+		seg := l.Segments[0].(*widget.TextSegment)
+		seg.Style.Alignment, seg.Style.TextStyle.Bold = fyne.TextAlignTrailing, true
+		n.form.Add(l)
+		n.form.Add(input)
+		if contestOnly {
+			n.contestRows = append(n.contestRows, l, input)
+		}
+	}
+	row("Callsign", n.call, false)
+	row("Operators", n.operators, false)
+	row("Grid square", n.grid, false)
+	row("Sent exchange", n.exchange, true)
+	row("Category", n.category, true)
+	row("Power", n.power, true)
+	row("Assisted", n.assisted, true)
+	row("Band", n.band, true)
+	row("Log file", container.NewBorder(nil, nil, nil, folder, n.path), false)
 	n.call.OnSubmitted = func(string) { n.create() }
-	n.Content = widget.NewCard("New log", "", container.NewBorder(n.search, container.NewVBox(form, create), nil, nil, n.list))
+	n.Content = Panel("New log", "Pick a contest to start a log", container.NewBorder(n.search, nil, nil, nil, n.list))
 	n.filter("")
 	return n
 }
 
+// Start opens the station dialog for a new log of the contest with this
+// ID: callsign (the last log's when empty), operators, grid, the contest
+// category unless it is a general log, and the log file.
+func (n *NewLogCard) Start(id string) {
+	var c *ContestChoice
+	for i := range n.o.Contests {
+		if n.o.Contests[i].ID == id {
+			c = &n.o.Contests[i]
+		}
+	}
+	if c == nil {
+		return
+	}
+	if n.dialog != nil {
+		n.dialog.Hide()
+	}
+	n.selected, n.name = c.ID, c.Name
+	n.setGeneral(c.General)
+	if strings.TrimSpace(n.call.Text) == "" && n.o.LastCall != nil {
+		n.call.SetText(n.o.LastCall())
+	}
+	n.pathEdited = false
+	n.proposePath()
+
+	cancel := widget.NewButtonWithIcon("Cancel", theme.CancelIcon(), func() { n.closeDialog() })
+	create := widget.NewButtonWithIcon("Create log", theme.DocumentCreateIcon(), n.create)
+	create.Importance = widget.HighImportance
+	d := dialog.NewCustomWithoutButtons("New log: "+c.Name, n.form, n.o.Window)
+	d.SetButtons([]fyne.CanvasObject{cancel, create})
+	d.SetOnClosed(func() {
+		if n.dialog == d {
+			n.dialog = nil
+		}
+	})
+	n.dialog = d
+	d.Resize(fyne.NewSize(620, n.form.MinSize().Height+120))
+	d.Show()
+	n.o.Window.Canvas().Focus(n.call)
+}
+
+// closeDialog closes the station dialog.
+func (n *NewLogCard) closeDialog() {
+	if d := n.dialog; d != nil {
+		n.dialog = nil
+		d.Hide()
+	}
+}
+
+// setGeneral shows the contest rows, or hides them for a general log.
+func (n *NewLogCard) setGeneral(general bool) {
+	n.general = general
+	for _, o := range n.contestRows {
+		if general {
+			o.Hide()
+		} else {
+			o.Show()
+		}
+	}
+	n.form.Refresh()
+}
+
+// General reports whether the contest being started is a general log.
+func (n *NewLogCard) General() bool { return n.general }
+
 // Focus puts the cursor in the contest search.
 func (n *NewLogCard) Focus() { n.o.Window.Canvas().Focus(n.search) }
 
-// Selected is the chosen contest's ID.
+// Selected is the ID of the contest being started ("" before one was
+// picked).
 func (n *NewLogCard) Selected() string { return n.selected }
 
-// Reset clears the station data and proposes a new file for the
-// selected contest, after a log was made.
+// Reset clears the station data, after a log was made.
 func (n *NewLogCard) Reset() {
 	for _, e := range []*fieldEntry{n.call, n.operators, n.grid, n.exchange} {
 		e.SetText("")
 	}
 	n.pathEdited = false
-	n.proposePath()
 }
 
 // filter shows the contests matching every word of the search.
@@ -150,11 +247,9 @@ func (n *NewLogCard) filter(q string) {
 	if n.list == nil {
 		return
 	}
-	n.list.Refresh()
 	n.list.UnselectAll()
-	if len(n.shown) > 0 {
-		n.list.Select(0)
-	}
+	n.list.Refresh()
+	n.list.ScrollToTop()
 }
 
 // proposePath fills in a file name for the contest until the operator
@@ -215,5 +310,7 @@ func (n *NewLogCard) create() {
 	}
 	if err := n.o.Create(path, n.selected, st); err != nil {
 		n.o.OnError(err)
+		return
 	}
+	n.closeDialog()
 }
