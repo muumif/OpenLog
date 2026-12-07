@@ -109,3 +109,35 @@ func BenchmarkSpotStatus(b *testing.B) {
 		st.spotStatus("DL1ABC", 14025)
 	}
 }
+
+// TestApplyRemoteAppendScoresLikeRescore: QSOs from the network after
+// the last one are scored one by one; the result must be what a full
+// re-score gives.
+func TestApplyRemoteAppendScoresLikeRescore(t *testing.T) {
+	s := bigLog(t, 200)
+	last := s.QSOs()[199].Time
+	var in []*qso.QSO
+	for i, call := range []string{"DL1ABC", "JA1XYZ", "DL1ABC", "K1XM"} {
+		q := s.toQSO(Entry{Call: call, FreqKHz: 14025, Mode: "CW", Rcvd: "14", Time: last.Add(time.Duration(i+1) * time.Minute), Nr: 300 + i})
+		q.GUID = fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		in = append(in, q)
+	}
+	if err := s.ApplyRemote(in, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]qso.Calc{}
+	for _, q := range s.QSOs() {
+		got[q.GUID] = q.Calc
+	}
+	if err := s.Rescore(); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range s.QSOs() {
+		if got[q.GUID] != q.Calc {
+			t.Errorf("%s %s: appended %+v, re-scored %+v", q.Call, q.Time.Format("15:04"), got[q.GUID], q.Calc)
+		}
+	}
+	if q, _ := s.QSOByGUID(in[2].GUID); !q.Calc.Dupe {
+		t.Error("the second DL1ABC on 20 m should be a dupe")
+	}
+}

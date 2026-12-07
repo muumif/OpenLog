@@ -1,0 +1,500 @@
+// Package serverdesktop is the window of the OpenLog network server
+// (cmd/openlog-server-desktop): the master log, the network settings,
+// the DX clusters, the stations and the chat. It only presents
+// internal/server; the headless server's web admin page
+// (internal/ui/serverweb) offers the same.
+package serverdesktop
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"fyne.io/fyne/v2"
+	fyneapp "fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/muumif/openlog/internal/network"
+	"github.com/muumif/openlog/internal/scoring"
+	"github.com/muumif/openlog/internal/server"
+	"github.com/muumif/openlog/internal/ui/desktop"
+	"github.com/muumif/openlog/internal/ui/icon"
+)
+
+// AppName is the window title.
+const AppName = "OpenLog Server"
+
+const appID = "io.github.muumif.openlog.server"
+
+// UI is the server window.
+type UI struct {
+	App    fyne.App
+	Window fyne.Window
+	srv    *server.Server
+
+	status     *widget.Label
+	startStop  *widget.Button
+	logPath    *widget.Label // the master log's file, on one line
+	logInfo    *widget.Label
+	stations   *widget.Label
+	clusters   *fyne.Container
+	clusterOut *widget.Label
+	clusterBox *container.Scroll
+	cmdNode    *widget.Select
+	chat       *widget.Label
+	chatBox    *container.Scroll
+	net        netForm
+	newLog     *desktop.NewLogCard
+
+	pendingMu sync.Mutex
+	pending   bool
+
+	// runLoop starts the event pump (tests replace it).
+	runLoop func(func())
+}
+
+type netForm struct {
+	name, listen, password, spotAge *widget.Entry
+	discovery, autoStart, liveScore *widget.Check
+	backup                          *widget.Check
+}
+
+// New makes the server window.
+func New(srv *server.Server) *UI {
+	a := fyneapp.NewWithID(appID)
+	a.SetIcon(fyne.NewStaticResource("icon.png", icon.PNG(256)))
+	a.Settings().SetTheme(desktop.Theme())
+	return newUI(a, srv)
+}
+
+func newUI(a fyne.App, srv *server.Server) *UI {
+	u := &UI{App: a, Window: a.NewWindow(AppName), srv: srv, runLoop: func(f func()) { go f() }}
+	u.Window.SetMaster()
+	u.Window.Resize(fyne.NewSize(1100, 760))
+	u.build()
+	return u
+}
+
+// Run shows the window until it is closed.
+func (u *UI) Run() {
+	u.start()
+	u.Window.ShowAndRun()
+}
+
+// start fills the window and follows the server's events.
+func (u *UI) start() {
+	u.refresh()
+	ch := u.srv.Events.Subscribe()
+	u.runLoop(func() {
+		for ev := range ch {
+			if ev.Type == server.EventClusterLine {
+				if l, ok := ev.Data.(server.ClusterLine); ok {
+					fyne.Do(func() { u.appendClusterLine(l) })
+				}
+				continue
+			}
+			if ev.Type == server.EventWarning {
+				msg := fmt.Sprint(ev.Data)
+				fyne.Do(func() { u.status.SetText(msg) })
+			}
+			u.later()
+		}
+	})
+}
+
+// later coalesces bursts of events into one refresh.
+func (u *UI) later() {
+	u.pendingMu.Lock()
+	if u.pending {
+		u.pendingMu.Unlock()
+		return
+	}
+	u.pending = true
+	u.pendingMu.Unlock()
+	time.AfterFunc(200*time.Millisecond, func() {
+		u.pendingMu.Lock()
+		u.pending = false
+		u.pendingMu.Unlock()
+		fyne.Do(u.refresh)
+	})
+}
+
+func (u *UI) showError(err error) { dialog.ShowError(err, u.Window) }
+
+func (u *UI) build() {
+	title := widget.NewLabelWithStyle(AppName, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	title.SizeName = theme.SizeNameHeadingText
+	u.status = widget.NewLabel("")
+	u.status.Truncation = fyne.TextTruncateEllipsis
+	u.startStop = widget.NewButtonWithIcon("Start server", theme.MediaPlayIcon(), u.toggle)
+	u.startStop.Importance = widget.HighImportance
+	header := container.NewBorder(nil, nil, title, u.startStop, u.status)
+	tabs := container.NewAppTabs(
+		container.NewTabItem("Log", u.logTab()),
+		container.NewTabItem("Network", u.networkTab()),
+		container.NewTabItem("Clusters", u.clustersTab()),
+		container.NewTabItem("Stations", u.stationsTab()),
+		container.NewTabItem("Chat", u.chatTab()),
+	)
+	u.Window.SetContent(container.NewBorder(container.NewVBox(header, widget.NewSeparator()), nil, nil, nil, tabs))
+}
+
+func (u *UI) toggle() {
+	if u.srv.Status().Running {
+		u.srv.Stop()
+	} else if err := u.srv.Start(); err != nil {
+		u.showError(err)
+	}
+	u.refresh()
+}
+
+// ---- Log ----
+
+func (u *UI) logTab() fyne.CanvasObject {
+	u.logPath = widget.NewLabel("")
+	u.logPath.Truncation = fyne.TextTruncateEllipsis
+	u.logInfo = widget.NewLabel("")
+	openPath := widget.NewEntry()
+	openPath.SetPlaceHolder("/path/to/contest.opl")
+	open := widget.NewButtonWithIcon("Open log…", theme.FolderOpenIcon(), func() {
+		d := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
+			if err != nil || r == nil {
+				return
+			}
+			r.Close()
+			u.openLog(r.URI().Path())
+		}, u.Window)
+		d.Resize(fyne.NewSize(900, 600))
+		d.Show()
+	})
+
+	var contests []desktop.ContestChoice
+	for _, c := range u.srv.Contests() {
+		contests = append(contests, desktop.ContestChoice{ID: c.ID, Name: c.Name})
+	}
+	// The same contest picker and station form as the logger's log chooser.
+	u.newLog = desktop.NewNewLogCard(desktop.NewLogOptions{
+		Window:      u.Window,
+		Contests:    contests,
+		Category:    "MULTI-OP",
+		DefaultPath: u.srv.DefaultLogPath,
+		Create:      u.createLog,
+		OnError:     u.showError,
+	})
+	openCard := widget.NewCard("Master log", "The log every station's copy follows",
+		container.NewVBox(u.logPath, u.logInfo, container.NewBorder(nil, nil, nil, open, openPath)))
+	openPath.OnSubmitted = u.openLog
+	return container.NewPadded(container.NewGridWithColumns(2, container.NewVBox(openCard), u.newLog.Content))
+}
+
+func (u *UI) openLog(path string) {
+	if strings.TrimSpace(path) == "" {
+		return
+	}
+	if err := u.srv.OpenLog(strings.TrimSpace(path)); err != nil {
+		u.showError(err)
+	}
+	u.refresh()
+}
+
+func (u *UI) createLog(path, contestID string, st scoring.Station) error {
+	if path == "" {
+		path = u.srv.DefaultLogPath(contestID)
+	}
+	if err := u.srv.CreateLog(path, contestID, st); err != nil {
+		return err
+	}
+	u.newLog.Reset()
+	u.refresh()
+	return nil
+}
+
+// ---- Network ----
+
+func (u *UI) networkTab() fyne.CanvasObject {
+	n := &u.net
+	n.name, n.listen, n.password, n.spotAge = widget.NewEntry(), widget.NewEntry(), widget.NewPasswordEntry(), widget.NewEntry()
+	n.listen.SetPlaceHolder(":9888")
+	n.password.SetPlaceHolder("none: any station on the network may join")
+	n.discovery = widget.NewCheck("Stations on this network find the server", nil)
+	n.autoStart = widget.NewCheck("Serve as soon as the program starts", nil)
+	n.liveScore = widget.NewCheck("Post the score to contestonlinescore.com", nil)
+	n.backup = widget.NewCheck("Back up the log every 10 minutes", nil)
+	cfg := u.srv.Config()
+	n.name.SetText(cfg.Name)
+	n.listen.SetText(cfg.Listen)
+	n.password.SetText(cfg.Password)
+	n.spotAge.SetText(strconv.Itoa(cfg.SpotAgeMin))
+	n.discovery.SetChecked(cfg.Discovery)
+	n.autoStart.SetChecked(cfg.AutoStart)
+	n.liveScore.SetChecked(cfg.LiveScore.Enabled)
+	n.backup.SetChecked(cfg.AutoBackup.Enabled)
+	save := widget.NewButtonWithIcon("Save", theme.DocumentSaveIcon(), u.saveNetwork)
+	form := widget.NewForm(
+		widget.NewFormItem("Server name", n.name),
+		widget.NewFormItem("Listen address", n.listen),
+		widget.NewFormItem("Password", n.password),
+		widget.NewFormItem("", n.discovery),
+		widget.NewFormItem("", n.autoStart),
+		widget.NewFormItem("Spot age (minutes)", n.spotAge),
+		widget.NewFormItem("", n.liveScore),
+		widget.NewFormItem("", n.backup),
+	)
+	note := widget.NewLabel("The password keeps casual visitors out of a contest LAN; it does not encrypt the traffic. Do not open the port to the internet.")
+	note.Wrapping = fyne.TextWrapWord
+	note.Importance = widget.LowImportance
+	return container.NewVScroll(container.NewVBox(form, note, container.NewHBox(layout.NewSpacer(), save)))
+}
+
+func (u *UI) saveNetwork() {
+	n := &u.net
+	cfg := u.srv.Config()
+	cfg.Name = strings.TrimSpace(n.name.Text)
+	cfg.Listen = strings.TrimSpace(n.listen.Text)
+	if cfg.Listen == "" {
+		cfg.Listen = fmt.Sprintf(":%d", network.DefaultPort)
+	}
+	cfg.Password = n.password.Text
+	if age, err := strconv.Atoi(strings.TrimSpace(n.spotAge.Text)); err == nil && age > 0 {
+		cfg.SpotAgeMin = age
+	}
+	cfg.Discovery, cfg.AutoStart = n.discovery.Checked, n.autoStart.Checked
+	cfg.LiveScore.Enabled, cfg.AutoBackup.Enabled = n.liveScore.Checked, n.backup.Checked
+	if err := u.srv.SetConfig(cfg); err != nil {
+		u.showError(err)
+	}
+	u.refresh()
+}
+
+// ---- Clusters ----
+
+func (u *UI) clustersTab() fyne.CanvasObject {
+	u.clusters = container.NewVBox()
+	node := widget.NewSelectEntry(server.KnownNodes())
+	node.SetPlaceHolder("node name or host:port")
+	login := widget.NewEntry()
+	login.SetPlaceHolder("login call (default: the log's)")
+	add := widget.NewButtonWithIcon("Add cluster", theme.ContentAddIcon(), func() {
+		name := strings.TrimSpace(node.Text)
+		if name == "" {
+			return
+		}
+		u.changeClusters(func(cs []server.ClusterConfig) []server.ClusterConfig {
+			return append(cs, server.ClusterConfig{Node: name, LoginCall: strings.ToUpper(strings.TrimSpace(login.Text)), Enabled: true})
+		})
+		node.SetText("")
+		login.SetText("")
+	})
+	u.clusterOut = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	u.clusterOut.Wrapping = fyne.TextWrapWord
+	u.clusterBox = container.NewVScroll(u.clusterOut)
+	u.cmdNode = widget.NewSelect(nil, nil)
+	cmd := widget.NewEntry()
+	cmd.SetPlaceHolder("command, e.g. SH/DX 20")
+	cmd.OnSubmitted = func(line string) {
+		node := u.cmdNode.Selected
+		if node == "first connected" {
+			node = ""
+		}
+		if err := u.srv.ClusterCommand(node, line); err != nil {
+			u.status.SetText(err.Error())
+			return
+		}
+		cmd.SetText("")
+	}
+	addRow := container.NewBorder(nil, nil, nil, add, container.NewGridWithColumns(2, node, login))
+	top := container.NewVBox(u.clusters, addRow, widget.NewSeparator())
+	return container.NewBorder(top, container.NewBorder(nil, nil, u.cmdNode, nil, cmd), nil, nil, u.clusterBox)
+}
+
+func (u *UI) changeClusters(change func([]server.ClusterConfig) []server.ClusterConfig) {
+	cfg := u.srv.Config()
+	cfg.Clusters = change(append([]server.ClusterConfig(nil), cfg.Clusters...))
+	if err := u.srv.SetConfig(cfg); err != nil {
+		u.showError(err)
+	}
+	u.refresh()
+}
+
+func (u *UI) refreshClusters() {
+	cfgs := u.srv.Config().Clusters
+	sts := u.srv.Clusters()
+	u.clusters.RemoveAll()
+	if len(cfgs) == 0 {
+		hint := widget.NewLabel("No cluster yet: add one below. Every enabled cluster is connected at once; their spots reach the stations once.")
+		hint.Wrapping = fyne.TextWrapWord
+		hint.Importance = widget.LowImportance
+		u.clusters.Add(hint)
+	}
+	nodes := []string{"first connected"}
+	for i, c := range cfgs {
+		i := i
+		st := server.ClusterStatus{State: server.ClusterOff}
+		if i < len(sts) {
+			st = sts[i]
+		}
+		login := c.LoginCall
+		if login == "" {
+			login = "log call"
+		}
+		text := fmt.Sprintf("%s   (%s)   %s, %d spots", c.Node, login, st.State, st.Spots)
+		if st.Err != "" {
+			text += " — " + st.Err
+		}
+		label := widget.NewLabel(text)
+		label.Truncation = fyne.TextTruncateEllipsis
+		if st.State == server.ClusterWaiting {
+			label.Importance = widget.WarningImportance
+		}
+		toggle := "Disable"
+		if !c.Enabled {
+			toggle = "Enable"
+		}
+		u.clusters.Add(container.NewBorder(nil, nil, nil, container.NewHBox(
+			widget.NewButton(toggle, func() {
+				u.changeClusters(func(cs []server.ClusterConfig) []server.ClusterConfig { cs[i].Enabled = !cs[i].Enabled; return cs })
+			}),
+			widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+				u.changeClusters(func(cs []server.ClusterConfig) []server.ClusterConfig { return append(cs[:i], cs[i+1:]...) })
+			}),
+		), label))
+		nodes = append(nodes, c.Node)
+	}
+	sel := u.cmdNode.Selected
+	u.cmdNode.SetOptions(nodes)
+	if sel == "" {
+		sel = nodes[0]
+	}
+	u.cmdNode.SetSelected(sel)
+}
+
+// clusterKeep bounds the lines shown.
+const clusterKeep = 300
+
+func (u *UI) setClusterLines(ls []server.ClusterLine) {
+	var b strings.Builder
+	if len(ls) > clusterKeep {
+		ls = ls[len(ls)-clusterKeep:]
+	}
+	for _, l := range ls {
+		fmt.Fprintf(&b, "%s: %s\n", l.Node, l.Text)
+	}
+	u.clusterOut.SetText(strings.TrimRight(b.String(), "\n"))
+	u.clusterBox.Refresh()
+	u.clusterBox.ScrollToBottom()
+}
+
+func (u *UI) appendClusterLine(l server.ClusterLine) {
+	lines := strings.Split(u.clusterOut.Text, "\n")
+	lines = append(lines, l.Node+": "+l.Text)
+	if len(lines) > clusterKeep {
+		lines = lines[len(lines)-clusterKeep:]
+	}
+	u.clusterOut.SetText(strings.TrimLeft(strings.Join(lines, "\n"), "\n"))
+	u.clusterBox.Refresh()
+	u.clusterBox.ScrollToBottom()
+}
+
+// ---- Stations, Chat ----
+
+func (u *UI) stationsTab() fyne.CanvasObject {
+	u.stations = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	return container.NewVScroll(u.stations)
+}
+
+func (u *UI) chatTab() fyne.CanvasObject {
+	u.chat = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	u.chat.Wrapping = fyne.TextWrapWord
+	u.chatBox = container.NewVScroll(u.chat)
+	to, text := widget.NewEntry(), widget.NewEntry()
+	to.SetPlaceHolder("all stations")
+	text.SetPlaceHolder("message from the server")
+	send := func() {
+		if err := u.srv.SendChat(to.Text, text.Text); err != nil {
+			u.showError(err)
+			return
+		}
+		text.SetText("")
+	}
+	text.OnSubmitted = func(string) { send() }
+	bar := container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(140, to.MinSize().Height), to),
+		widget.NewButtonWithIcon("Send", theme.MailSendIcon(), send), text)
+	return container.NewBorder(nil, bar, nil, nil, u.chatBox)
+}
+
+// refresh shows the server's current state.
+func (u *UI) refresh() {
+	st := u.srv.Status()
+	switch {
+	case st.Log == "":
+		u.status.SetText("No log open: open or create the master log (Log tab), then start the server.")
+	case st.Running:
+		u.status.SetText(fmt.Sprintf("Serving on %s — %s — %s — %d QSOs, %.0f points — %d stations", st.Listen, st.Contest, st.Call, st.QSOs, st.Score, st.Stations))
+	default:
+		text := fmt.Sprintf("Stopped — %s — %s — %d QSOs", st.Contest, st.Call, st.QSOs)
+		if st.Err != "" {
+			text += " — " + st.Err
+		}
+		u.status.SetText(text)
+	}
+	if st.Running {
+		u.startStop.SetText("Stop server")
+		u.startStop.SetIcon(theme.MediaStopIcon())
+		u.startStop.Importance = widget.MediumImportance
+	} else {
+		u.startStop.SetText("Start server")
+		u.startStop.SetIcon(theme.MediaPlayIcon())
+		u.startStop.Importance = widget.HighImportance
+	}
+	u.startStop.Refresh()
+	if st.Log == "" {
+		u.logPath.SetText("No log open.")
+		u.logInfo.SetText("")
+	} else {
+		u.logPath.SetText(st.Log)
+		u.logInfo.SetText(fmt.Sprintf("%s, %s: %d QSOs, %.0f points", st.Contest, st.Call, st.QSOs, st.Score))
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9s %-6s %5s  %s\n", "Station", "Op", "Band", "Mode", "kHz", "", "QSOs", "Address")
+	for _, s := range u.srv.Stations() {
+		role := "S&P"
+		if s.Running {
+			role = "RUN"
+		}
+		if s.TX {
+			role += " TX"
+		}
+		if !s.Online {
+			role = "off"
+		}
+		fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9.1f %-6s %5d  %s\n", s.ID, s.Operator, s.Band, s.Mode, network.KHzOf(s.FreqHz), role, s.QSOs, s.Addr)
+	}
+	if len(u.srv.Stations()) == 0 {
+		b.WriteString("No station has joined yet. Stations join from their log chooser (Network servers).\n")
+	}
+	u.stations.SetText(strings.TrimRight(b.String(), "\n"))
+
+	var cb strings.Builder
+	for _, m := range u.srv.Chat() {
+		to := ""
+		if m.To != "" {
+			to = "→" + m.To
+		}
+		fmt.Fprintf(&cb, "%s %s%s: %s\n", m.Time.UTC().Format("15:04"), m.From, to, m.Text)
+	}
+	u.chat.SetText(strings.TrimRight(cb.String(), "\n"))
+	u.chatBox.Refresh()
+	u.chatBox.ScrollToBottom()
+
+	u.refreshClusters()
+	if u.clusterOut.Text == "" {
+		u.setClusterLines(u.srv.ClusterLines())
+	}
+}

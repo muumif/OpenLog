@@ -24,7 +24,6 @@ import (
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/lookup"
 	"github.com/muumif/openlog/internal/macro"
-	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/qso"
 	"github.com/muumif/openlog/internal/radio"
 	"github.com/muumif/openlog/internal/scoring"
@@ -390,10 +389,13 @@ func (s *Server) networkText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Station.Net == nil {
-		fail(w, 409, fmt.Errorf("network not enabled"))
+		fail(w, 409, fmt.Errorf("this log is not on a network server"))
 		return
 	}
-	s.Station.Net.Send(network.Message{Kind: network.KindText, To: req.To, Text: req.Text})
+	if err := s.Station.Net.SendChat(req.To, req.Text); err != nil {
+		fail(w, 409, err)
+		return
+	}
 	writeJSON(w, req)
 }
 

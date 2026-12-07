@@ -1,5 +1,6 @@
 # Builds the OpenLog installers: Windows (.exe, NSIS), macOS on Apple
-# silicon (.dmg) and Debian/Ubuntu (.deb).
+# silicon (.dmg) and Debian/Ubuntu (.deb). Each carries the logger and
+# the multi-op network server.
 #
 # Pushing a tag vMAJOR.MINOR.PATCH that matches version.Number
 # (internal/version/version.go) publishes them as a GitHub release, which
@@ -122,7 +123,9 @@ jobs:
           dpkg-deb --info build/*.deb
           sudo apt-get install -y ./build/*.deb
           openlog version
+          openlog-server version
           test -x /usr/bin/openlog-desktop
+          test -x /usr/bin/openlog-server-desktop
       - uses: actions/upload-artifact@v4
         with:
           name: linux

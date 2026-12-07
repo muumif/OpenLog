@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -37,7 +38,7 @@ type Station struct {
 	SO2R      *so2r.State
 	Rotator   rotator.Rotator
 	BandMap   *cluster.BandMap
-	Net       *network.Peer
+	Net       *NetLink // the link to a network server; nil for a log of its own
 	Broadcast *network.Broadcaster
 	Lookup    *lookup.Cache
 	DVK       *audio.DVK
@@ -113,6 +114,10 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 			warn("rotator: %v", err)
 		}
 	}
+	ss, netErr := loadSyncState(SyncPath(s.Store.Path()))
+	if netErr == nil {
+		s.StationID = cfg.Network.StationID
+	}
 	st.Broadcast = &network.Broadcaster{App: "OpenLog", Station: s.StationID}
 	st.Broadcast.Radio, _ = network.DialBroadcast(cfg.Broadcast.Radio)
 	st.Broadcast.Spots, _ = network.DialBroadcast(cfg.Broadcast.Spots)
@@ -132,10 +137,17 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 			return nil
 		}}
 	}
-	if err := st.startNetwork(cfg); err != nil {
-		warn("network: %v", err)
+	switch {
+	case netErr == nil && !network.ValidStationID(s.StationID):
+		warn("network: set a station ID (Settings → Network) to connect to the server")
+	case netErr == nil:
+		st.Net = startNetLink(st, ss, network.Hello{Station: s.StationID, Client: ss.Client, Operator: s.Operator(),
+			Password: NetworkPassword(ss.Epoch)})
+	case !errors.Is(netErr, os.ErrNotExist):
+		warn("network: %v", netErr)
 	}
-	if cfg.Cluster.AutoConnect && cfg.Cluster.Node != "" {
+	// A networked station gets its spots from the server's clusters.
+	if st.Net == nil && cfg.Cluster.AutoConnect && cfg.Cluster.Node != "" {
 		if err := st.ConnectCluster(cfg.Cluster.Node); err != nil {
 			warn("cluster: %v", err)
 		}
@@ -230,50 +242,7 @@ func (st *Station) startKeyer(k config.Keyer) error {
 	return nil
 }
 
-func (st *Station) startNetwork(cfg config.Settings) error {
-	n := cfg.Network
-	var err error
-	switch n.Mode {
-	case "server":
-		st.Net, err = network.Serve(st.ctx, n.StationID, n.Addr)
-	case "client":
-		st.Net, err = network.Join(st.ctx, n.StationID, n.Addr)
-	default:
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	st.Session.StationID = n.StationID
-	if !st.Net.IsServer() {
-		st.Net.Send(network.Message{Kind: network.KindSyncReq})
-	}
-	go st.networkLoop()
-	return nil
-}
-
-func (st *Station) networkLoop() {
-	s := st.Session
-	for m := range st.Net.Incoming {
-		switch m.Kind {
-		case network.KindSync:
-			if m.QSO != nil {
-				s.Merge([]*qso.QSO{m.QSO})
-			}
-		case network.KindSyncReq:
-			st.Net.Send(network.Message{Kind: network.KindSync + "_all", To: m.From, QSOs: s.QSOs()})
-		case network.KindSync + "_all":
-			s.Merge(m.QSOs)
-		case network.KindDelete:
-			s.DeleteGUID(m.GUID)
-		case network.KindSpot:
-			st.BandMap.Add(cluster.Spot{Call: m.Call, FreqKHz: m.FreqKHz, Spotter: m.From, Comment: m.Text, Time: m.Time, Source: "NET"})
-		}
-		s.Events.Publish(EventNetwork, m)
-	}
-}
-
-// followQSOs shares and broadcasts new QSOs and updates the band map.
+// followQSOs broadcasts new QSOs (N1MM UDP) and updates the band map.
 func (st *Station) followQSOs() {
 	s := st.Session
 	ch := s.Events.Subscribe()
@@ -282,9 +251,6 @@ func (st *Station) followQSOs() {
 		switch ev.Type {
 		case EventQSO:
 			q := ev.Data.(*qso.QSO)
-			if st.Net != nil && q.OriginStnID == s.StationID {
-				st.Net.Send(network.Message{Kind: network.KindSync, QSO: q})
-			}
 			st.Broadcast.SendContact(s.Def.Name(), s.Station().Call, q)
 			st.BandMap.Refresh(time.Now().UTC())
 		case EventRescore:
@@ -316,7 +282,7 @@ func (st *Station) housekeeping(cfg config.Settings) {
 				}
 				lastBackup = now
 			}
-			if cfg.LiveScore.Enabled && now.Sub(lastScore) >= time.Duration(cfg.LiveScore.IntervalMin)*time.Minute {
+			if st.Net == nil && cfg.LiveScore.Enabled && now.Sub(lastScore) >= time.Duration(cfg.LiveScore.IntervalMin)*time.Minute {
 				url := cfg.LiveScore.URL
 				if url == "" {
 					url = livescore.DefaultURL
@@ -404,18 +370,12 @@ func (st *Station) SendCluster(line string) error {
 	return c.Send(line)
 }
 
-// BroadcastLog sends every QSO to the network stations (SYNCALL).
-func (st *Station) BroadcastLog() (int, error) {
+// Resync compares the whole log with the network server's (SYNCALL).
+func (st *Station) Resync() error {
 	if st.Net == nil {
-		return 0, fmt.Errorf("network not enabled")
+		return errors.New("this log is not on a network server: join one from the log chooser")
 	}
-	qsos := st.Session.QSOs()
-	for _, q := range qsos {
-		if err := st.Net.Send(network.Message{Kind: network.KindSync, QSO: q}); err != nil {
-			return 0, err
-		}
-	}
-	return len(qsos), nil
+	return st.Net.Resync()
 }
 
 // SelfSpotAllowed reports whether the contest allows spotting oneself.
@@ -427,7 +387,7 @@ func (st *Station) Spot(call string, khz float64, comment string) error {
 		return fmt.Errorf("self spotting is not allowed in this contest")
 	}
 	if st.Net != nil {
-		st.Net.Send(network.Message{Kind: network.KindSpot, Call: call, FreqKHz: khz, Text: comment})
+		return st.Net.Spot(call, khz, comment)
 	}
 	c := st.clusterClient()
 	if c == nil {
@@ -548,14 +508,14 @@ func (st *Station) Turn(deg float64) error {
 
 // Close stops all devices.
 func (st *Station) Close() {
+	if st.Net != nil {
+		st.Net.Close()
+	}
 	st.cancel()
 	if st.Keyer != nil {
 		st.Keyer.Close()
 	}
 	st.DisconnectCluster()
-	if st.Net != nil {
-		st.Net.Close()
-	}
 	if st.Rotator != nil {
 		st.Rotator.Close()
 	}

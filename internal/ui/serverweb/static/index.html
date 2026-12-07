@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenLog Server</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>OpenLog Server</strong>
+  <span id="summary"></span>
+  <span class="badge" id="runState">stopped</span>
+  <button id="startStop">Start server</button>
+</header>
+<div id="error" class="status"></div>
+<main>
+  <section class="panel">
+    <h2>Log</h2>
+    <div id="logInfo">No log open.</div>
+    <h3>Open a log</h3>
+    <form id="openForm" class="row"><input id="openPath" placeholder="/path/to/contest.opl" size="40"><button>Open</button></form>
+    <h3>New log</h3>
+    <form id="newForm" class="grid">
+      <label class="wide">Contest<input id="contestSearch" placeholder="search, e.g. CQ WW, WPX, IARU, field day" autocomplete="off"></label>
+      <select id="contestList" class="wide" size="8"></select>
+      <label>Callsign<input id="newCall" class="up" required></label>
+      <label>Operators<input id="newOps" class="up"></label>
+      <label>Grid square<input id="newGrid" class="up"></label>
+      <label>Sent exchange<input id="newExch" class="up"></label>
+      <label>Category<select id="newCat"><option>MULTI-OP</option><option>SINGLE-OP</option><option>CHECKLOG</option></select></label>
+      <label>Power<select id="newPower"><option>HIGH</option><option>LOW</option><option>QRP</option></select></label>
+      <label>Assisted<select id="newAssisted"><option>NON-ASSISTED</option><option>ASSISTED</option></select></label>
+      <label>Band<select id="newBand"><option>ALL</option><option>160M</option><option>80M</option><option>40M</option><option>20M</option><option>15M</option><option>10M</option><option>6M</option><option>2M</option></select></label>
+      <label class="wide">Log file<input id="newPath"></label>
+      <button>Create log</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>Network</h2>
+    <form id="netForm" class="grid">
+      <label>Server name<input id="cfgName"></label>
+      <label>Listen address<input id="cfgListen" placeholder=":9888"></label>
+      <label>Password<input id="cfgPassword" type="password" placeholder="unchanged"></label>
+      <label class="check"><input id="cfgNoPassword" type="checkbox"> no password</label>
+      <label class="check"><input id="cfgDiscovery" type="checkbox"> found on the LAN</label>
+      <label class="check"><input id="cfgAutoStart" type="checkbox"> serve at program start</label>
+      <label>Spot age (min)<input id="cfgSpotAge" type="number" min="1"></label>
+      <label class="check"><input id="cfgLiveScore" type="checkbox"> post live score</label>
+      <label class="check"><input id="cfgBackup" type="checkbox"> automatic backup</label>
+      <button>Save</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>Stations</h2>
+    <table id="stations"></table>
+  </section>
+  <section class="panel wide">
+    <h2>DX clusters</h2>
+    <table id="clusters"></table>
+    <form id="addCluster" class="row">
+      <input id="clusterNode" list="nodeList" placeholder="node name or host:port" size="30">
+      <datalist id="nodeList"></datalist>
+      <input id="clusterLogin" class="up" placeholder="login call (default: log call)" size="16">
+      <button>Add cluster</button>
+    </form>
+    <pre id="clusterOut" class="out"></pre>
+    <form id="clusterCmd" class="row"><select id="cmdNode"></select><input id="cmdLine" placeholder="command, e.g. SH/DX 20" size="40"><button>Send</button></form>
+  </section>
+  <section class="panel wide">
+    <h2>Chat</h2>
+    <pre id="chat" class="out"></pre>
+    <form id="chatForm" class="row"><input id="chatTo" class="up" placeholder="all stations" size="10"><input id="chatText" placeholder="message" size="60"><button>Send</button></form>
+  </section>
+</main>
+<footer>OpenLog Server <span id="version"></span> — GPL-3.0-or-later</footer>
+<script src="app.js"></script>
+</body>
+</html>

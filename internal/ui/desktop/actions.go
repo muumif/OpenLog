@@ -15,7 +15,6 @@ import (
 
 	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/cluster"
-	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/qso"
 )
 
@@ -184,7 +183,7 @@ func (v *logView) clearBandmap() {
 // gabDialog sends a message to the network chat (Alt+G).
 func (v *logView) gabDialog() {
 	if v.st.Net == nil {
-		v.u.showError(errors.New("network not enabled (Settings → Network…)"))
+		v.u.showError(errors.New("this log is not on a network server: join one from the log chooser"))
 		return
 	}
 	to, text := widget.NewEntry(), widget.NewEntry()
@@ -192,7 +191,9 @@ func (v *logView) gabDialog() {
 	formDialog(v.u.Window, "Message to chat", "Send", []*widget.FormItem{
 		widget.NewFormItem("To station", to), widget.NewFormItem("Message", text),
 	}, fyne.NewSize(460, 200), func() {
-		v.st.Net.Send(network.Message{Kind: network.KindText, To: strings.TrimSpace(to.Text), Text: text.Text})
+		if err := v.st.Net.SendChat(to.Text, text.Text); err != nil {
+			v.u.showError(err)
+		}
 	})
 	v.u.Window.Canvas().Focus(text)
 }

@@ -60,3 +60,7 @@ func (t *openLogTheme) Size(n fyne.ThemeSizeName) float32 {
 	}
 	return t.Theme.Size(n)
 }
+
+// Theme is OpenLog's look, for the other desktop windows (the network
+// server's).
+func Theme() fyne.Theme { return newTheme() }

@@ -421,22 +421,24 @@ func TestLocalContestLayout(t *testing.T) {
 	test.Type(v.entry.call, "es9")
 	qsos := v.ses.QSOs()
 	key(fyne.KeyUp)
-	if v.entry.editing != qsos[1] || v.entry.call.Text != "ES3M" || v.log.cursor != qsos[1].ID {
+	if editID(v) != qsos[1].ID || v.entry.call.Text != "ES3M" || v.log.cursor != qsos[1].ID {
 		t.Fatalf("Up: editing %v, call %q", v.entry.editing, v.entry.call.Text)
 	}
 	key(fyne.KeyUp)
 	key(fyne.KeyUp) // stays on the oldest QSO
-	if v.entry.editing != qsos[0] || v.entry.fields["RCVD"].Text != "1" {
+	if editID(v) != qsos[0].ID || v.entry.fields["RCVD"].Text != "1" {
 		t.Fatalf("Up Up: editing %v, rcvd %q", v.entry.editing, v.entry.fields["RCVD"].Text)
 	}
 	v.entry.fields["RCVD"].SetText("7")
 	key(fyne.KeyReturn)
+	qsos = v.ses.QSOs() // the log hands out copies
 	if qsos[0].Rcvd != "7" || v.entry.editing != nil || v.entry.call.Text != "ES9" {
 		t.Errorf("Enter: rcvd %q, editing %v, call %q", qsos[0].Rcvd, v.entry.editing, v.entry.call.Text)
 	}
 	key(fyne.KeyUp)
 	v.entry.call.SetText("XX1X")
 	key(fyne.KeyEscape)
+	qsos = v.ses.QSOs()
 	if qsos[1].Call != "ES3M" || v.entry.call.Text != "ES9" || v.log.cursor != 0 {
 		t.Errorf("Esc: logged call %q, entry %q", qsos[1].Call, v.entry.call.Text)
 	}
@@ -818,4 +820,12 @@ func TestSolar(t *testing.T) {
 		t.Error("K index 5 not shown as poor")
 	}
 	screenshot(t, u, "solar.png")
+}
+
+// editID is the id of the QSO being edited in the entry line, or 0.
+func editID(v *logView) int {
+	if v.entry.editing == nil {
+		return 0
+	}
+	return v.entry.editing.ID
 }

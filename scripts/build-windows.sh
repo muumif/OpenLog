@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the Windows installer build/OpenLog-VERSION-windows-amd64-setup.exe
 # (NSIS): the desktop app with its icon and version resource, the command
-# line, LICENSE and THIRD_PARTY_LICENSES.txt (scripts/mklicenses). The
+# line, the network server (openlog-server, headless with a web admin
+# page, and openlog-server-desktop, its window), LICENSE and THIRD_PARTY_LICENSES.txt (scripts/mklicenses). The
 # contest definitions and band plan are built in; the country files and
 # call database are downloaded by the app on first start.
 #
@@ -21,9 +22,8 @@ esac
 VERSION="${VERSION:-$(./scripts/version.sh)}"
 ARCH="$(go env GOARCH)"
 OUT="build/openlog-$VERSION-windows-$ARCH"
-SYSO="cmd/openlog-desktop/rsrc_windows_$ARCH.syso"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK" "$SYSO"' EXIT
+trap 'rm -rf "$WORK" "cmd/openlog-desktop/rsrc_windows_$ARCH.syso" "cmd/openlog-server-desktop/rsrc_windows_$ARCH.syso"' EXIT
 
 MISSING=""
 for tool in gcc windres; do
@@ -44,7 +44,10 @@ go run ./scripts/mkicon "$OUT/openlog.ico"
 # The version resource wants four numbers; a pre-release suffix is dropped.
 NUMS="$(echo "$VERSION" | sed 's/[-+].*//' | tr . ,),0"
 cp "$OUT/openlog.ico" "$WORK/openlog.ico"
-cat > "$WORK/openlog.rc" <<RC
+# resource NAME DESCRIPTION writes the icon and version resource of
+# cmd/NAME as cmd/NAME/rsrc_windows_ARCH.syso (removed again on exit).
+resource() {
+	cat > "$WORK/$1.rc" <<RC
 1 ICON "openlog.ico"
 1 VERSIONINFO
 FILEVERSION $NUMS
@@ -57,11 +60,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "muumif"
-      VALUE "FileDescription", "OpenLog contest logger"
+      VALUE "FileDescription", "$2"
       VALUE "FileVersion", "$VERSION"
-      VALUE "InternalName", "openlog-desktop"
+      VALUE "InternalName", "$1"
       VALUE "LegalCopyright", "Copyright (C) 2026 muumif, GPL-3.0-or-later"
-      VALUE "OriginalFilename", "openlog-desktop.exe"
+      VALUE "OriginalFilename", "$1.exe"
       VALUE "ProductName", "OpenLog"
       VALUE "ProductVersion", "$VERSION"
     END
@@ -72,19 +75,25 @@ BEGIN
   END
 END
 RC
-(cd "$WORK" && windres -O coff -i openlog.rc -o openlog.syso)
-cp "$WORK/openlog.syso" "$SYSO"
+	(cd "$WORK" && windres -O coff -i "$1.rc" -o "$1.syso")
+	cp "$WORK/$1.syso" "cmd/$1/rsrc_windows_$ARCH.syso"
+}
+resource openlog-desktop "OpenLog contest logger"
+resource openlog-server-desktop "OpenLog network server"
 
 echo "building desktop app"
 CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$OUT/openlog-desktop.exe" ./cmd/openlog-desktop
-rm -f "$SYSO"
 
 echo "building command line"
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$OUT/openlog.exe" ./cmd/openlog
 
+echo "building network server"
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$OUT/openlog-server.exe" ./cmd/openlog-server
+CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$OUT/openlog-server-desktop.exe" ./cmd/openlog-server-desktop
+
 echo "collecting licences"
 sed 's/$/\r/' LICENSE > "$OUT/LICENSE.txt"
-go run ./scripts/mklicenses -o "$WORK/licenses.txt" ./cmd/openlog-desktop ./cmd/openlog
+go run ./scripts/mklicenses -o "$WORK/licenses.txt" ./cmd/openlog-desktop ./cmd/openlog ./cmd/openlog-server ./cmd/openlog-server-desktop
 sed 's/$/\r/' "$WORK/licenses.txt" > "$OUT/THIRD_PARTY_LICENSES.txt"
 echo "built $OUT"
 

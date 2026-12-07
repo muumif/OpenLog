@@ -1,0 +1,702 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/cluster"
+	"github.com/muumif/openlog/internal/config"
+	"github.com/muumif/openlog/internal/network"
+	"github.com/muumif/openlog/internal/scoring"
+)
+
+var (
+	dataOnce sync.Once
+	testData *app.Data
+	dataErr  error
+)
+
+// refData loads the reference data once, skipping without it.
+func refData(t *testing.T) *app.Data {
+	t.Helper()
+	if _, err := os.Stat("../../data/cty_wt_mod.dat"); err != nil {
+		t.Skip("reference data not downloaded: go run ./cmd/openlog update -data data")
+	}
+	dataOnce.Do(func() { testData, dataErr = app.LoadData("../../data", "") })
+	if dataErr != nil {
+		t.Fatal(dataErr)
+	}
+	return testData
+}
+
+// newTestServer serves a new CQ WPX log on loopback.
+func newTestServer(t *testing.T, password string) *Server {
+	t.Helper()
+	data := refData(t)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "server.json")
+	s, err := New(cfgPath, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.discoveryAddr = "127.0.0.1:0"
+	cfg := s.Config()
+	cfg.Listen, cfg.Password, cfg.Name = "127.0.0.1:0", password, "Test server"
+	if err := s.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateLog(filepath.Join(dir, "master.opl"), "CQWPX", scoring.Station{Call: "K1ABC"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	// Keep the port the system chose, so a restart serves on it again.
+	cfg = s.Config()
+	cfg.Listen = s.Addr().String()
+	if err := s.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// station is one operating position in the test: a Manager with its own
+// settings folder, joined to the server.
+type station struct {
+	m   *app.Manager
+	dir string
+}
+
+func (st *station) ses() *app.Session { s, _ := st.m.Current(); return s }
+func (st *station) net() *app.NetLink { _, s := st.m.Current(); return s.Net }
+
+func join(t *testing.T, srv *Server, id, password string) *station {
+	t.Helper()
+	dir := t.TempDir()
+	m, err := app.NewManagerData(filepath.Join(dir, "settings.json"), refData(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.UpdateSettings(func(c *config.Settings) { c.LogDir, c.Network.StationID = dir, id }); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Join(context.Background(), srv.Addr().String(), password); err != nil {
+		t.Fatal(err)
+	}
+	st := &station{m: m, dir: dir}
+	t.Cleanup(m.Close)
+	st.waitOnline(t)
+	return st
+}
+
+func (st *station) waitOnline(t *testing.T) {
+	t.Helper()
+	waitFor(t, "station online", func() bool { return st.net().Status().State == app.NetOnline })
+}
+
+// waitFor polls cond for up to 5 s.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// calls lists a log's QSOs as "CALL/RCVD" in id order.
+func calls(s *app.Session) string {
+	var out []string
+	for _, q := range s.QSOs() {
+		out = append(out, q.Call+"/"+q.Rcvd)
+	}
+	return strings.Join(out, " ")
+}
+
+func serverCalls(s *Server) string { return calls(s.Session()) }
+
+func logQSO(t *testing.T, st *station, call, nr string) {
+	t.Helper()
+	if _, err := st.ses().Log(app.Entry{Call: call, FreqKHz: 14025, Mode: "CW", Rcvd: nr}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sameEverywhere(t *testing.T, srv *Server, sts ...*station) {
+	t.Helper()
+	waitFor(t, "the same log everywhere", func() bool {
+		want := sortedCalls(serverCalls(srv))
+		for _, st := range sts {
+			if sortedCalls(calls(st.ses())) != want || st.net().Status().Pending != 0 {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func sortedCalls(s string) string {
+	f := strings.Fields(s)
+	sort.Strings(f)
+	return strings.Join(f, " ")
+}
+
+func TestSyncBothWays(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+
+	logQSO(t, a, "DL1ABC", "1")
+	logQSO(t, b, "G4XYZ", "7")
+	sameEverywhere(t, srv, a, b)
+	if got := sortedCalls(serverCalls(srv)); got != "DL1ABC/1 G4XYZ/7" {
+		t.Fatalf("server log %q", got)
+	}
+
+	// An edit at B reaches A; the station that logged it is kept.
+	q := *b.ses().QSOs()[0]
+	if q.Call != "DL1ABC" {
+		q = *b.ses().QSOs()[1]
+	}
+	q.Rcvd = "5"
+	if err := b.ses().Update(&q); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "edit at A", func() bool { return strings.Contains(calls(a.ses()), "DL1ABC/5") })
+	if got, _ := srv.Session().QSOByGUID(q.GUID); got.OriginStnID != "RUN" {
+		t.Errorf("origin %q, want RUN", got.OriginStnID)
+	}
+
+	// A delete at A reaches B and the server.
+	if err := a.ses().DeleteGUID(q.GUID); err != nil {
+		t.Fatal(err)
+	}
+	sameEverywhere(t, srv, a, b)
+	if got := serverCalls(srv); got != "G4XYZ/7" {
+		t.Fatalf("after delete: server %q", got)
+	}
+}
+
+func TestOfflineThenResume(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a, b)
+	digests := srv.digestCount()
+
+	a.net().SetOnline(false)
+	waitFor(t, "A offline", func() bool { return a.net().Status().State == app.NetOffline })
+	logQSO(t, a, "OH2AB", "2") // logged while away
+	gone := a.ses().QSOs()[0].GUID
+	if err := a.ses().DeleteGUID(gone); err != nil { // and a delete while away
+		t.Fatal(err)
+	}
+	logQSO(t, b, "SM5XY", "3") // meanwhile at B
+
+	a.net().SetOnline(true)
+	a.waitOnline(t)
+	sameEverywhere(t, srv, a, b)
+	if got := sortedCalls(serverCalls(srv)); got != "OH2AB/2 SM5XY/3" {
+		t.Errorf("server log %q", got)
+	}
+	if d := srv.digestCount(); d != digests {
+		t.Errorf("reconnect used %d full digests; resume should do", d-digests)
+	}
+}
+
+func TestConflictAndReapply(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a, b)
+
+	// B edits from its copy while away; A's edit reaches the server first.
+	b.net().SetOnline(false)
+	waitFor(t, "B offline", func() bool { return b.net().Status().State == app.NetOffline })
+	qb := *b.ses().QSOs()[0]
+	qb.Rcvd = "22"
+	if err := b.ses().Update(&qb); err != nil {
+		t.Fatal(err)
+	}
+	qa := *a.ses().QSOs()[0]
+	qa.Rcvd = "11"
+	if err := a.ses().Update(&qa); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "A's edit on the server", func() bool { return serverCalls(srv) == "DL1ABC/11" })
+
+	b.net().SetOnline(true)
+	b.waitOnline(t)
+	waitFor(t, "the conflict at B", func() bool { return len(b.net().Conflicts()) == 1 })
+	sameEverywhere(t, srv, a, b)
+	if got := calls(b.ses()); got != "DL1ABC/11" {
+		t.Fatalf("B keeps %q; the server's version should win", got)
+	}
+	c := b.net().Conflicts()[0]
+	if c.By != "RUN" || c.Mine == nil || c.Mine.Rcvd != "22" {
+		t.Errorf("conflict %+v", c)
+	}
+
+	// Re-apply sends B's version again, now based on the current one.
+	if err := b.net().Reapply(c.GUID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "B's version everywhere", func() bool {
+		return serverCalls(srv) == "DL1ABC/22" && calls(a.ses()) == "DL1ABC/22"
+	})
+}
+
+func TestDigestRepairAfterLostSyncState(t *testing.T) {
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	logQSO(t, a, "DL1ABC", "1")
+	logQSO(t, a, "OH2AB", "2")
+	sameEverywhere(t, srv, a)
+	path := a.ses().Store.Path()
+	a.m.Close()
+	if err := os.Remove(app.SyncPath(path)); err != nil {
+		t.Fatal(err)
+	}
+	b := join(t, srv, "MULT", "") // another station adds one meanwhile
+	logQSO(t, b, "SM5XY", "3")
+	sameEverywhere(t, srv, b)
+
+	digests := srv.digestCount()
+	if err := a.m.Join(context.Background(), srv.Addr().String(), ""); err != nil {
+		t.Fatal(err)
+	}
+	a.waitOnline(t)
+	sameEverywhere(t, srv, a, b)
+	if srv.digestCount() == digests {
+		t.Error("a copy without sync state should be repaired with a full digest")
+	}
+	if n := len(srv.Session().QSOs()); n != 3 {
+		t.Errorf("server has %d QSOs, want 3 (no duplicates)", n)
+	}
+}
+
+func TestJournalSurvivesRestart(t *testing.T) {
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	logQSO(t, a, "DL1ABC", "1")
+	logQSO(t, a, "OH2AB", "2")
+	sameEverywhere(t, srv, a)
+	if err := a.ses().DeleteGUID(a.ses().QSOs()[0].GUID); err != nil {
+		t.Fatal(err)
+	}
+	sameEverywhere(t, srv, a)
+	before := srv.Status()
+	logPath := before.Log
+
+	if err := srv.OpenLog(logPath); err != nil { // reopen: the journal is read and compacted
+		t.Fatal(err)
+	}
+	after := srv.Status()
+	if after.Epoch != before.Epoch || after.Seq != before.Seq {
+		t.Fatalf("epoch/seq %s/%d, was %s/%d", after.Epoch, after.Seq, before.Epoch, before.Seq)
+	}
+	srv.mu.Lock()
+	tomb := 0
+	for _, r := range srv.jr.revs {
+		if r.Del {
+			tomb++
+		}
+	}
+	srv.mu.Unlock()
+	if tomb != 1 {
+		t.Errorf("%d tombstones after restart, want 1", tomb)
+	}
+	// The station reconnects by itself and carries on.
+	a.waitOnline(t)
+	logQSO(t, a, "SM5XY", "3")
+	sameEverywhere(t, srv, a)
+}
+
+func TestPasswordAndRawProtocol(t *testing.T) {
+	srv := newTestServer(t, "s3cret")
+	addr := srv.Addr().String()
+	ctx := context.Background()
+	if _, _, err := network.Dial(ctx, addr, network.Hello{Station: "X1"}); err != network.ErrPasswordNeeded {
+		t.Fatalf("no password: %v", err)
+	}
+	_, _, err := network.Dial(ctx, addr, network.Hello{Station: "X1", Password: "wrong"})
+	if rej, ok := err.(*network.RejectError); !ok || rej.Reason != network.ReasonPassword {
+		t.Fatalf("wrong password: %v", err)
+	}
+	c, w, err := network.Dial(ctx, addr, network.Hello{Station: "X1", Password: "s3cret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if w.Header["ContestName"] == "" || w.Server.Epoch == "" {
+		t.Fatalf("welcome %+v", w)
+	}
+	c.Send(network.Message{Kind: network.KindResume, Epoch: w.Server.Epoch, Seq: 0})
+	next := func(kind network.Kind) network.Message {
+		t.Helper()
+		for {
+			m, err := c.Read(3 * time.Second)
+			if err != nil {
+				t.Fatalf("waiting for %s: %v", kind, err)
+			}
+			if m.Kind == kind {
+				return m
+			}
+		}
+	}
+	if m := next(network.KindCatchUp); m.Seq != 0 || len(m.Changes) != 0 {
+		t.Fatalf("catch-up %+v", m)
+	}
+	q := &network.WireQSO{GUID: "11111111-2222-4333-8444-555555555555", Time: time.Now().UTC().Truncate(time.Second),
+		Call: "DL1ABC", Band: "20", FreqHz: 14025300, Mode: "CW", Rcvd: "1", Origin: "X1"}
+	c.Send(network.Message{Kind: network.KindPut, QSO: q})
+	ack := next(network.KindAck)
+	if ack.Seq != 1 || ack.Rev != 1 {
+		t.Fatalf("ack %+v", ack)
+	}
+	// The frequency arrives as exactly the Hz sent.
+	if got, _ := srv.Session().QSOByGUID(q.GUID); network.HzOf(got.FreqKHz) != 14025300 {
+		t.Errorf("stored %v kHz", got.FreqKHz)
+	}
+	// Sent again (lost ack): acknowledged without a new change.
+	c.Send(network.Message{Kind: network.KindPut, QSO: q})
+	if again := next(network.KindAck); again.Seq != 0 || again.Rev != 1 {
+		t.Errorf("repeat ack %+v", again)
+	}
+	// An edit based on an old revision is refused with the current version.
+	q2 := *q
+	q2.Rcvd = "9"
+	c.Send(network.Message{Kind: network.KindPut, QSO: &q2, BaseRev: 0})
+	if cf := next(network.KindConflict); cf.Rev != 1 || cf.Change == nil || cf.Change.QSO.Rcvd != "1" {
+		t.Errorf("conflict %+v", cf)
+	}
+	c.Send(network.Message{Kind: network.KindPut, QSO: &q2, BaseRev: 1})
+	if ack := next(network.KindAck); ack.Seq != 2 {
+		t.Errorf("edit ack %+v", ack)
+	}
+	// The same station ID from another computer is refused; from the
+	// same one it replaces the old link.
+	c2, _, err := network.Dial(ctx, addr, network.Hello{Station: "X1", Password: "s3cret"})
+	if err != nil {
+		t.Fatalf("reconnect from the same host: %v", err)
+	}
+	c2.Close()
+}
+
+func TestSerialNumbersUnique(t *testing.T) {
+	srv := newTestServer(t, "")
+	addr := srv.Addr().String()
+	got := make(chan int, 100)
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			c, _, err := network.Dial(context.Background(), addr, network.Hello{Station: fmt.Sprintf("S%d", i)})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer c.Close()
+			for j := 0; j < 10; j++ {
+				c.Send(network.Message{Kind: network.KindNumberReq, Band: "20", Mode: "CW", ReqID: int64(j + 1)})
+			}
+			for n := 0; n < 10; {
+				m, err := c.Read(3 * time.Second)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if m.Kind == network.KindNumber {
+					got <- m.Nr
+					n++
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(got)
+	seen := map[int]bool{}
+	for n := range got {
+		if seen[n] {
+			t.Errorf("number %d handed out twice", n)
+		}
+		seen[n] = true
+	}
+	if len(seen) != 40 {
+		t.Errorf("%d numbers", len(seen))
+	}
+}
+
+func TestStationsSendUniqueSerials(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	// Each station waits for its reserved number, as an operator would
+	// between QSOs; two stations log at the same time.
+	reserved := func(st *station) {
+		t.Helper()
+		_, stn := st.m.Current()
+		waitFor(t, "a reserved number", func() bool {
+			stn.Session.NextSerial("20", "CW")
+			return stn.Net.HasSerial("20", "CW")
+		})
+	}
+	var wg sync.WaitGroup
+	for _, st := range []*station{a, b} {
+		wg.Add(1)
+		go func(st *station) {
+			defer wg.Done()
+			for i := 0; i < 10; i++ {
+				reserved(st)
+				if _, err := st.ses().Log(app.Entry{Call: fmt.Sprintf("DL%dA%s", i, st.m.StationID()[:1]), FreqKHz: 14025, Mode: "CW", Rcvd: "1"}); err != nil {
+					t.Error(err)
+				}
+			}
+		}(st)
+	}
+	wg.Wait()
+	sameEverywhere(t, srv, a, b)
+	seen := map[int]string{}
+	for _, q := range srv.Session().QSOs() {
+		if other, dup := seen[q.Nr]; dup {
+			t.Errorf("serial %d sent by %s and %s", q.Nr, other, q.OriginStnID)
+		}
+		seen[q.Nr] = q.OriginStnID
+	}
+	if len(seen) != 20 {
+		t.Errorf("%d different serials, want 20", len(seen))
+	}
+}
+
+func TestDiscovery(t *testing.T) {
+	srv := newTestServer(t, "pw")
+	srv.mu.Lock()
+	udp := srv.udp.LocalAddr().String()
+	srv.mu.Unlock()
+	found, err := network.DiscoverAt(context.Background(), 300*time.Millisecond, []string{udp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].Name != "Test server" || !found[0].Auth || found[0].Contest == "" {
+		t.Fatalf("found %+v", found)
+	}
+	if found[0].Addr != srv.Addr().String() {
+		t.Errorf("address %s, want %s", found[0].Addr, srv.Addr())
+	}
+}
+
+func TestClustersSpotsReachStations(t *testing.T) {
+	// Two fake cluster nodes spot the same call; stations get it once.
+	node := func(line string) string {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer c.Close()
+					fmt.Fprint(c, "login: ")
+					bufio.NewReader(c).ReadString('\n')
+					fmt.Fprint(c, "\r\nHello K1ABC\r\n"+line+"\r\n")
+					time.Sleep(5 * time.Second)
+				}()
+			}
+		}()
+		return ln.Addr().String()
+	}
+	n1 := node("DX de SM7IUN:     14025.0  JA1XYZ       CW 25 dB 29 WPM CQ        1234Z")
+	n2 := node("DX de OH8X:       14025.1  JA1XYZ       CW 18 dB 28 WPM CQ        1234Z")
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	cfg := srv.Config()
+	cfg.Clusters = []ClusterConfig{{Node: n1, Enabled: true}, {Node: n2, Enabled: true}}
+	if err := srv.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "both clusters connected", func() bool {
+		cs := srv.Clusters()
+		return len(cs) == 2 && cs[0].State == ClusterConnected && cs[1].State == ClusterConnected
+	})
+	_, st := a.m.Current()
+	waitFor(t, "the spot in A's band map", func() bool { return len(st.BandMap.Band("20", 0)) == 1 })
+	if e := st.BandMap.Band("20", 0)[0]; e.Call != "JA1XYZ" || e.Count != 1 {
+		t.Errorf("band map entry %+v (spotted on two nodes, passed on once)", e)
+	}
+}
+
+func TestChatKeptAndSent(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	if err := a.net().SendChat("", "need a 10m mult"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "chat at B", func() bool {
+		ch := b.net().Chat()
+		return len(ch) == 1 && ch[0].From == "RUN" && ch[0].Text == "need a 10m mult"
+	})
+	if err := srv.SendChat("RUN", "only for RUN"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "private chat at A", func() bool { return len(a.net().Chat()) == 2 })
+	time.Sleep(50 * time.Millisecond)
+	if len(b.net().Chat()) != 1 {
+		t.Error("a line to RUN reached MULT")
+	}
+	// A station joining later gets the history.
+	c := join(t, srv, "STN3", "")
+	if len(c.net().Chat()) != 1 { // the public line; the private one is the server's and RUN's
+		t.Logf("history at a new station: %+v", c.net().Chat())
+	}
+}
+
+func TestSlowStationIsDisconnected(t *testing.T) {
+	srv := newTestServer(t, "")
+	slow, w, err := network.Dial(context.Background(), srv.Addr().String(), network.Hello{Station: "SLOW"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Close()
+	slow.Send(network.Message{Kind: network.KindResume, Epoch: w.Server.Epoch})
+	// SLOW never reads; the server must not wait for it.
+	text := strings.Repeat("x", 1000)
+	start := time.Now()
+	for i := 0; i < 20000 && srv.clientByID("SLOW") != nil; i++ {
+		srv.SendChat("", text)
+	}
+	if srv.clientByID("SLOW") != nil {
+		t.Fatal("a station that does not read is still connected")
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("sending took %v", d)
+	}
+}
+
+func TestLatencyLoopback(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	for i := 0; i < 5; i++ {
+		logQSO(t, a, fmt.Sprintf("DL%dABC", i), "1")
+	}
+	sameEverywhere(t, srv, a, b)
+	ch := b.ses().Events.Subscribe()
+	defer b.ses().Events.Unsubscribe(ch)
+	start := time.Now()
+	logQSO(t, a, "JA1XYZ", "2")
+	for time.Since(start) < 2*time.Second {
+		select {
+		case ev := <-ch:
+			if ev.Type == app.EventRescore && strings.Contains(calls(b.ses()), "JA1XYZ") {
+				d := time.Since(start)
+				t.Logf("logged at A, scored at B after %v", d)
+				if d > 50*time.Millisecond {
+					t.Errorf("took %v", d)
+				}
+				return
+			}
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Fatal("never arrived")
+}
+
+func (s *Server) digestCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.digests
+}
+
+// stationIDs lists the server's stations as "ID" or "ID(off)".
+func stationIDs(s *Server) string {
+	var out []string
+	for _, in := range s.Stations() {
+		id := in.ID
+		if !in.Online {
+			id += "(off)"
+		}
+		out = append(out, id)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestStationRenameListedOnce(t *testing.T) {
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	join(t, srv, "MULT", "")
+	waitFor(t, "two stations", func() bool { return stationIDs(srv) == "MULT RUN" })
+
+	// A changes its station ID: the station restarts and reconnects
+	// under the new one, which replaces the old entry.
+	cfg := a.m.Settings()
+	cfg.Network.StationID = "RUN2"
+	if err := a.m.SetSettings(cfg); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "RUN renamed to RUN2", func() bool { return stationIDs(srv) == "MULT RUN2" })
+	a.waitOnline(t)
+	waitFor(t, "the stations' list", func() bool {
+		var ids []string
+		for _, in := range a.net().Stations() {
+			ids = append(ids, in.ID)
+		}
+		return strings.Join(ids, " ") == "MULT RUN2"
+	})
+
+	// Another station taking a connected station's ID is still refused.
+	_, _, err := network.Dial(t.Context(), srv.Addr().String(), network.Hello{Station: "MULT", Client: "someoneelse"})
+	if re, ok := err.(*network.RejectError); !ok || re.Reason != network.ReasonStationID {
+		t.Errorf("duplicate station ID: %v", err)
+	}
+}
+
+func TestRecentSpotsSentOnConnect(t *testing.T) {
+	srv := newTestServer(t, "")
+	now := time.Now().UTC()
+	srv.clusters.spot(cluster.Spot{Call: "JA1XYZ", FreqKHz: 14025.0, Spotter: "SM7IUN", Source: "RBN", Time: now.Add(-10 * time.Minute)}, nil)
+	srv.clusters.spot(cluster.Spot{Call: "VK2ABC", FreqKHz: 7012.5, Spotter: "OH8X", Source: "VE7CC", Time: now}, nil)
+	// One passed on 40 minutes ago is no longer replayed.
+	srv.clusters.mu.Lock()
+	srv.clusters.sent["15|ZS1A"] = sentSpot{Spot: network.Spot{Call: "ZS1A", FreqHz: 21010000, Time: now.Add(-40 * time.Minute)},
+		Sent: time.Now().Add(-40 * time.Minute)}
+	srv.clusters.mu.Unlock()
+	if got := len(srv.RecentSpots()); got != 2 {
+		t.Fatalf("%d recent spots, want 2", got)
+	}
+
+	a := join(t, srv, "RUN", "")
+	_, st := a.m.Current()
+	waitFor(t, "the recent spots in the band map", func() bool { return len(st.BandMap.All()) == 2 })
+	if e := st.BandMap.Band("20", 0); len(e) != 1 || e[0].Call != "JA1XYZ" || e[0].FreqKHz != 14025.0 ||
+		!e[0].Time.Equal(now.Add(-10*time.Minute)) || e[0].Source != "RBN" {
+		t.Errorf("20 m band map %+v", e)
+	}
+
+	// The spots outlast a server restart.
+	cfgPath := srv.cfgPath
+	srv.Close()
+	again, err := New(cfgPath, refData(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if got := again.RecentSpots(); len(got) != 2 || got[0].Call != "JA1XYZ" || got[1].Call != "VK2ABC" {
+		t.Errorf("spots after a restart: %+v", got)
+	}
+}

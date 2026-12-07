@@ -24,3 +24,25 @@ func TestOldDataDir(t *testing.T) {
 		t.Error("default data folder is not empty")
 	}
 }
+
+// TestNetworkSettingsMigrate: settings from before the separate network
+// server keep the server address of client mode; server mode is dropped.
+func TestNetworkSettingsMigrate(t *testing.T) {
+	for _, tc := range []struct{ file, want string }{
+		{`{"network":{"mode":"client","station_id":"RUN","addr":"192.168.1.5:9888"}}`, "192.168.1.5:9888"},
+		{`{"network":{"mode":"server","station_id":"RUN","addr":":9888"}}`, ""},
+		{`{"network":{"station_id":"RUN","last_server":"10.0.0.2:9888"}}`, "10.0.0.2:9888"},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Network.LastServer != tc.want || s.Network.StationID != "RUN" {
+			t.Errorf("%s: last server %q station %q", tc.file, s.Network.LastServer, s.Network.StationID)
+		}
+	}
+}

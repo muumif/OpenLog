@@ -149,6 +149,22 @@ item goes in the group it belongs to; items that open a dialog end with
 
 With no log open the bar is Log, Settings (All settings…) and Help.
 
+### Log chooser
+
+The New log card is `NewLogCard` (`newlog.go`), shared with the server
+window.
+
+Top to bottom: a header (Settings…, Back to the open log), the
+**Network servers** card, then the Open and New log cards side by side.
+The servers card (`network.go`, `serversCard`) lists one low-importance,
+left-aligned button per server found: name, contest, stations, QSOs,
+address, a computer icon (an account icon and "(password)" when the
+server wants one). With none found it shows a muted hint. **Connect to
+server…** sits on its right. The list grows with the servers, so after
+changing it refresh the card and the chooser's content, not just the
+list. Discovery runs only while the chooser is shown (started in
+`showChooser`, stopped in `closeView`).
+
 ### Inner windows
 
 A new panel is an inner window registered in `newLogView`:
@@ -222,6 +238,29 @@ where the log block needs exact rows. Do not add blank labels for space.
   labels out and draws the markers at their size; labels appear at the end.
   The browser does the same with CSS transforms and skips it under
   `prefers-reduced-motion`.
+
+## Server programs
+
+`openlog-server-desktop` (`internal/ui/serverdesktop`) uses the desktop
+theme (`desktop.Theme()`) and the same text conventions. One window,
+about 1100×760: a header with the server's name, a status line (log,
+contest, QSOs, address, stations) and **Start server** / **Stop
+server** in `HighImportance` on the right, then tabs: Log, Network,
+Clusters, Stations, Chat. The Log tab has the master log card and the
+logger's own new-log form side by side (`desktop.NewLogCard`, the same
+contest search and list as the log chooser, preselecting MULTI-OP);
+change that form in one place for both. Forms use `widget.Form`; lists that grow (the
+cluster output, the chat) are monospace and scroll to the newest line.
+The password is a masked `widget.NewPasswordEntry`, with a low-importance
+note under the form saying what it does not protect.
+
+The headless server's admin page (`internal/ui/serverweb/static`) has
+the same tabs and wording, and the browser UI's contest picker (search
+over an 8-row list, arrow keys move in it, the proposed file follows the
+contest until one is typed) and follows the Browser UI rules below. The
+page is never sent the password, only whether one is set; it sends a new
+one only when the operator types one. When a
+tab, field or button is added to one, add it to the other.
 
 ## Browser UI
 

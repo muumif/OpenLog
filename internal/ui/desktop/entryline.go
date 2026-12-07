@@ -232,12 +232,7 @@ func (l *entryLine) refreshInfo() {
 			}
 		}
 	}
-	qsos := l.v.ses.QSOs()
-	next := 1
-	if len(qsos) > 0 {
-		next = qsos[len(qsos)-1].ID + 1
-	}
-	l.qsoNr.SetText(strconv.Itoa(next))
+	l.qsoNr.SetText(strconv.Itoa(l.v.ses.NextID()))
 	e := l.entry()
 	b, ok := band.FromKHz(e.FreqKHz)
 	if !ok {

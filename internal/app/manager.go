@@ -60,6 +60,16 @@ func NewManager(settingsPath, dataDir string) (*Manager, error) {
 	return m, nil
 }
 
+// NewManagerData is NewManager with reference data already loaded, for
+// tools and tests that run several managers on one set of data.
+func NewManagerData(settingsPath string, data *Data) (*Manager, error) {
+	cfg, err := config.Load(settingsPath)
+	if err != nil {
+		return nil, fmt.Errorf("settings %s: %w", settingsPath, err)
+	}
+	return &Manager{SettingsPath: settingsPath, cfg: cfg, data: data}, nil
+}
+
 func (m *Manager) loadData() {
 	m.data, m.dataErr = LoadData(ResolveDataDir(m.cfg.DataDir, m.SettingsPath), ContestDir(m.SettingsPath))
 }

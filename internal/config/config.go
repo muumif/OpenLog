@@ -78,11 +78,11 @@ type Settings struct {
 		AutoConnect bool   `json:"auto_connect"`
 		SpotAgeMin  int    `json:"spot_age_min"`
 	} `json:"cluster"`
+	// Network is this computer's part in a multi-op network: the server
+	// itself is a separate program (cmd/openlog-server).
 	Network struct {
-		Mode         string `json:"mode"` // off, server, client
-		StationID    string `json:"station_id"`
-		Addr         string `json:"addr"` // listen or server address
-		NumberServer bool   `json:"number_server"`
+		StationID  string `json:"station_id"`  // A-Z, 0-9, _: this computer's name on the network
+		LastServer string `json:"last_server"` // host:port of the server joined last
 	} `json:"network"`
 	Broadcast struct {
 		Radio     string `json:"radio"`
@@ -137,7 +137,6 @@ func Defaults() Settings {
 	s.Keyer = Keyer{Type: "none", WPM: 28, Paddle: "Iambic B", PTTLeadMs: 30, PTTTailMs: 30}
 	s.Radios[0].PollMs, s.Radios[1].PollMs = 250, 250
 	s.Cluster.SpotAgeMin = 60
-	s.Network.Mode, s.Network.Addr = "off", ":9888"
 	s.LiveScore.IntervalMin = 5
 	s.AutoBackup.IntervalMin = 10
 	s.UI.Addr = "127.0.0.1:8073"
@@ -192,6 +191,7 @@ func Load(path string) (Settings, error) {
 	if s.DataDir == "data" {
 		s.DataDir = "" // the old default, a data folder beside the program
 	}
+	migrateNetwork(b, &s)
 	if loadSecrets(&s) {
 		if err := write(path, s); err != nil {
 			return s, err
@@ -222,4 +222,23 @@ func write(path string, s Settings) error {
 		return err
 	}
 	return fsutil.WriteFile(path, b, 0o600)
+}
+
+// migrateNetwork takes the server address from settings written before
+// the network server became its own program (network.mode client and
+// network.addr). Their server mode has no counterpart: run
+// openlog-server instead.
+func migrateNetwork(b []byte, s *Settings) {
+	var old struct {
+		Network struct {
+			Mode string `json:"mode"`
+			Addr string `json:"addr"`
+		} `json:"network"`
+	}
+	if json.Unmarshal(b, &old) != nil || s.Network.LastServer != "" {
+		return
+	}
+	if old.Network.Mode == "client" && old.Network.Addr != "" {
+		s.Network.LastServer = old.Network.Addr
+	}
 }

@@ -44,8 +44,10 @@ type Session struct {
 	ReadOnly bool
 
 	mu       sync.Mutex
-	operator string     // current operator callsign (OP)
-	qsos     []*qso.QSO // in id order
+	onLocal  func(LocalChange)                       // SetChangeHook
+	serials  func(bandName, mode string) (int, bool) // SetSerialSource
+	operator string                                  // current operator callsign (OP)
+	qsos     []*qso.QSO                              // in id order
 	byID     map[int]*qso.QSO
 	byGUID   map[string]*qso.QSO
 }
@@ -68,6 +70,24 @@ func NewLog(data *Data, path, contestID string, st scoring.Station) (*Session, e
 		return nil, err
 	}
 	if err := store.SetHeader(headerFromStation(def, st)); err != nil {
+		store.Close()
+		return nil, err
+	}
+	return open(data, store)
+}
+
+// NewMirrorLog creates or opens a station's copy of a network server's
+// log, with the server's header (contest and station data, as
+// Session.Header gives them).
+func NewMirrorLog(data *Data, path string, header map[string]string) (*Session, error) {
+	if data.Contests.Find(header[logstore.HdrContestName]) == nil {
+		return nil, fmt.Errorf("the server's contest %q is not defined here", header[logstore.HdrContestName])
+	}
+	store, err := logstore.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.SetHeader(header); err != nil {
 		store.Close()
 		return nil, err
 	}
@@ -173,11 +193,23 @@ func (s *Session) SetOperator(call string) {
 	s.mu.Unlock()
 }
 
-// QSOs returns a copy of the log in id order.
+// QSOs returns a copy of the log in id order. The QSOs are copies too:
+// the log changes from other goroutines (re-scoring, the network link),
+// so callers never share its records.
 func (s *Session) QSOs() []*qso.QSO {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.qsos)
+	return s.copiesLocked()
+}
+
+func (s *Session) copiesLocked() []*qso.QSO {
+	all := make([]qso.QSO, len(s.qsos))
+	out := make([]*qso.QSO, len(s.qsos))
+	for i, q := range s.qsos {
+		all[i] = *q
+		out[i] = &all[i]
+	}
+	return out
 }
 
 // index adds q to the lookup maps.
@@ -188,12 +220,16 @@ func (s *Session) index(q *qso.QSO) {
 	}
 }
 
-// QSO returns one QSO by id.
+// QSO returns a copy of one QSO by id.
 func (s *Session) QSO(id int) (*qso.QSO, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	q, ok := s.byID[id]
-	return q, ok
+	if !ok {
+		return nil, false
+	}
+	c := *q
+	return &c, true
 }
 
 // Summary returns the current score summary.
@@ -234,15 +270,20 @@ func (s *Session) rescoreLocked() error {
 		before[i] = q.Calc
 	}
 	s.Engine.EvaluateAll(s.qsos)
-	changed := false
+	var changed []*qso.QSO
 	for i, q := range s.qsos {
 		if q.Calc != before[i] {
-			changed = true
-			break
+			changed = append(changed, q)
 		}
 	}
-	if changed {
+	switch {
+	case len(changed) == 0:
+	case 2*len(changed) > len(s.qsos):
 		if err := s.Store.SaveCalc(s.qsos); err != nil {
+			return err
+		}
+	default:
+		if err := s.Store.UpdateCalc(changed); err != nil {
 			return err
 		}
 	}
@@ -625,11 +666,55 @@ func (s *Session) historyPrefill(call string, out map[string]string) {
 	}
 }
 
-// NextSerial returns the next sent serial for band/mode under QSO_NUMBER.
+// NextSerial returns the next sent serial for band/mode under QSO_NUMBER:
+// on a network, the number the server reserved for this station.
 func (s *Session) NextSerial(bandName, mode string) int {
 	s.mu.Lock()
+	src := s.serials
+	s.mu.Unlock()
+	reserved, ok := 0, false
+	if src != nil {
+		reserved, ok = src(bandName, mode) // without s.mu: the source has its own lock
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ok {
+		return reserved
+	}
 	return s.nextSerialLocked(bandName, mode)
+}
+
+// SetSerialSource sets where serial numbers come from before the log's
+// own count (nil: the log only). It must not call back into the session.
+func (s *Session) SetSerialSource(f func(bandName, mode string) (int, bool)) {
+	s.mu.Lock()
+	s.serials = f
+	s.mu.Unlock()
+}
+
+// NextID is the number the next QSO logged here gets (the QSO column).
+func (s *Session) NextID() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.qsos) == 0 {
+		return 1
+	}
+	return s.qsos[len(s.qsos)-1].ID + 1
+}
+
+// SerialKey names the serial number sequence a band and mode count in
+// under QSO_NUMBER: "" for one sequence (ALL), the band (PER_BAND) or
+// the contest mode (PER_MODE).
+func (s *Session) SerialKey(bandName, mode string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch strings.ToUpper(s.Def.GetDefault("QSO_NUMBER", "ALL")) {
+	case "PER_BAND":
+		return bandName
+	case "PER_MODE":
+		return s.Engine.ContestMode(mode)
+	}
+	return ""
 }
 
 func (s *Session) nextSerialLocked(bandName, mode string) int {
@@ -662,6 +747,9 @@ func (s *Session) Log(e Entry) (*qso.QSO, error) {
 	if err := s.checkMandatory(q); err != nil {
 		return nil, err
 	}
+	if q.Nr == 0 {
+		q.Nr = s.NextSerial(q.Band, q.Mode)
+	}
 	s.mu.Lock()
 	if q.Nr == 0 {
 		q.Nr = s.nextSerialLocked(q.Band, q.Mode)
@@ -673,9 +761,14 @@ func (s *Session) Log(e Entry) (*qso.QSO, error) {
 	}
 	s.qsos = append(s.qsos, q)
 	s.index(q)
+	hook, c, ev := s.onLocal, *q, *q
 	s.mu.Unlock()
-	s.Events.Publish(EventQSO, q)
-	return q, nil
+	s.Events.Publish(EventQSO, &ev)
+	if hook != nil {
+		hook(LocalChange{Put: []*qso.QSO{&c}})
+	}
+	ret := c
+	return &ret, nil
 }
 
 func (s *Session) checkMandatory(q *qso.QSO) error {
@@ -694,9 +787,9 @@ func (s *Session) Update(q *qso.QSO) error {
 		return ErrReadOnly
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	old, ok := s.byID[q.ID]
 	if !ok {
+		s.mu.Unlock()
 		return fmt.Errorf("no QSO %d", q.ID)
 	}
 	if q.FreqKHz != old.FreqKHz {
@@ -709,10 +802,17 @@ func (s *Session) Update(q *qso.QSO) error {
 	}
 	*old = *q
 	if err := s.Store.Save(old); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	s.index(old)
-	return s.rescoreLocked()
+	err := s.rescoreLocked()
+	hook, c := s.onLocal, *old
+	s.mu.Unlock()
+	if hook != nil {
+		hook(LocalChange{Put: []*qso.QSO{&c}})
+	}
+	return err
 }
 
 // Delete removes a QSO and re-scores.
@@ -721,29 +821,43 @@ func (s *Session) Delete(id int) error {
 		return ErrReadOnly
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.deleteLocked(id)
+	q, ok := s.byID[id]
+	guid := ""
+	if ok {
+		guid = q.GUID
+	}
+	err := s.deleteLocked(id)
+	hook := s.onLocal
+	s.mu.Unlock()
+	if hook != nil && err == nil && guid != "" {
+		hook(LocalChange{Del: []string{guid}})
+	}
+	return err
 }
 
-// DeleteGUID removes the QSO with a GUID (a delete from another network
-// station); it does nothing when the log has no such QSO.
+// DeleteGUID removes the QSO with a GUID; it does nothing when the log
+// has no such QSO.
 func (s *Session) DeleteGUID(guid string) error {
-	if s.ReadOnly {
-		return ErrReadOnly
-	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	q, ok := s.byGUID[guid]
+	s.mu.Unlock()
 	if !ok || guid == "" {
 		return nil
 	}
-	return s.deleteLocked(q.ID)
+	return s.Delete(q.ID)
 }
 
 func (s *Session) deleteLocked(id int) error {
 	if err := s.Store.Delete(id); err != nil {
 		return err
 	}
+	s.unindexLocked(id)
+	s.Events.Publish(EventDelete, id)
+	return s.rescoreLocked()
+}
+
+// unindexLocked drops a QSO from the in-memory log.
+func (s *Session) unindexLocked(id int) {
 	if q, ok := s.byID[id]; ok {
 		delete(s.byGUID, q.GUID)
 	}
@@ -751,15 +865,30 @@ func (s *Session) deleteLocked(id int) error {
 	if i := slices.IndexFunc(s.qsos, func(q *qso.QSO) bool { return q.ID == id }); i >= 0 {
 		s.qsos = slices.Delete(s.qsos, i, i+1)
 	}
-	s.Events.Publish(EventDelete, id)
-	return s.rescoreLocked()
 }
 
-// Merge adds or replaces QSOs received from the network or an import,
-// matching by GUID, then re-scores.
+// Merge adds or replaces QSOs from an import, matching by GUID, then
+// re-scores. On a networked log they are sent to the server like
+// QSOs logged here.
 func (s *Session) Merge(in []*qso.QSO) (added int, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	added, saved, err := s.mergeLocked(in)
+	hook := s.onLocal
+	var copies []*qso.QSO
+	if hook != nil && err == nil {
+		for _, q := range saved {
+			c := *q
+			copies = append(copies, &c)
+		}
+	}
+	s.mu.Unlock()
+	if len(copies) > 0 {
+		hook(LocalChange{Put: copies})
+	}
+	return added, err
+}
+
+func (s *Session) mergeLocked(in []*qso.QSO) (added int, saved []*qso.QSO, err error) {
 	var toSave []*qso.QSO
 	for _, q := range in {
 		c := *q
@@ -774,7 +903,7 @@ func (s *Session) Merge(in []*qso.QSO) (added int, err error) {
 		added++
 	}
 	if err := s.Store.SaveAll(toSave); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	for _, q := range toSave {
 		if _, ok := s.byID[q.ID]; !ok {
@@ -782,8 +911,145 @@ func (s *Session) Merge(in []*qso.QSO) (added int, err error) {
 		}
 		s.index(q)
 	}
-	return added, s.rescoreLocked()
+	return added, toSave, s.rescoreLocked()
 }
+
+// LocalChange is a change made on this computer (logged, edited,
+// deleted or imported QSOs), passed to the change hook. The QSOs are
+// copies.
+type LocalChange struct {
+	Put []*qso.QSO
+	Del []string // GUIDs
+}
+
+// SetChangeHook sets the function told about every local change, after
+// it is stored (nil: none). Changes applied with ApplyRemote are not
+// passed to it, so nothing is echoed back to the server.
+func (s *Session) SetChangeHook(f func(LocalChange)) {
+	s.mu.Lock()
+	s.onLocal = f
+	s.mu.Unlock()
+}
+
+// ApplyRemote stores changes decided elsewhere (by the network server):
+// put replaces the QSO with the same GUID or adds it, del removes QSOs
+// by GUID. It skips the read-only check and the change hook, and
+// re-scores once.
+func (s *Session) ApplyRemote(put []*qso.QSO, del []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, g := range del {
+		q, ok := s.byGUID[g]
+		if !ok || g == "" {
+			continue
+		}
+		if err := s.Store.Delete(q.ID); err != nil {
+			return err
+		}
+		s.unindexLocked(q.ID)
+	}
+	if len(put) == 0 {
+		if len(del) == 0 {
+			return nil
+		}
+		return s.rescoreLocked()
+	}
+	if len(del) == 0 && s.appendsLocked(put) {
+		return s.appendLocked(put)
+	}
+	_, _, err := s.mergeLocked(put)
+	return err
+}
+
+// appendsLocked reports whether every QSO in put is new to the log and
+// no earlier than its last QSO: then scoring them one by one, as Log
+// does, gives what a full re-score would, at a fraction of the cost.
+func (s *Session) appendsLocked(put []*qso.QSO) bool {
+	var last time.Time
+	for _, q := range s.qsos {
+		if q.Time.After(last) {
+			last = q.Time
+		}
+	}
+	for _, q := range put {
+		if _, ok := s.byGUID[q.GUID]; ok || q.GUID == "" || q.Time.Before(last) {
+			return false
+		}
+		last = q.Time
+	}
+	return true
+}
+
+// appendLocked adds new QSOs at the end of the log, scoring each
+// against the ones before it.
+func (s *Session) appendLocked(put []*qso.QSO) error {
+	add := make([]*qso.QSO, len(put))
+	earliest := s.earliestLocked()
+	for i, q := range put {
+		c := *q
+		c.ID = 0
+		if earliest.IsZero() {
+			earliest = c.Time
+		}
+		if s.Rules.Periods.LengthMin > 0 && s.Rules.Periods.Auto {
+			c.Period = s.periodFrom(c.Time, earliest)
+		}
+		s.Engine.Add(&c)
+		add[i] = &c
+	}
+	if err := s.Store.SaveAll(add); err != nil {
+		return err
+	}
+	for _, q := range add {
+		s.qsos = append(s.qsos, q)
+		s.index(q)
+	}
+	s.Events.Publish(EventRescore, nil)
+	return nil
+}
+
+// GUIDs lists the GUIDs of the log's QSOs.
+func (s *Session) GUIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.qsos))
+	for _, q := range s.qsos {
+		out = append(out, q.GUID)
+	}
+	return out
+}
+
+// CountBy counts the QSOs logged by a network station.
+func (s *Session) CountBy(stationID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, q := range s.qsos {
+		if q.OriginStnID == stationID {
+			n++
+		}
+	}
+	return n
+}
+
+// QSOByGUID returns a copy of the QSO with a GUID.
+func (s *Session) QSOByGUID(guid string) (qso.QSO, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q, ok := s.byGUID[guid]
+	if !ok {
+		return qso.QSO{}, false
+	}
+	return *q, true
+}
+
+// Header is the log's station data as header values, including the
+// contest name: what a network server tells its stations.
+func (s *Session) Header() map[string]string { return headerFromStation(s.Def, s.Station()) }
+
+// SetHeader takes station data from header values (a network server's)
+// and re-scores.
+func (s *Session) SetHeader(h map[string]string) error { return s.SetStation(stationFromHeader(h)) }
 
 // DeleteAll clears the log.
 func (s *Session) DeleteAll() error {
@@ -791,12 +1057,24 @@ func (s *Session) DeleteAll() error {
 		return ErrReadOnly
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := s.Store.DeleteAll(); err != nil {
+		s.mu.Unlock()
 		return err
 	}
+	var guids []string
+	for _, q := range s.qsos {
+		if q.GUID != "" {
+			guids = append(guids, q.GUID)
+		}
+	}
 	s.qsos, s.byID, s.byGUID = nil, map[int]*qso.QSO{}, map[string]*qso.QSO{}
-	return s.rescoreLocked()
+	err := s.rescoreLocked()
+	hook := s.onLocal
+	s.mu.Unlock()
+	if hook != nil && len(guids) > 0 {
+		hook(LocalChange{Del: guids})
+	}
+	return err
 }
 
 // Message expands a function key message (key "1".."7", "INS", "PLUS")
@@ -865,7 +1143,7 @@ func (s *Session) Messages() map[string]string {
 // text, csv, edi or summary.
 func (s *Session) Export(w io.Writer, format string) error {
 	s.mu.Lock()
-	ctx := &export.Context{Def: s.Def, Engine: s.Engine, QSOs: slices.Clone(s.qsos)}
+	ctx := &export.Context{Def: s.Def, Engine: s.Engine, QSOs: s.copiesLocked()}
 	s.mu.Unlock()
 	return export.Write(w, ctx, format)
 }

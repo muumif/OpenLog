@@ -53,7 +53,7 @@ func NewShell(m *app.Manager) *Shell {
 }
 
 func (sh *Shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !localRequest(r) {
+	if !LocalRequest(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -73,9 +73,9 @@ func (sh *Shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// localRequest rejects cross-site requests and DNS rebinding: the UI only
+// LocalRequest rejects cross-site requests and DNS rebinding: the UI only
 // calls the server from its own origin, addressed by IP or localhost.
-func localRequest(r *http.Request) bool {
+func LocalRequest(r *http.Request) bool {
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h

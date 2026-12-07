@@ -23,7 +23,6 @@ var settingsOptions = map[string][]string{
 	"keyer.paddle":   {"Iambic A", "Iambic B", "Ultimatic", "Bug"},
 	"so2r.type":      {"none", "otrsp"},
 	"rotator.type":   {"none", "pstrotator", "gs232"},
-	"network.mode":   {"off", "server", "client"},
 	"lookup.service": {"none", "qrz", "hamqth"},
 }
 
@@ -41,7 +40,7 @@ var settingsLabels = map[string]string{
 	"ptt_tail_ms": "PTT tail (ms)", "interval_min": "Interval (min)", "spot_age_min": "Spot age (min)",
 	"transverter_offset_khz": "Transverter offset (kHz)", "livescore": "Live score",
 	"qso": "QSO number", "freq": "Frequency", "period": "Period", "az": "Beam heading (Az.)", "lines": "Log lines", "data_dir": "Data folder", "log_dir": "Log folder",
-	"check_updates": "Check for updates at start",
+	"check_updates": "Check for updates at start", "station_id": "Station ID", "last_server": "Last server",
 }
 
 func settingsLabel(name string) string {

@@ -16,7 +16,6 @@ import (
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/cluster"
-	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/scoring"
 )
 
@@ -450,6 +449,9 @@ func (p *bandmapPanel) refresh() {
 	switch {
 	case len(p.spots) > 0:
 		p.empty.Hide()
+	case len(p.v.st.BandMap.All()) == 0 && p.v.st.Net != nil:
+		p.empty.SetText("No spots yet. Spots come from the network server's DX clusters.")
+		p.empty.Show()
 	case len(p.v.st.BandMap.All()) == 0:
 		p.empty.SetText("No spots yet. Connect to a DX cluster (Spots → Connect to cluster).")
 		p.empty.Show()
@@ -590,46 +592,4 @@ func (p *clusterPanel) append(line string) {
 	p.output.SetText(strings.Join(p.lines, "\n"))
 	p.scroll.Refresh() // let the scroll area grow with the text
 	p.scroll.ScrollToBottom()
-}
-
-// ---- multi-op network ----
-
-type networkPanel struct {
-	v       *logView
-	list    *widget.Label
-	talk    *widget.Entry
-	content fyne.CanvasObject
-}
-
-func newNetworkPanel(v *logView) *networkPanel {
-	p := &networkPanel{v: v, list: widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})}
-	talk := widget.NewEntry()
-	p.talk = talk
-	talk.SetPlaceHolder("message to all stations")
-	talk.OnSubmitted = func(text string) {
-		if v.st.Net == nil {
-			v.entry.setStatus("network not enabled (Settings → Network)")
-			return
-		}
-		v.st.Net.Send(network.Message{Kind: network.KindText, Text: text})
-		talk.SetText("")
-	}
-	p.content = container.NewBorder(nil, talk, nil, nil, container.NewVScroll(p.list))
-	return p
-}
-
-func (p *networkPanel) refresh() {
-	if p.v.st.Net == nil {
-		p.list.SetText("Not networked")
-		return
-	}
-	var b strings.Builder
-	for _, s := range p.v.st.Net.Stations() {
-		tx := ""
-		if s.TX {
-			tx = "TX"
-		}
-		fmt.Fprintf(&b, "%-8s %-10s %4s %-4s %-4s %5d %s\n", s.ID, s.Operator, s.Band, s.Mode, s.Role, s.QSOs, tx)
-	}
-	p.list.SetText(b.String())
 }

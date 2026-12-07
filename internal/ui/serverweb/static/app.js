@@ -1,0 +1,194 @@
+"use strict";
+// OpenLog Server admin page: presents the server's state (GET /api/state)
+// and follows its events on /ws.
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let state = null;
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+function showError(e) { $("error").textContent = e ? e.message || String(e) : ""; }
+
+async function refresh() {
+  try {
+    state = await api("GET", "/api/state");
+    render();
+  } catch (e) { showError(e); }
+}
+
+function render() {
+  const s = state.status, c = state.config;
+  $("version").textContent = state.version;
+  $("runState").textContent = s.running ? `serving on ${s.listen}` : "stopped";
+  $("runState").className = "badge" + (s.running ? " on" : "");
+  $("startStop").textContent = s.running ? "Stop server" : "Start server";
+  $("summary").textContent = s.contest ? `${s.contest} — ${s.call} — ${s.qsos} QSOs, ${Math.round(s.score)} points — ${s.stations} stations` : "";
+  $("logInfo").textContent = s.log ? s.log : "No log open: open or create one, then start the server.";
+  if (document.activeElement?.closest("#netForm") == null) {
+    $("cfgName").value = c.name; $("cfgListen").value = c.listen;
+    $("cfgPassword").value = ""; $("cfgPassword").placeholder = c.has_password ? "unchanged" : "none";
+    $("cfgNoPassword").checked = false;
+    $("cfgDiscovery").checked = c.discovery; $("cfgAutoStart").checked = c.auto_start;
+    $("cfgSpotAge").value = c.spot_age_min;
+    $("cfgLiveScore").checked = c.livescore.enabled; $("cfgBackup").checked = c.auto_backup.enabled;
+  }
+  renderStations(state.stations);
+  renderClusters();
+  renderChat(state.chat);
+  $("clusterOut").textContent = (state.cluster_lines || []).map((l) => `${l.node}: ${l.text}`).join("\n");
+  $("clusterOut").scrollTop = 1e9;
+  $("nodeList").innerHTML = (state.nodes || []).map((n) => `<option value="${esc(n)}">`).join("");
+}
+
+function renderStations(list) {
+  $("stations").innerHTML = "<tr><th>Station</th><th>Op</th><th>Band</th><th>Mode</th><th>kHz</th><th></th><th>QSOs</th><th>Address</th></tr>" +
+    (list || []).map((s) => `<tr class="${s.online ? "" : "off"}"><td>${esc(s.id)}</td><td>${esc(s.op)}</td><td>${esc(s.band)}</td><td>${esc(s.mode)}</td>` +
+      `<td>${(s.freq_hz / 1000).toFixed(1)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td><td>${esc(s.addr)}</td></tr>`).join("");
+}
+
+function renderClusters() {
+  const cfgs = state.config.clusters || [], sts = state.clusters || [];
+  $("clusters").innerHTML = "<tr><th>Node</th><th>Login</th><th>State</th><th>Spots</th><th></th></tr>" +
+    cfgs.map((c, i) => {
+      const st = sts[i] || { state: "off" };
+      return `<tr><td>${esc(c.node)}</td><td>${esc(c.login_call) || "log call"}</td><td class="${esc(st.state)}">${esc(st.state)}${st.error ? " — " + esc(st.error) : ""}</td>` +
+        `<td>${st.spots || 0}</td><td><button data-toggle="${i}">${c.enabled ? "Disable" : "Enable"}</button> <button data-remove="${i}">Remove</button></td></tr>`;
+    }).join("");
+  $("cmdNode").innerHTML = '<option value="">first connected</option>' + cfgs.map((c) => `<option>${esc(c.node)}</option>`).join("");
+}
+
+function renderChat(list) {
+  $("chat").textContent = (list || []).map((m) => `${m.time.slice(11, 16)} ${m.from}${m.to ? "→" + m.to : ""}: ${m.text}`).join("\n");
+  $("chat").scrollTop = 1e9;
+}
+
+async function saveConfig(change) {
+  const c = structuredClone(state.config);
+  change(c);
+  try { await api("PUT", "/api/config", c); showError(null); } catch (e) { showError(e); }
+  refresh();
+}
+
+function setup() {
+  $("startStop").onclick = async () => {
+    try { await api("POST", state.status.running ? "/api/stop" : "/api/start"); showError(null); } catch (e) { showError(e); }
+    refresh();
+  };
+  $("openForm").onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api("POST", "/api/log/open", { path: $("openPath").value.trim() }); showError(null); } catch (x) { showError(x); }
+    refresh();
+  };
+  // The same contest picker as the logger's log chooser: the search
+  // filters the list, arrow keys move in it, and the proposed file
+  // follows the contest until the operator types one.
+  $("contestSearch").oninput = filterContests;
+  $("contestSearch").onkeydown = (ev) => {
+    const sel = $("contestList");
+    if (ev.key === "ArrowDown") { ev.preventDefault(); sel.selectedIndex = Math.min(sel.selectedIndex + 1, sel.options.length - 1); proposePath(); }
+    if (ev.key === "ArrowUp") { ev.preventDefault(); sel.selectedIndex = Math.max(sel.selectedIndex - 1, 0); proposePath(); }
+  };
+  $("contestList").onchange = proposePath;
+  $("newPath").oninput = () => { $("newPath").dataset.chosen = $("newPath").value ? "1" : ""; };
+  $("newForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = { contest: $("contestList").value, call: $("newCall").value, operators: $("newOps").value, grid: $("newGrid").value,
+      exchange: $("newExch").value, category: $("newCat").value, power: $("newPower").value, assisted: $("newAssisted").value,
+      band: $("newBand").value, path: $("newPath").value.trim() };
+    if (!f.contest) { showError(new Error("choose a contest")); return; }
+    try {
+      await api("POST", "/api/log/new", f);
+      showError(null);
+      for (const id of ["newCall", "newOps", "newGrid", "newExch", "newPath"]) $(id).value = "";
+      $("newPath").dataset.chosen = "";
+      proposePath();
+    } catch (x) { showError(x); }
+    refresh();
+  };
+  $("netForm").onsubmit = (e) => {
+    e.preventDefault();
+    saveConfig((c) => {
+      c.name = $("cfgName").value; c.listen = $("cfgListen").value || ":9888";
+      c.discovery = $("cfgDiscovery").checked; c.auto_start = $("cfgAutoStart").checked;
+      c.spot_age_min = +$("cfgSpotAge").value || 60;
+      c.livescore.enabled = $("cfgLiveScore").checked; c.auto_backup.enabled = $("cfgBackup").checked;
+      if ($("cfgNoPassword").checked) c.new_password = "";
+      else if ($("cfgPassword").value) c.new_password = $("cfgPassword").value;
+      document.activeElement?.blur();
+    });
+  };
+  $("addCluster").onsubmit = (e) => {
+    e.preventDefault();
+    const node = $("clusterNode").value.trim();
+    if (!node) return;
+    saveConfig((c) => { c.clusters = [...(c.clusters || []), { node, login_call: $("clusterLogin").value.trim().toUpperCase(), enabled: true }]; });
+    $("clusterNode").value = ""; $("clusterLogin").value = "";
+  };
+  $("clusters").onclick = (e) => {
+    const t = e.target.dataset;
+    if (t.toggle != null) saveConfig((c) => { c.clusters[+t.toggle].enabled = !c.clusters[+t.toggle].enabled; });
+    if (t.remove != null) saveConfig((c) => { c.clusters.splice(+t.remove, 1); });
+  };
+  $("clusterCmd").onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api("POST", "/api/cluster/cmd", { node: $("cmdNode").value, line: $("cmdLine").value }); $("cmdLine").value = ""; showError(null); } catch (x) { showError(x); }
+  };
+  $("chatForm").onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api("POST", "/api/chat", { to: $("chatTo").value.trim(), text: $("chatText").value }); $("chatText").value = ""; showError(null); } catch (x) { showError(x); }
+  };
+}
+
+let pending = null;
+function later() { if (!pending) pending = setTimeout(() => { pending = null; refresh(); }, 250); }
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (m) => {
+    const ev = JSON.parse(m.data);
+    if (ev.type === "cluster_line" && state) {
+      const out = $("clusterOut");
+      const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
+      out.textContent += `\n${ev.data.node}: ${ev.data.text}`;
+      if (atEnd) out.scrollTop = 1e9;
+      return;
+    }
+    if (ev.type === "warning") showError(new Error(ev.data));
+    later();
+  };
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+
+let contests = [];
+
+// filterContests lists the contests matching every word of the search.
+function filterContests() {
+  const words = $("contestSearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = contests.filter((c) => words.every((w) => (c.id + " " + c.name).toLowerCase().includes(w)));
+  $("contestList").innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} — ${esc(c.id)}</option>`).join("");
+  if (list.length) $("contestList").selectedIndex = 0;
+  proposePath();
+}
+
+// proposePath fills in a file for the selected contest unless the
+// operator typed one.
+async function proposePath() {
+  const id = $("contestList").value;
+  if ($("newPath").dataset.chosen || !id) return;
+  const r = await api("GET", "/api/default-path?contest=" + encodeURIComponent(id)).catch(() => null);
+  if (r && !$("newPath").dataset.chosen && $("contestList").value === id) $("newPath").value = r.path;
+}
+
+(async function boot() {
+  setup();
+  contests = await api("GET", "/api/contests").catch(() => []);
+  filterContests();
+  await refresh();
+  connect();
+})();

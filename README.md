@@ -26,8 +26,11 @@ Installers for each release are on the
 | System | File | |
 |---|---|---|
 | Windows 10/11 (64-bit) | `OpenLog-VERSION-windows-amd64-setup.exe` | Run it; OpenLog goes in Program Files with a Start menu entry. Uninstall from Installed apps. |
-| macOS 11+ on Apple silicon | `OpenLog-VERSION-macos-arm64.dmg` | Open it and drag OpenLog to Applications. The app is not notarized: the first time, right-click it and choose Open. |
+| macOS 11+ on Apple silicon | `OpenLog-VERSION-macos-arm64.dmg` | Open it and drag OpenLog (and OpenLog Server, for a multi-op station) to Applications. The apps are not notarized: the first time, right-click them and choose Open. |
 | Debian 12+ / Ubuntu 22.04+ (amd64) | `openlog_VERSION_amd64.deb` | `sudo apt install ./openlog_VERSION_amd64.deb`; then `openlog-desktop` or OpenLog in the applications menu. |
+
+Every installer also carries the multi-op network server (OpenLog
+Server, `openlog-server` / `openlog-server-desktop`; see below).
 
 OpenLog checks at start whether a newer release is out (setting "Check
 for updates at start"; Help → Check for updates asks at once) and links
@@ -41,7 +44,7 @@ view). It opens the last log, or a log chooser with recent logs, Open and
 New log.
 
 ```sh
-./scripts/build-macos-app.sh       # build/OpenLog.app (DMG=1 for the installer .dmg)
+./scripts/build-macos-app.sh       # build/OpenLog.app and build/OpenLog Server.app (DMG=1 for the installer .dmg)
 open "build/OpenLog.app"
 
 go run ./cmd/openlog-desktop         # or run it from the source tree
@@ -68,7 +71,7 @@ sudo pacman -S gcc pkgconf libglvnd libx11 libxext libxrandr libxxf86vm libxi li
 ```
 
 ```sh
-./scripts/build-linux.sh           # build/openlog-VERSION-linux-ARCH: both binaries, icons, .desktop
+./scripts/build-linux.sh           # build/openlog-VERSION-linux-ARCH: the programs, icons, .desktop entries
                                    # TAR=1 for a .tar.gz, DEB=1 for a .deb; X11=1 or WAYLAND=1 to build for one only
 build/openlog-*-linux-*/install.sh # into ~/.local (bin, applications menu); PREFIX=/usr/local for all users
 build/openlog-*-linux-*/install.sh --uninstall
@@ -113,12 +116,38 @@ by an older version is moved on the next start. QRZ.com / HamQTH answers are
 saved beside it in `lookup-cache.db` for all logs; delete the file to
 forget them.
 
+### Multi-op network server
+
+A multi-op station runs one OpenLog server; every operating position
+runs the desktop app and joins it. The server keeps the master log,
+hands out serial numbers, connects to any number of DX clusters at once
+and passes their spots on, and keeps the network chat. Each station
+keeps its own copy of the log and goes on logging if the server goes
+away; the copies catch up when it is back.
+
+```sh
+go run ./cmd/openlog-server-desktop                 # the server with a window
+go build -o openlog-server ./cmd/openlog-server     # or headless (no cgo; runs on a Raspberry Pi too)
+./openlog-server new -contest CQWPX -call K1ABC     # create the master log
+./openlog-server                                    # serve it on TCP 9888; admin page http://127.0.0.1:8074
+```
+
+The server's settings (log, listen address, name, password, clusters,
+live score, backups) are made in its window or admin page and kept in
+`openlog/server.json` beside the logger's settings; the password goes in
+the system keychain. Stations on the same network see the server above
+"Open a log" in the log chooser; **Connect to server…** takes an IP
+address. Protocol, ports, files and what the password does and does not
+protect: [docs/NETWORK.md](docs/NETWORK.md). Use it on a closed contest
+LAN only; never expose port 9888 to the internet.
+
 ## Layout
 
 | Package | Responsibility |
 |---|---|
 | `cmd/openlog-desktop` | desktop application entry point |
 | `cmd/openlog` | command line and browser UI entry point |
+| `cmd/openlog-server`, `cmd/openlog-server-desktop` | multi-op network server: headless with a web admin page, and with a window |
 | `internal/app` | logging session, station, log manager (open/new/switch), events |
 | `internal/contest` | contest definitions (YAML) and the engine's key=value model, predicates, .NET-compatible regex |
 | `internal/contest/expr` | `_FX` expression language |
@@ -131,6 +160,8 @@ forget them.
 | `internal/stats` | rate, hourly and operator statistics, off time |
 | `internal/ui/desktop` | native desktop UI (Fyne): log chooser, logging window, dialogs, settings |
 | `internal/ui/web` | browser UI (embedded) and JSON/WebSocket API |
+| `internal/server` | network server engine: master log, journal, stations, clusters, chat, serial numbers |
+| `internal/ui/serverweb`, `internal/ui/serverdesktop` | the server's web admin page and window |
 | `internal/ui/icon` | application icon, drawn in code |
 | `internal/version` | the version number (`version.Number`) |
 

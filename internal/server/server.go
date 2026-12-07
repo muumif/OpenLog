@@ -1,0 +1,945 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/livescore"
+	"github.com/muumif/openlog/internal/network"
+	"github.com/muumif/openlog/internal/qso"
+	"github.com/muumif/openlog/internal/scoring"
+)
+
+// Event types published on Server.Events for the front ends.
+const (
+	EventStatus      = "status"       // serving started or stopped, log opened (Data: Status)
+	EventStations    = "stations"     // a station joined, left or reported (Data: []network.StationInfo)
+	EventChat        = "chat"         // a chat line (Data: network.ChatMsg)
+	EventLog         = "log"          // the log changed (Data: network.Change)
+	EventClusterLine = "cluster_line" // a line from a cluster node (Data: ClusterLine)
+	EventClusters    = "clusters"     // a cluster connection changed (Data: []ClusterStatus)
+	EventWarning     = "warning"      // a problem worth showing (Data: string)
+)
+
+// ServerStation is the name the server's own chat lines carry.
+const ServerStation = "SERVER"
+
+// Status is the server's state for the front ends.
+type Status struct {
+	Running  bool    `json:"running"`
+	Listen   string  `json:"listen"`
+	Log      string  `json:"log"`
+	Contest  string  `json:"contest"`
+	Call     string  `json:"call"`
+	Epoch    string  `json:"epoch"`
+	QSOs     int     `json:"qsos"`
+	Score    float64 `json:"score"`
+	Stations int     `json:"stations"` // connected
+	Seq      int64   `json:"seq"`
+	Auth     bool    `json:"auth"`
+	Err      string  `json:"error,omitempty"`
+}
+
+// Server is the network server. Its methods are safe for concurrent use.
+type Server struct {
+	// Events tells front ends what changed (Event* types).
+	Events app.Bus
+
+	cfgPath string
+	data    *app.Data
+
+	// mu guards everything below. Each accepted change gets its seq,
+	// is stored and is queued to every station while mu is held, so
+	// every station sees changes in seq order.
+	mu       sync.Mutex
+	cfg      Config
+	ses      *app.Session
+	jr       *journal
+	chat     *chatLog
+	clients  map[*client]bool
+	known    map[string]network.StationInfo // every station seen, by ID
+	clientOf map[string]string              // station ID → its Hello.Client
+	ln       net.Listener
+	udp      net.PacketConn
+	running  bool
+	lastErr  string
+	ctx      context.Context // while a log is open
+	cancel   context.CancelFunc
+	clusters *clusterSet
+	numbers  map[string]int // serial numbers handed out, by Session.SerialKey
+	digests  int            // full digests answered (repairs; tests check resume avoids them)
+
+	// discoveryAddr is where discovery probes are answered (tests
+	// change it from the standard UDP port).
+	discoveryAddr string
+}
+
+// client is one connected station.
+type client struct {
+	c    *network.Conn
+	id   string
+	inst string // Hello.Client: the station's copy, kept across ID changes
+	addr string
+	live bool // caught up: receives every change
+	info network.StationInfo
+}
+
+// New makes a server with the configuration in cfgPath and the
+// reference data (contest definitions, country files).
+func New(cfgPath string, data *app.Data) (*Server, error) {
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", cfgPath, err)
+	}
+	s := &Server{cfgPath: cfgPath, data: data, cfg: cfg, clients: map[*client]bool{}, known: map[string]network.StationInfo{},
+		clientOf: map[string]string{}, discoveryAddr: fmt.Sprintf(":%d", network.DiscoveryPort)}
+	s.clusters = newClusterSet(s)
+	s.clusters.loadSpots(s.spotsPath())
+	return s, nil
+}
+
+// spotsPath is the file that keeps the recent spots over a restart.
+func (s *Server) spotsPath() string { return filepath.Join(filepath.Dir(s.cfgPath), SpotsFile) }
+
+// Data is the reference data the server was made with.
+func (s *Server) Data() *app.Data { return s.data }
+
+// Config returns the configuration.
+func (s *Server) Config() Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg
+}
+
+// SetConfig saves a new configuration. A running server is restarted
+// when its address or password changed; clusters are reconnected to
+// match.
+func (s *Server) SetConfig(c Config) error {
+	s.mu.Lock()
+	old := s.cfg
+	c.Log = old.Log // OpenLog / CreateLog change it
+	s.cfg = c
+	err := SaveConfig(s.cfgPath, c)
+	running := s.running
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if running && (old.Listen != c.Listen || old.Password != c.Password || old.Discovery != c.Discovery) {
+		s.Stop()
+		if err := s.Start(); err != nil {
+			return err
+		}
+	}
+	s.clusters.sync()
+	return nil
+}
+
+// LogDir is where new logs go by default.
+func (s *Server) LogDir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.LogDir != "" {
+		return s.cfg.LogDir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "."
+	}
+	return filepath.Join(home, "Documents", "OpenLog Server")
+}
+
+// OpenLog makes path the master log. Stations connected to the previous
+// log are disconnected.
+func (s *Server) OpenLog(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	return s.attach(path, func() (*app.Session, error) { return app.OpenLog(s.data, path) })
+}
+
+// CreateLog makes a new master log for a contest and opens it.
+func (s *Server) CreateLog(path, contestID string, st scoring.Station) error {
+	path = app.LogPath(path)
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("%s already exists; open it instead", path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return s.attach(path, func() (*app.Session, error) { return app.NewLog(s.data, path, contestID, st) })
+}
+
+func (s *Server) attach(path string, open func() (*app.Session, error)) error {
+	if s.data == nil {
+		return errors.New("reference data not loaded")
+	}
+	wasRunning := s.isRunning()
+	s.Stop()
+	s.closeLog()
+	ses, err := open()
+	if err != nil {
+		return err
+	}
+	jr, toDelete, err := openJournal(path+JournalExt, ses.GUIDs())
+	if err != nil {
+		ses.Close()
+		return err
+	}
+	if len(toDelete) > 0 {
+		if err := ses.ApplyRemote(nil, toDelete); err != nil {
+			log.Printf("finishing journalled deletes: %v", err)
+		}
+	}
+	chat, err := openChat(path + ChatExt)
+	if err != nil {
+		jr.close()
+		ses.Close()
+		return err
+	}
+	ses.SetOperator(ses.Station().Call)
+	ctx, cancel := context.WithCancel(context.Background())
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	s.mu.Lock()
+	s.ses, s.jr, s.chat, s.ctx, s.cancel = ses, jr, chat, ctx, cancel
+	s.numbers = nil
+	s.cfg.Log = path
+	cfg := s.cfg
+	s.mu.Unlock()
+	if err := SaveConfig(s.cfgPath, cfg); err != nil {
+		log.Printf("saving %s: %v", s.cfgPath, err)
+	}
+	go s.housekeeping(ctx)
+	s.clusters.sync()
+	s.publishStatus()
+	if wasRunning {
+		return s.Start()
+	}
+	return nil
+}
+
+// closeLog closes the master log, if one is open.
+func (s *Server) closeLog() {
+	s.clusters.closeAll()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ses == nil {
+		return
+	}
+	s.cancel()
+	s.jr.close()
+	s.chat.close()
+	s.ses.Close()
+	s.ses, s.jr, s.chat = nil, nil, nil
+}
+
+// Session is the master log, or nil.
+func (s *Server) Session() *app.Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ses
+}
+
+func (s *Server) isRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
+// Start begins serving the open log on the configured address.
+func (s *Server) Start() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running {
+		return nil
+	}
+	if s.ses == nil {
+		return errors.New("open or create a log first")
+	}
+	ln, err := net.Listen("tcp", s.cfg.Listen)
+	if err != nil {
+		s.lastErr = err.Error()
+		go s.publishStatus()
+		return err
+	}
+	s.ln, s.running, s.lastErr = ln, true, ""
+	if s.cfg.Discovery {
+		if pc, err := net.ListenPacket("udp4", s.discoveryAddr); err != nil {
+			msg := fmt.Sprintf("LAN discovery is off (%v): stations connect by address", err)
+			log.Print(msg)
+			go s.Events.Publish(EventWarning, msg)
+		} else {
+			s.udp = pc
+			go network.ServeDiscovery(pc, s.discoveryInfo)
+		}
+	}
+	go s.accept(ln)
+	go s.publishStatus()
+	return nil
+}
+
+// Stop stops serving and disconnects every station. The log stays open.
+func (s *Server) Stop() {
+	s.mu.Lock()
+	if !s.running {
+		s.mu.Unlock()
+		return
+	}
+	s.running = false
+	s.ln.Close()
+	if s.udp != nil {
+		s.udp.Close()
+		s.udp = nil
+	}
+	for c := range s.clients {
+		c.c.Close()
+	}
+	s.mu.Unlock()
+	s.publishStatus()
+}
+
+// Close stops serving and closes the log.
+func (s *Server) Close() {
+	s.Stop()
+	s.closeLog()
+	s.clusters.saveSpots(s.spotsPath())
+}
+
+// Addr is the address the server listens on, or nil.
+func (s *Server) Addr() net.Addr {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.running {
+		return nil
+	}
+	return s.ln.Addr()
+}
+
+// Status is the server's state.
+func (s *Server) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := Status{Running: s.running, Listen: s.cfg.Listen, Log: s.cfg.Log, Auth: s.cfg.Password != "", Err: s.lastErr}
+	if s.ses != nil {
+		st.Contest, st.Call = s.ses.Def.Name(), s.ses.Station().Call
+		st.Epoch, st.Seq = s.jr.epoch, s.jr.seq
+		sum := s.ses.Summary()
+		st.QSOs, st.Score = sum.Total.QSOs, sum.Score
+	}
+	st.Stations = len(s.clients)
+	if s.running {
+		st.Listen = s.ln.Addr().String()
+	}
+	return st
+}
+
+func (s *Server) publishStatus() { s.Events.Publish(EventStatus, s.Status()) }
+
+// discoveryInfo answers a discovery probe.
+func (s *Server) discoveryInfo() network.ServerInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.infoLocked()
+}
+
+func (s *Server) infoLocked() network.ServerInfo {
+	si := network.ServerInfo{Proto: network.Proto, Name: s.cfg.Name, Auth: s.cfg.Password != "", Port: ListenPort(s.cfg.Listen)}
+	if s.ln != nil {
+		if a, ok := s.ln.Addr().(*net.TCPAddr); ok {
+			si.Port = a.Port
+		}
+	}
+	if s.ses != nil {
+		si.Epoch, si.Contest = s.jr.epoch, s.ses.Def.Name()
+		si.LogName = strings.TrimSuffix(filepath.Base(s.cfg.Log), filepath.Ext(s.cfg.Log))
+		si.QSOs = len(s.jr.revs)
+		for _, r := range s.jr.revs {
+			if r.Del {
+				si.QSOs--
+			}
+		}
+	}
+	si.Stations = len(s.clients)
+	return si
+}
+
+func (s *Server) accept(ln net.Listener) {
+	for {
+		nc, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go s.serveConn(network.NewConn(nc))
+	}
+}
+
+// serveConn runs one station's connection.
+func (s *Server) serveConn(c *network.Conn) {
+	defer c.Close()
+	cl, err := s.handshake(c)
+	if err != nil {
+		log.Printf("network: %s: %v", c.RemoteAddr(), err)
+		return
+	}
+	defer s.drop(cl)
+	for {
+		m, err := c.Read(network.DeadAfter)
+		if err != nil {
+			return
+		}
+		s.handle(cl, m)
+	}
+}
+
+func (s *Server) handshake(c *network.Conn) (*client, error) {
+	nonce := network.NewNonce()
+	s.mu.Lock()
+	auth, pw := s.cfg.Password != "", s.cfg.Password
+	info := s.infoLocked()
+	s.mu.Unlock()
+	c.Send(network.Message{Kind: network.KindChallenge, Proto: network.Proto, Nonce: nonce, Auth: auth, Server: &info})
+	m, err := c.Read(network.HandshakeTimeout)
+	if err != nil {
+		return nil, err
+	}
+	reject := func(reason string) (*client, error) {
+		c.Send(network.Message{Kind: network.KindReject, Reason: reason})
+		time.Sleep(50 * time.Millisecond) // let the reason go out before closing
+		return nil, errors.New(reason)
+	}
+	id := strings.ToUpper(m.Station)
+	switch {
+	case m.Kind != network.KindHello:
+		return nil, fmt.Errorf("expected hello, got %q", m.Kind)
+	case m.Proto != network.Proto:
+		return reject(network.ReasonProto)
+	case !network.ValidStationID(id):
+		return reject(network.ReasonBadID)
+	case auth && !network.CheckMAC(pw, nonce, m.Station, m.MAC):
+		return reject(network.ReasonPassword)
+	}
+	host := hostOf(c.RemoteAddr())
+	s.mu.Lock()
+	if s.ses == nil {
+		s.mu.Unlock()
+		return reject(network.ReasonNoLog)
+	}
+	inst := m.Client
+	// sameStation: o is this station's earlier link (it reconnects
+	// before the old one timed out). Without client IDs, the address
+	// decides.
+	sameStation := func(o *client) bool {
+		if inst != "" && o.inst != "" {
+			return o.inst == inst
+		}
+		return o.addr == host
+	}
+	for o := range s.clients {
+		switch {
+		case o.id == id && !sameStation(o):
+			s.mu.Unlock()
+			return reject(network.ReasonStationID)
+		case o.id == id, inst != "" && o.inst == inst:
+			o.c.Close() // replaced by this link; drop() then leaves it alone
+			delete(s.clients, o)
+		}
+	}
+	// A station whose ID changed is listed under its new ID only.
+	if inst != "" {
+		for oid, oinst := range s.clientOf {
+			if oinst == inst && oid != id {
+				delete(s.known, oid)
+				delete(s.clientOf, oid)
+			}
+		}
+		s.clientOf[id] = inst
+	}
+	cl := &client{c: c, id: id, inst: inst, addr: host}
+	cl.info = s.known[id]
+	cl.info.ID, cl.info.Addr, cl.info.Online, cl.info.Seen = id, host, true, time.Now().UTC()
+	if m.Operator != "" {
+		cl.info.Operator = m.Operator
+	}
+	s.known[id] = cl.info
+	s.clients[cl] = true
+	info = s.infoLocked()
+	w := network.Message{Kind: network.KindWelcome, Server: &info, Header: s.ses.Header(), Chat: s.chat.recent(),
+		Stations: s.stationsLocked()}
+	c.Send(w)
+	s.mu.Unlock()
+	s.stationsChanged()
+	return cl, nil
+}
+
+func hostOf(a net.Addr) string {
+	if ta, ok := a.(*net.TCPAddr); ok {
+		return ta.IP.String()
+	}
+	h, _, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return a.String()
+	}
+	return h
+}
+
+// drop forgets a disconnected station.
+func (s *Server) drop(cl *client) {
+	s.mu.Lock()
+	if !s.clients[cl] {
+		s.mu.Unlock()
+		return // replaced by a newer connection of the same station
+	}
+	delete(s.clients, cl)
+	in := s.known[cl.id]
+	in.Online, in.TX = false, false
+	s.known[cl.id] = in
+	s.mu.Unlock()
+	s.stationsChanged()
+}
+
+// Stations lists every station seen, connected ones first.
+func (s *Server) Stations() []network.StationInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stationsLocked()
+}
+
+func (s *Server) stationsLocked() []network.StationInfo {
+	out := make([]network.StationInfo, 0, len(s.known))
+	for _, in := range s.known {
+		out = append(out, in)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Online != out[j].Online {
+			return out[i].Online
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// stationsChanged sends the station list to every station and the UI.
+func (s *Server) stationsChanged() {
+	s.mu.Lock()
+	list := s.stationsLocked()
+	m := network.Message{Kind: network.KindStations, Stations: list}
+	for c := range s.clients {
+		c.c.Send(m)
+	}
+	s.mu.Unlock()
+	s.Events.Publish(EventStations, list)
+	s.publishStatus()
+}
+
+// Chat is the recent network chat, oldest first.
+func (s *Server) Chat() []network.ChatMsg {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.chat == nil {
+		return nil
+	}
+	return s.chat.recent()
+}
+
+// SendChat sends a chat line from the server to all stations, or to one.
+func (s *Server) SendChat(to, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	return s.chatFrom(network.ChatMsg{From: ServerStation, To: strings.ToUpper(strings.TrimSpace(to)), Text: text})
+}
+
+func (s *Server) chatFrom(m network.ChatMsg) error {
+	m.Time = time.Now().UTC()
+	s.mu.Lock()
+	if s.chat == nil {
+		s.mu.Unlock()
+		return errors.New("no log is open")
+	}
+	err := s.chat.add(m)
+	out := network.Message{Kind: network.KindChat, Chat: []network.ChatMsg{m}}
+	for c := range s.clients {
+		if m.To == "" || c.id == m.To || c.id == m.From {
+			c.c.Send(out)
+		}
+	}
+	s.mu.Unlock()
+	s.Events.Publish(EventChat, m)
+	return err
+}
+
+// handle processes one message from a station.
+func (s *Server) handle(cl *client, m network.Message) {
+	switch m.Kind {
+	case network.KindPing:
+		cl.c.Send(network.Message{Kind: network.KindPong})
+	case network.KindResume:
+		s.catchUp(cl, m, nil)
+	case network.KindDigest:
+		s.catchUp(cl, m, m.Revs)
+	case network.KindPut:
+		s.put(cl, m)
+	case network.KindDel:
+		s.del(cl, m)
+	case network.KindInfo:
+		if m.Info != nil {
+			s.mu.Lock()
+			in := *m.Info
+			in.ID, in.Addr, in.Online, in.Seen = cl.id, cl.addr, true, time.Now().UTC()
+			cl.info = in
+			s.known[cl.id] = in
+			s.mu.Unlock()
+			s.stationsChanged()
+		}
+	case network.KindChat:
+		for _, c := range m.Chat {
+			c.From = cl.id
+			s.chatFrom(c)
+		}
+	case network.KindSpot:
+		if m.Spot != nil {
+			s.clusters.stationSpot(cl.id, *m.Spot)
+		}
+	case network.KindClusterCmd:
+		if err := s.clusters.command(m.Node, m.Text); err != nil {
+			cl.c.Send(network.Message{Kind: network.KindClusterLine, Node: ServerStation, Text: err.Error()})
+		}
+	case network.KindNumberReq:
+		s.number(cl, m)
+	}
+}
+
+// wireLocked is the master log's version of a QSO.
+func (s *Server) wireLocked(guid string) *network.WireQSO {
+	q, ok := s.ses.QSOByGUID(guid)
+	if !ok {
+		return nil
+	}
+	return network.ToWire(&q)
+}
+
+// changeLocked is the change record of a QSO's current state.
+func (s *Server) changeLocked(guid string) network.Change {
+	r := s.jr.revs[guid]
+	c := network.Change{Seq: r.Seq, By: r.By, GUID: guid, Del: r.Del}
+	if !r.Del {
+		c.QSO = s.wireLocked(guid)
+		if c.QSO == nil {
+			c.Del = true
+		}
+	}
+	return c
+}
+
+// catchUp answers a resume (revs nil: changes after m.Seq) or a digest
+// (revs: what the station holds) and makes the station live.
+func (s *Server) catchUp(cl *client, m network.Message, revs []network.RevOf) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := network.Message{Kind: network.KindCatchUp, Seq: s.jr.seq}
+	if m.Kind == network.KindResume && m.Epoch == s.jr.epoch {
+		for _, g := range s.jr.sorted(m.Seq) {
+			out.Changes = append(out.Changes, s.changeLocked(g))
+		}
+	} else {
+		s.digests++
+		has := map[string]int64{}
+		for _, r := range revs {
+			has[r.GUID] = r.Rev
+			if _, ok := s.jr.revs[r.GUID]; !ok {
+				out.Want = append(out.Want, r.GUID)
+			}
+		}
+		for _, g := range s.jr.sorted(0) {
+			r := s.jr.revs[g]
+			held, ok := has[g]
+			if (r.Del && ok) || (!r.Del && (!ok || held < r.Seq)) {
+				out.Changes = append(out.Changes, s.changeLocked(g))
+			}
+		}
+	}
+	if !cl.live {
+		// The band map of a station that just connected starts with
+		// the recent spots. Spots arriving from now on reach it live.
+		out.Spots = s.clusters.recent(replayAge(s.cfg))
+	}
+	cl.c.Send(out)
+	if !cl.live {
+		cl.live = true
+		go s.publishStatus()
+	}
+}
+
+// accept applies a station's change: journal first, then the log, then
+// the ack to the station and the change to everyone else, all under mu.
+func (s *Server) acceptLocked(cl *client, guid string, q *qso.QSO) error {
+	del := q == nil
+	seq, err := s.jr.add(guid, cl.id, del)
+	if err != nil {
+		return err
+	}
+	if del {
+		err = s.ses.ApplyRemote(nil, []string{guid})
+	} else {
+		err = s.ses.ApplyRemote([]*qso.QSO{q}, nil)
+	}
+	if err != nil {
+		log.Printf("storing %s: %v", guid, err)
+	}
+	cl.c.Send(network.Message{Kind: network.KindAck, GUID: guid, Rev: seq, Seq: seq})
+	ch := s.changeLocked(guid)
+	m := network.Message{Kind: network.KindChange, Change: &ch}
+	for c := range s.clients {
+		if c != cl && c.live {
+			c.c.Send(m)
+		}
+	}
+	go s.Events.Publish(EventLog, ch)
+	return nil
+}
+
+func (s *Server) conflictLocked(cl *client, guid string) {
+	ch := s.changeLocked(guid)
+	cl.c.Send(network.Message{Kind: network.KindConflict, GUID: guid, Rev: ch.Seq, Change: &ch})
+}
+
+func (s *Server) put(cl *client, m network.Message) {
+	w := m.QSO
+	if w == nil || w.GUID == "" || (m.GUID != "" && m.GUID != w.GUID) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !cl.live {
+		return
+	}
+	g := w.GUID
+	r, known := s.jr.revs[g]
+	if known && !r.Del {
+		if cur := s.wireLocked(g); cur != nil && cur.SameContact(w) {
+			// Sent again, e.g. after the ack was lost: nothing new.
+			cl.c.Send(network.Message{Kind: network.KindAck, GUID: g, Rev: r.Seq})
+			return
+		}
+	}
+	if known && m.BaseRev != r.Seq {
+		s.conflictLocked(cl, g) // changed (or deleted) since the station's copy
+		return
+	}
+	if err := s.acceptLocked(cl, g, w.QSO()); err != nil {
+		s.warnLocked(err)
+	}
+}
+
+func (s *Server) del(cl *client, m network.Message) {
+	g := m.GUID
+	if g == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !cl.live {
+		return
+	}
+	r, known := s.jr.revs[g]
+	switch {
+	case !known || r.Del:
+		cl.c.Send(network.Message{Kind: network.KindAck, GUID: g, Rev: r.Seq}) // nothing to delete
+	case m.BaseRev != r.Seq:
+		s.conflictLocked(cl, g)
+	default:
+		if err := s.acceptLocked(cl, g, nil); err != nil {
+			s.warnLocked(err)
+		}
+	}
+}
+
+func (s *Server) warnLocked(err error) {
+	msg := err.Error()
+	log.Print(msg)
+	s.lastErr = msg
+	go s.Events.Publish(EventWarning, msg)
+}
+
+// broadcast sends a message to every live station except skip.
+func (s *Server) broadcast(m network.Message, skip *client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c := range s.clients {
+		if c != skip && c.live {
+			c.c.Send(m)
+		}
+	}
+}
+
+// clientByID finds a connected station.
+func (s *Server) clientByID(id string) *client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c := range s.clients {
+		if c.id == id {
+			return c
+		}
+	}
+	return nil
+}
+
+// housekeeping posts the live score and makes backups while a log is open.
+func (s *Server) housekeeping(ctx context.Context) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	lastBackup, lastScore := time.Now(), time.Time{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			s.mu.Lock()
+			cfg, ses := s.cfg, s.ses
+			s.mu.Unlock()
+			if ses == nil {
+				continue
+			}
+			s.clusters.refresh(now)
+			if cfg.AutoBackup.Enabled && now.Sub(lastBackup) >= time.Duration(cfg.AutoBackup.IntervalMin)*time.Minute {
+				dir := cfg.AutoBackup.Dir
+				if dir == "" {
+					dir = filepath.Dir(cfg.Log)
+				}
+				if _, err := ses.Backup(dir); err != nil {
+					s.Events.Publish(EventWarning, "backup: "+err.Error())
+				}
+				lastBackup = now
+			}
+			if cfg.LiveScore.Enabled && now.Sub(lastScore) >= time.Duration(cfg.LiveScore.IntervalMin)*time.Minute {
+				url := cfg.LiveScore.URL
+				if url == "" {
+					url = livescore.DefaultURL
+				}
+				s.mu.Lock()
+				rep := livescore.Build(ses.Def, ses.Engine, now)
+				s.mu.Unlock()
+				if err := livescore.Post(ctx, url, rep); err != nil {
+					s.Events.Publish(EventWarning, "live score: "+err.Error())
+				}
+				lastScore = now
+			}
+		}
+	}
+}
+
+// SetStation changes the log's station data and tells every station.
+func (s *Server) SetStation(st scoring.Station) error {
+	s.mu.Lock()
+	ses := s.ses
+	s.mu.Unlock()
+	if ses == nil {
+		return errors.New("no log is open")
+	}
+	if err := ses.SetStation(st); err != nil {
+		return err
+	}
+	s.broadcast(network.Message{Kind: network.KindHeader, Header: ses.Header()}, nil)
+	s.publishStatus()
+	return nil
+}
+
+// QSOs returns a copy of the master log in id order.
+func (s *Server) QSOs() []qso.QSO {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ses == nil {
+		return nil
+	}
+	qs := s.ses.QSOs()
+	out := make([]qso.QSO, len(qs))
+	for i, q := range qs {
+		out[i] = *q
+	}
+	return out
+}
+
+// NewLogForm is what the front ends ask for to create a master log.
+type NewLogForm struct {
+	Path      string `json:"path"` // "" proposes one (DefaultLogPath)
+	Contest   string `json:"contest"`
+	Call      string `json:"call"`
+	Operators string `json:"operators"`
+	Grid      string `json:"grid"`
+	Exchange  string `json:"exchange"`
+	Category  string `json:"category"`
+	Power     string `json:"power"`
+	Assisted  string `json:"assisted"`
+	Band      string `json:"band"`
+}
+
+// Create makes a master log from the form and opens it.
+func (s *Server) Create(f NewLogForm) error {
+	up := func(v string) string { return strings.ToUpper(strings.TrimSpace(v)) }
+	if f.Contest == "" {
+		return errors.New("choose a contest")
+	}
+	st := scoring.Station{Call: up(f.Call), Operators: up(f.Operators), Grid: up(f.Grid), Exchange: up(f.Exchange),
+		Category: orDefault(f.Category, "MULTI-OP"), Power: orDefault(f.Power, "HIGH"),
+		Assisted: orDefault(f.Assisted, "NON-ASSISTED"), Band: orDefault(f.Band, "ALL")}
+	if st.Call == "" {
+		return errors.New("enter the station's callsign")
+	}
+	path := strings.TrimSpace(f.Path)
+	if path == "" {
+		path = s.DefaultLogPath(f.Contest)
+	}
+	return s.CreateLog(path, f.Contest, st)
+}
+
+func orDefault(v, def string) string {
+	if v = strings.TrimSpace(v); v != "" {
+		return v
+	}
+	return def
+}
+
+// DefaultLogPath proposes an unused file name for a contest's log in
+// the log folder, e.g. CQWW-2026.opl.
+func (s *Server) DefaultLogPath(contestID string) string {
+	dir := s.LogDir()
+	base := fmt.Sprintf("%s-%d", contestID, time.Now().UTC().Year())
+	path := filepath.Join(dir, base+app.LogExt)
+	for i := 2; ; i++ {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			return path
+		}
+		path = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, i, app.LogExt))
+	}
+}
+
+// Contest is a contest a log can be made for.
+type Contest struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Contests lists the contest definitions.
+func (s *Server) Contests() []Contest {
+	if s.data == nil {
+		return nil
+	}
+	var out []Contest
+	for _, d := range s.data.Contests.Definitions {
+		out = append(out, Contest{ID: d.ID, Name: d.Name()})
+	}
+	return out
+}

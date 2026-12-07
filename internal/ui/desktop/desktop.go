@@ -6,6 +6,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/dialog"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/ui/icon"
 	"github.com/muumif/openlog/internal/update"
 )
@@ -39,6 +41,8 @@ type UI struct {
 	runLoop  func(func())                // long-running loops: event pump, clock
 	runTask  func(func())                // one-shot background work: CW, lookups
 	runAfter func(time.Duration, func()) // delayed work: debounced checks and refreshes
+	// discover finds network servers on the LAN (tests replace it).
+	discover func(context.Context, time.Duration) ([]network.ServerInfo, error)
 }
 
 // New creates the application and its main window.
@@ -57,6 +61,7 @@ func newUI(a fyne.App, m *app.Manager) *UI {
 		runLoop:  func(f func()) { go f() },
 		runTask:  func(f func()) { go f() },
 		runAfter: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
+		discover: network.Discover,
 	}
 }
 
@@ -100,9 +105,13 @@ func (u *UI) showChooser() {
 	u.Window.SetMainMenu(u.chooserMenu())
 	u.Window.SetTitle(AppName)
 	c.focus()
+	c.servers.start()
 }
 
 func (u *UI) closeView() {
+	if u.chooser != nil {
+		u.chooser.servers.stop()
+	}
 	u.chooser = nil
 	if u.view != nil {
 		u.view.stop()

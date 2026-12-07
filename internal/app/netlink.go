@@ -1,0 +1,802 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/muumif/openlog/internal/band"
+	"github.com/muumif/openlog/internal/cluster"
+	"github.com/muumif/openlog/internal/fsutil"
+	"github.com/muumif/openlog/internal/network"
+	"github.com/muumif/openlog/internal/qso"
+)
+
+// SyncExt is the suffix of the file beside a networked log that keeps
+// its sync state (syncState): which server it mirrors and how far it
+// has caught up.
+const SyncExt = ".sync.json"
+
+// SyncPath is the sync state file of a log.
+func SyncPath(logPath string) string { return logPath + SyncExt }
+
+// IsNetworkLog reports whether a log is a copy of a network server's log.
+func IsNetworkLog(logPath string) bool {
+	_, err := os.Stat(SyncPath(logPath))
+	return err == nil
+}
+
+// syncState is what a station remembers about its copy of the server's
+// log. Ordering comes only from the server's sequence numbers, never
+// from clocks: Revs holds the revision (server seq) each QSO is based
+// on, LastSeq the last change seen. See docs/NETWORK.md.
+type syncState struct {
+	Addr  string `json:"addr"`  // server host:port
+	Name  string `json:"name"`  // server name, for display
+	Epoch string `json:"epoch"` // the server log this copies
+	// Client identifies this copy to the server. It stays when the
+	// station ID changes, so the server lists the station once.
+	Client  string           `json:"client"`
+	LastSeq int64            `json:"last_seq"` // 0: never caught up (full digest)
+	Revs    map[string]int64 `json:"revs"`     // GUID → revision
+	// Pending are local changes the server has not acknowledged:
+	// GUID → opPut or opDel.
+	Pending map[string]string `json:"pending"`
+}
+
+const (
+	opPut = "put"
+	opDel = "del"
+)
+
+func loadSyncState(path string) (syncState, error) {
+	var ss syncState
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ss, err
+	}
+	if err := json.Unmarshal(b, &ss); err != nil {
+		return ss, fmt.Errorf("%s: %w", path, err)
+	}
+	if ss.Revs == nil {
+		ss.Revs = map[string]int64{}
+	}
+	if ss.Pending == nil {
+		ss.Pending = map[string]string{}
+	}
+	if ss.Client == "" {
+		ss.Client = newClientID()
+	}
+	return ss, nil
+}
+
+// newClientID makes the random ID of a station's copy of a server log.
+func newClientID() string { return network.NewNonce()[:16] }
+
+func saveSyncState(path string, ss syncState) error {
+	b, err := json.Marshal(ss)
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFile(path, b, 0o644)
+}
+
+// Network link states (NetStatus.State).
+const (
+	NetConnecting = "connecting"
+	NetSyncing    = "syncing"
+	NetOnline     = "online"
+	NetOffline    = "offline" // OFFLINE, or not reachable (Err says why)
+)
+
+// NetStatus is the link's state for the UI.
+type NetStatus struct {
+	State   string `json:"state"`
+	Server  string `json:"server"` // name
+	Addr    string `json:"addr"`
+	Err     string `json:"error,omitempty"`
+	Pending int    `json:"pending"` // local changes not yet acknowledged
+}
+
+// Conflict is a local change the server refused because the QSO had
+// been changed by another station first. The server's version is in
+// the log; Mine is what this station had (nil for a delete).
+type Conflict struct {
+	GUID string    `json:"guid"`
+	Call string    `json:"call"`
+	By   string    `json:"by"` // station whose change won
+	Time time.Time `json:"time"`
+	Mine *qso.QSO  `json:"-"`
+}
+
+// NetLink connects a station's log to a network server: it sends local
+// changes, applies the server's, reconnects when the link drops and
+// keeps the chat and station list.
+type NetLink struct {
+	st       *Station
+	s        *Session
+	syncPath string
+	hello    network.Hello
+
+	mu        sync.Mutex
+	ss        syncState
+	conn      *network.Conn
+	caughtUp  bool            // the catch-up after connecting has been applied
+	inflight  map[string]bool // GUIDs sent, waiting for the ack
+	again     map[string]bool // changed again while in flight
+	status    NetStatus
+	stations  []network.StationInfo
+	chat      []network.ChatMsg
+	conflicts []Conflict
+	online    bool // false after OFFLINE
+	digest    bool // send a full digest on the next connect (SYNCALL)
+	saveTimer *time.Timer
+	lastInfo  network.StationInfo
+	reserved  map[string]int   // serial number reserved per Session.SerialKey
+	asked     map[string]int64 // serial key → request id waiting for the server
+	reqID     int64
+	wake      chan struct{}
+	cancel    context.CancelFunc
+	done      chan struct{}
+}
+
+// maxChat bounds the chat kept in memory.
+const maxChat = 500
+
+// startNetLink starts the link of a networked log.
+func startNetLink(st *Station, ss syncState, h network.Hello) *NetLink {
+	ctx, cancel := context.WithCancel(st.ctx)
+	nl := &NetLink{st: st, s: st.Session, syncPath: SyncPath(st.Session.Store.Path()), hello: h, ss: ss,
+		inflight: map[string]bool{}, again: map[string]bool{}, online: true,
+		reserved: map[string]int{}, asked: map[string]int64{},
+		wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{}),
+		status: NetStatus{State: NetConnecting, Server: ss.Name, Addr: ss.Addr}}
+	st.Session.SetChangeHook(nl.localChange)
+	st.Session.SetSerialSource(nl.serial)
+	go nl.run(ctx)
+	return nl
+}
+
+// Close stops the link and saves the sync state.
+func (nl *NetLink) Close() {
+	nl.s.SetChangeHook(nil)
+	nl.s.SetSerialSource(nil)
+	nl.cancel()
+	<-nl.done
+	nl.mu.Lock()
+	if nl.saveTimer != nil {
+		nl.saveTimer.Stop()
+	}
+	nl.saveLocked()
+	nl.mu.Unlock()
+}
+
+// Status is the link's state.
+func (nl *NetLink) Status() NetStatus {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	st := nl.status
+	st.Pending = len(nl.ss.Pending)
+	return st
+}
+
+// Connected reports whether the link is up and caught up.
+func (nl *NetLink) Connected() bool {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	return nl.conn != nil && nl.caughtUp
+}
+
+// Stations is the server's list of stations.
+func (nl *NetLink) Stations() []network.StationInfo {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	return slices.Clone(nl.stations)
+}
+
+// Chat is the network chat, oldest first.
+func (nl *NetLink) Chat() []network.ChatMsg {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	return slices.Clone(nl.chat)
+}
+
+// Conflicts are the refused local changes, newest last.
+func (nl *NetLink) Conflicts() []Conflict {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	return slices.Clone(nl.conflicts)
+}
+
+// SendChat sends a chat line to one station, or to all with to "".
+func (nl *NetLink) SendChat(to, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	return nl.send(network.Message{Kind: network.KindChat,
+		Chat: []network.ChatMsg{{From: nl.hello.Station, To: strings.ToUpper(strings.TrimSpace(to)), Text: text}}})
+}
+
+// Spot announces a spot through the server, which passes it to its
+// clusters and the other stations.
+func (nl *NetLink) Spot(call string, khz float64, comment string) error {
+	return nl.send(network.Message{Kind: network.KindSpot, Spot: &network.Spot{Call: strings.ToUpper(call),
+		FreqHz: network.HzOf(khz), Spotter: nl.hello.Station, Comment: comment, Source: nl.hello.Station,
+		Time: time.Now().UTC()}})
+}
+
+// ClusterCmd sends a command line to one of the server's cluster nodes
+// ("" is the first).
+func (nl *NetLink) ClusterCmd(node, line string) error {
+	return nl.send(network.Message{Kind: network.KindClusterCmd, Node: node, Text: line})
+}
+
+func (nl *NetLink) send(m network.Message) error {
+	nl.mu.Lock()
+	c := nl.conn
+	nl.mu.Unlock()
+	if c == nil {
+		return errors.New("not connected to the network server")
+	}
+	return c.Send(m)
+}
+
+// SetOnline connects (ONLINE) or disconnects (OFFLINE). Offline, QSOs
+// are still logged here and sent at the next connect.
+func (nl *NetLink) SetOnline(on bool) {
+	nl.mu.Lock()
+	nl.online = on
+	c := nl.conn
+	nl.mu.Unlock()
+	if !on && c != nil {
+		c.Close()
+	}
+	nl.poke()
+}
+
+// Resync compares the whole log with the server's (SYNCALL): QSOs either
+// side lacks or holds an older version of are exchanged.
+func (nl *NetLink) Resync() error {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	if nl.conn == nil {
+		nl.digest = true // on the next connect
+		return errors.New("not connected: the logs are compared when the link is back")
+	}
+	return nl.sendDigestLocked()
+}
+
+// Reapply sends a refused change again, based on the server's current
+// version.
+func (nl *NetLink) Reapply(guid string) error {
+	nl.mu.Lock()
+	i := slices.IndexFunc(nl.conflicts, func(c Conflict) bool { return c.GUID == guid })
+	if i < 0 {
+		nl.mu.Unlock()
+		return fmt.Errorf("no refused change for %s", guid)
+	}
+	c := nl.conflicts[i]
+	nl.conflicts = slices.Delete(nl.conflicts, i, i+1)
+	nl.mu.Unlock()
+	if c.Mine == nil {
+		return nl.s.DeleteGUID(guid)
+	}
+	mine := *c.Mine
+	if cur, ok := nl.s.QSOByGUID(guid); ok {
+		mine.ID = cur.ID
+		return nl.s.Update(&mine)
+	}
+	_, err := nl.s.Merge([]*qso.QSO{&mine})
+	return err
+}
+
+func (nl *NetLink) poke() {
+	select {
+	case nl.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (nl *NetLink) setStatus(state, errText string) {
+	nl.mu.Lock()
+	nl.status.State, nl.status.Err = state, errText
+	nl.mu.Unlock()
+	nl.publish(network.Message{Kind: "state", Text: state})
+}
+
+func (nl *NetLink) publish(m network.Message) { nl.s.Events.Publish(EventNetwork, m) }
+
+func (nl *NetLink) warn(msg string) {
+	log.Print("network: " + msg)
+	nl.s.Events.Publish(EventWarning, msg)
+}
+
+// run keeps the link up until ctx ends.
+func (nl *NetLink) run(ctx context.Context) {
+	defer close(nl.done)
+	backoff := time.Second
+	for ctx.Err() == nil {
+		nl.mu.Lock()
+		on, addr := nl.online, nl.ss.Addr
+		nl.mu.Unlock()
+		if !on {
+			nl.setStatus(NetOffline, "")
+			select {
+			case <-ctx.Done():
+				return
+			case <-nl.wake:
+				continue
+			}
+		}
+		nl.setStatus(NetConnecting, "")
+		c, w, err := network.Dial(ctx, addr, nl.hello)
+		if err == nil {
+			backoff = time.Second
+			err = nl.serve(ctx, c, w)
+			c.Close()
+			nl.mu.Lock()
+			nl.conn, nl.caughtUp = nil, false
+			clear(nl.inflight)
+			clear(nl.again)
+			clear(nl.reserved) // numbers reserved but not logged are skipped
+			clear(nl.asked)
+			nl.mu.Unlock()
+			var rej *network.RejectError
+			if errors.As(err, &rej) || errors.Is(err, errWrongLog) {
+				nl.setStatus(NetOffline, err.Error())
+				nl.warn(err.Error())
+				nl.mu.Lock()
+				nl.online = false // retrying would not help: ONLINE tries again
+				nl.mu.Unlock()
+				continue
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		}
+		nl.setStatus(NetOffline, msg)
+		select {
+		case <-ctx.Done():
+			return
+		case <-nl.wake:
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 10*time.Second)
+	}
+}
+
+// errWrongLog: the server now serves another log than this copy.
+var errWrongLog = errors.New("the server has another log open now; open or join that one instead")
+
+// serve runs one connection until it fails.
+func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message) error {
+	nl.mu.Lock()
+	if nl.ss.Epoch != "" && nl.ss.Epoch != w.Server.Epoch {
+		nl.mu.Unlock()
+		return errWrongLog
+	}
+	nl.ss.Epoch, nl.ss.Name = w.Server.Epoch, w.Server.Name
+	nl.status.Server = w.Server.Name
+	nl.conn, nl.caughtUp = c, false
+	nl.chat = w.Chat
+	nl.stations = w.Stations
+	nl.lastInfo = network.StationInfo{}
+	var err error
+	if nl.digest || nl.ss.LastSeq == 0 {
+		nl.digest = false
+		err = nl.sendDigestLocked()
+	} else {
+		err = c.Send(network.Message{Kind: network.KindResume, Epoch: nl.ss.Epoch, Seq: nl.ss.LastSeq})
+	}
+	nl.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if w.Header != nil {
+		nl.applyHeader(w.Header)
+	}
+	nl.setStatus(NetSyncing, "")
+	go nl.keepAlive(ctx, c)
+	for {
+		m, err := c.Read(network.DeadAfter)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("link lost: %w", err)
+		}
+		nl.handle(m)
+	}
+}
+
+// keepAlive pings and reports station info while c is open.
+func (nl *NetLink) keepAlive(ctx context.Context, c *network.Conn) {
+	ping := time.NewTicker(network.PingInterval)
+	info := time.NewTicker(500 * time.Millisecond)
+	defer ping.Stop()
+	defer info.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			c.Close()
+			return
+		case <-c.Done():
+			return
+		case <-ping.C:
+			c.Send(network.Message{Kind: network.KindPing})
+		case <-info.C:
+			nl.sendInfo(c)
+		}
+	}
+}
+
+// sendInfo reports band, mode, frequency and operator when they changed.
+func (nl *NetLink) sendInfo(c *network.Conn) {
+	in := network.StationInfo{ID: nl.hello.Station, Operator: nl.s.Operator(), Running: nl.st.Running()}
+	if r := nl.st.Radios[0]; r != nil {
+		rs := r.State()
+		in.FreqHz, in.TX, in.Mode = int64(rs.FreqA), rs.TX, rs.Mode.LogMode()
+	} else {
+		in.FreqHz = network.HzOf(nl.s.DefaultFreqKHz())
+	}
+	if b, ok := band.FromKHz(network.KHzOf(in.FreqHz)); ok {
+		in.Band = b.Name
+	}
+	in.QSOs = nl.s.CountBy(nl.hello.Station)
+	nl.mu.Lock()
+	same := in == nl.lastInfo
+	nl.lastInfo = in
+	nl.mu.Unlock()
+	if !same {
+		c.Send(network.Message{Kind: network.KindInfo, Info: &in})
+	}
+}
+
+func (nl *NetLink) sendDigestLocked() error {
+	nl.caughtUp = false
+	var revs []network.RevOf
+	for _, g := range nl.s.GUIDs() {
+		revs = append(revs, network.RevOf{GUID: g, Rev: nl.ss.Revs[g]})
+	}
+	return nl.conn.Send(network.Message{Kind: network.KindDigest, Epoch: nl.ss.Epoch, Revs: revs})
+}
+
+func (nl *NetLink) applyHeader(h map[string]string) {
+	cur := nl.s.Header()
+	for k, v := range h {
+		if cur[k] != v {
+			if err := nl.s.SetHeader(h); err != nil {
+				nl.warn("station data from the server: " + err.Error())
+			}
+			return
+		}
+	}
+}
+
+// handle processes one message from the server.
+func (nl *NetLink) handle(m network.Message) {
+	switch m.Kind {
+	case network.KindCatchUp:
+		nl.catchUp(m)
+	case network.KindAck:
+		nl.ack(m)
+	case network.KindChange:
+		if m.Change != nil {
+			nl.change(*m.Change)
+		}
+	case network.KindConflict:
+		nl.conflict(m)
+	case network.KindHeader:
+		nl.applyHeader(m.Header)
+	case network.KindStations:
+		nl.mu.Lock()
+		nl.stations = m.Stations
+		nl.mu.Unlock()
+		nl.publish(m)
+	case network.KindChat:
+		nl.mu.Lock()
+		nl.chat = append(nl.chat, m.Chat...)
+		if len(nl.chat) > maxChat {
+			nl.chat = slices.Clone(nl.chat[len(nl.chat)-maxChat:])
+		}
+		nl.mu.Unlock()
+		nl.publish(m)
+	case network.KindSpot:
+		if m.Spot != nil {
+			nl.addSpots([]network.Spot{*m.Spot})
+		}
+	case network.KindNumber:
+		nl.mu.Lock()
+		for key, id := range nl.asked {
+			if id == m.ReqID {
+				delete(nl.asked, key)
+				nl.reserved[key] = m.Nr
+			}
+		}
+		nl.mu.Unlock()
+		nl.publish(m)
+	case network.KindClusterLine:
+		nl.s.Events.Publish(EventClusterLine, m.Node+": "+m.Text)
+	}
+}
+
+// catchUp applies the changes after a resume or digest, then sends this
+// station's own pending changes.
+func (nl *NetLink) catchUp(m network.Message) {
+	nl.mu.Lock()
+	nl.applyChangesLocked(m.Changes)
+	for _, g := range m.Want {
+		if _, ok := nl.ss.Pending[g]; !ok {
+			nl.ss.Pending[g] = opPut
+		}
+	}
+	// A QSO the server has never confirmed (logged just before a
+	// crash lost the sync state) is sent as new.
+	for _, g := range nl.s.GUIDs() {
+		if _, known := nl.ss.Revs[g]; !known {
+			if _, ok := nl.ss.Pending[g]; !ok {
+				nl.ss.Pending[g] = opPut
+			}
+		}
+	}
+	nl.ss.LastSeq = max(nl.ss.LastSeq, m.Seq)
+	nl.caughtUp = true
+	for g := range nl.ss.Pending {
+		nl.sendPendingLocked(g)
+	}
+	nl.saveLocked()
+	nl.mu.Unlock()
+	nl.addSpots(m.Spots)
+	nl.setStatus(NetOnline, "")
+}
+
+// addSpots puts spots from the server in the band map: the recent ones
+// when the station connects, then each new one.
+func (nl *NetLink) addSpots(spots []network.Spot) {
+	var last *cluster.Entry
+	for _, sp := range spots {
+		if e := nl.st.BandMap.Add(cluster.Spot{Call: sp.Call, FreqKHz: network.KHzOf(sp.FreqHz), Spotter: sp.Spotter,
+			Comment: sp.Comment, Time: sp.Time, Source: sp.Source, Skimmer: sp.Skimmer, SNR: sp.SNR, WPM: sp.WPM}); e != nil {
+			last = e
+		}
+	}
+	if last != nil {
+		nl.s.Events.Publish(EventSpot, last) // one refresh for the lot
+	}
+}
+
+// applyChangesLocked applies server changes, skipping QSOs with a local
+// change still pending: the server answers that change with a conflict
+// (carrying its version) or accepts it.
+func (nl *NetLink) applyChangesLocked(cs []network.Change) {
+	var put []*qso.QSO
+	var del []string
+	for _, c := range cs {
+		if _, pending := nl.ss.Pending[c.GUID]; pending {
+			continue
+		}
+		if c.Del {
+			del = append(del, c.GUID)
+			delete(nl.ss.Revs, c.GUID)
+			continue
+		}
+		if c.QSO != nil {
+			put = append(put, c.QSO.QSO())
+			nl.ss.Revs[c.GUID] = c.Seq
+		}
+	}
+	if len(put)+len(del) > 0 {
+		if err := nl.s.ApplyRemote(put, del); err != nil {
+			nl.warn("applying the server's changes: " + err.Error())
+		}
+	}
+}
+
+// seqLocked advances LastSeq; a gap (a change missed) asks for a resume.
+// It reports whether seq is the next one.
+func (nl *NetLink) seqLocked(seq int64) bool {
+	switch {
+	case seq <= nl.ss.LastSeq:
+		return false // seen already
+	case seq == nl.ss.LastSeq+1:
+		nl.ss.LastSeq = seq
+		return true
+	}
+	if nl.caughtUp && nl.conn != nil {
+		nl.caughtUp = false // ignore changes until the catch-up
+		nl.conn.Send(network.Message{Kind: network.KindResume, Epoch: nl.ss.Epoch, Seq: nl.ss.LastSeq})
+	}
+	return false
+}
+
+func (nl *NetLink) ack(m network.Message) {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	g := m.GUID
+	if m.Seq > 0 && nl.caughtUp {
+		nl.seqLocked(m.Seq)
+	}
+	op := nl.ss.Pending[g]
+	delete(nl.inflight, g)
+	if op == opDel {
+		delete(nl.ss.Revs, g)
+	} else if m.Rev > 0 {
+		nl.ss.Revs[g] = m.Rev
+	}
+	if nl.again[g] {
+		delete(nl.again, g)
+		nl.sendPendingLocked(g)
+	} else {
+		delete(nl.ss.Pending, g)
+	}
+	nl.scheduleSaveLocked()
+}
+
+func (nl *NetLink) change(c network.Change) {
+	nl.mu.Lock()
+	if !nl.caughtUp || !nl.seqLocked(c.Seq) {
+		nl.mu.Unlock()
+		return
+	}
+	nl.applyChangesLocked([]network.Change{c})
+	nl.scheduleSaveLocked()
+	nl.mu.Unlock()
+}
+
+func (nl *NetLink) conflict(m network.Message) {
+	nl.mu.Lock()
+	g := m.GUID
+	delete(nl.inflight, g)
+	delete(nl.again, g)
+	delete(nl.ss.Pending, g)
+	var mine *qso.QSO
+	if q, ok := nl.s.QSOByGUID(g); ok {
+		mine = &q
+	}
+	call, by := "", ""
+	if m.Change != nil {
+		by = m.Change.By
+		if m.Change.QSO != nil {
+			call = m.Change.QSO.Call
+		}
+		nl.applyChangesLocked([]network.Change{*m.Change})
+		if m.Change.Del {
+			nl.ss.Revs[g] = m.Rev // a re-applied edit brings it back
+		}
+	}
+	if call == "" && mine != nil {
+		call = mine.Call
+	}
+	nl.conflicts = append(nl.conflicts, Conflict{GUID: g, Call: call, By: by, Time: time.Now().UTC(), Mine: mine})
+	nl.saveLocked()
+	nl.mu.Unlock()
+	what := "changed"
+	if m.Change != nil && m.Change.Del {
+		what = "deleted"
+	}
+	nl.warn(fmt.Sprintf("%s was %s at %s first; your change was not applied (Network window: Re-apply)", call, what, orElse(by, "another station")))
+}
+
+func orElse(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// serial is the session's serial number source: the number the server
+// reserved for this station, asked for when there is none (the log's
+// own count is used until it arrives, and offline).
+func (nl *NetLink) serial(bandName, mode string) (int, bool) {
+	key := nl.s.SerialKey(bandName, mode)
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	if n, ok := nl.reserved[key]; ok {
+		return n, true
+	}
+	nl.askSerialLocked(key, bandName, mode)
+	return 0, false
+}
+
+// HasSerial reports whether a number is reserved for band and mode.
+func (nl *NetLink) HasSerial(bandName, mode string) bool {
+	key := nl.s.SerialKey(bandName, mode)
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	_, ok := nl.reserved[key]
+	return ok
+}
+
+func (nl *NetLink) askSerialLocked(key, bandName, mode string) {
+	if _, waiting := nl.asked[key]; waiting || nl.conn == nil || !nl.caughtUp {
+		return
+	}
+	nl.reqID++
+	if nl.conn.Send(network.Message{Kind: network.KindNumberReq, Band: bandName, Mode: mode, ReqID: nl.reqID}) == nil {
+		nl.asked[key] = nl.reqID
+	}
+}
+
+// localChange is the session's change hook.
+func (nl *NetLink) localChange(c LocalChange) {
+	for _, q := range c.Put {
+		// A QSO logged with the reserved number uses it up: reserve
+		// the next one now, so it is there before the next exchange.
+		key := nl.s.SerialKey(q.Band, q.Mode)
+		nl.mu.Lock()
+		if n, ok := nl.reserved[key]; ok && n == q.Nr {
+			delete(nl.reserved, key)
+			nl.askSerialLocked(key, q.Band, q.Mode)
+		}
+		nl.mu.Unlock()
+	}
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	for _, q := range c.Put {
+		nl.ss.Pending[q.GUID] = opPut
+		nl.sendPendingLocked(q.GUID)
+	}
+	for _, g := range c.Del {
+		nl.ss.Pending[g] = opDel
+		nl.sendPendingLocked(g)
+	}
+	nl.saveLocked() // at once: a local change must survive a crash
+}
+
+// sendPendingLocked sends the pending change of a QSO, unless one is in
+// flight already (then it is sent again after the ack, based on the new
+// revision).
+func (nl *NetLink) sendPendingLocked(g string) {
+	if nl.conn == nil || !nl.caughtUp {
+		return
+	}
+	if nl.inflight[g] {
+		nl.again[g] = true
+		return
+	}
+	m := network.Message{Kind: network.KindDel, GUID: g, BaseRev: nl.ss.Revs[g]}
+	if nl.ss.Pending[g] == opPut {
+		q, ok := nl.s.QSOByGUID(g)
+		if !ok {
+			nl.ss.Pending[g] = opDel // deleted since
+		} else {
+			m = network.Message{Kind: network.KindPut, GUID: g, QSO: network.ToWire(&q), BaseRev: nl.ss.Revs[g]}
+		}
+	}
+	if nl.conn.Send(m) == nil {
+		nl.inflight[g] = true
+	}
+}
+
+// scheduleSaveLocked saves the sync state within a second: acknowledged
+// changes need not be written one by one, since a lost update is only
+// fetched again on resume.
+func (nl *NetLink) scheduleSaveLocked() {
+	if nl.saveTimer != nil {
+		return
+	}
+	nl.saveTimer = time.AfterFunc(time.Second, func() {
+		nl.mu.Lock()
+		nl.saveTimer = nil
+		nl.saveLocked()
+		nl.mu.Unlock()
+	})
+}
+
+func (nl *NetLink) saveLocked() {
+	if err := saveSyncState(nl.syncPath, nl.ss); err != nil {
+		log.Printf("network: saving %s: %v", nl.syncPath, err)
+	}
+}

@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"path/filepath"
 	"time"
 
@@ -74,32 +73,29 @@ func (v *logView) runCommand(c app.Command) {
 	case app.CmdSelfSpot:
 		v.selfSpot()
 	case app.CmdOnline:
-		if u.Manager.Settings().Network.Mode == "off" {
-			status("choose server or client mode to go online")
-			settings("Network")
-		} else {
-			status("network is on")
-		}
-	case app.CmdOffline:
-		cfg := u.Manager.Settings()
-		cfg.Network.Mode = "off"
-		if err := u.Manager.SetSettings(cfg); err != nil {
-			u.showError(err)
+		if v.st.Net == nil {
+			u.connectDialog()
 			return
 		}
-		u.showLog()
-		u.view.entry.setStatus("network off")
+		v.st.Net.SetOnline(true)
+		status("connecting to the network server")
+	case app.CmdOffline:
+		if v.st.Net == nil {
+			status("this log is not on a network server")
+			return
+		}
+		v.st.Net.SetOnline(false)
+		status("offline: QSOs are kept here and sent when you go ONLINE")
 	case app.CmdSyncAll:
-		n, err := v.st.BroadcastLog()
-		if err != nil {
+		if err := v.st.Resync(); err != nil {
 			status(err.Error())
 			return
 		}
-		status(fmt.Sprintf("sent %d QSOs to the network", n))
+		status("comparing the log with the server")
 	case app.CmdSettings:
 		settings("")
 	case app.CmdNetwork:
-		settings("Network")
+		u.connectDialog()
 	case app.CmdKeyer:
 		settings("Keyer")
 	case app.CmdMessages:

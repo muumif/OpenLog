@@ -27,11 +27,11 @@ that every command is listed here.
 | `ESM` | turn Enter sends messages on or off |
 | `REPEAT` | turn the repeating CQ on or off |
 | `SELFSPOT` | spot myself on the cluster |
-| `ONLINE` | connect to the network |
-| `OFFLINE` | leave the network |
-| `SYNCALL` | send every QSO to the network |
+| `ONLINE` | connect to the network server again (or choose one) |
+| `OFFLINE` | disconnect from the network server; QSOs are kept and sent later |
+| `SYNCALL` | compare the whole log with the network server's |
 | `SETTINGS` | open the settings |
-| `NETWORK` | open the network settings |
+| `NETWORK` | connect to a network server |
 | `KEYER` | open the keyer settings |
 | `MESSAGES` | edit the function key messages |
 | `RECONNECT` | reconnect radios, keyer and other hardware |

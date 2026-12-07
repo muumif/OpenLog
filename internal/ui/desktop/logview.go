@@ -278,8 +278,10 @@ func (v *logView) handle(ev app.Event) {
 		case *network.Message:
 			m = *d
 		}
-		if m.Kind == network.KindText {
-			v.entry.setStatus(m.From + ": " + m.Text)
+		if m.Kind == network.KindChat {
+			for _, c := range m.Chat {
+				v.entry.setStatus(c.From + ": " + c.Text)
+			}
 		}
 		v.later("network", v.network.refresh)
 	case app.EventWarning:

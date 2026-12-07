@@ -441,6 +441,31 @@ func (s *Store) SaveCalc(qsos []*qso.QSO) error {
 	})
 }
 
+// UpdateCalc replaces the calc rows of some QSOs (those whose score
+// changed), leaving the others.
+func (s *Store) UpdateCalc(qsos []*qso.QSO) error {
+	return s.tx(func(tx *sql.Tx) error {
+		ids := make([]any, len(qsos))
+		for i, q := range qsos {
+			ids[i] = q.ID
+		}
+		if err := deleteIDs(tx, "qsodatacalc", ids); err != nil {
+			return err
+		}
+		st, err := tx.Prepare(insertCalc)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, q := range qsos {
+			if err := execCalc(st, q); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Delete removes a QSO.
 func (s *Store) Delete(id int) error {
 	return s.tx(func(tx *sql.Tx) error {

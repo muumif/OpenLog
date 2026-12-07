@@ -345,7 +345,7 @@ async function refreshBandmap() {
 
 async function refreshNetwork() {
   const st = await api("GET", "/api/network");
-  $("network").innerHTML = st.length ? "<table>" + st.map((s) => `<tr><td>${s.id}</td><td>${s.operator}</td><td>${s.band}</td><td>${s.mode}</td><td>${s.tx ? "TX" : ""}</td></tr>`).join("") + "</table>" : "Not networked";
+  $("network").innerHTML = st.length ? "<table>" + st.map((s) => `<tr><td>${s.id}</td><td>${s.op}</td><td>${s.band}</td><td>${s.mode}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td></tr>`).join("") + "</table>" : "Not on a network server (join one from the desktop program)";
 }
 
 // ---------- world map ----------
@@ -577,7 +577,7 @@ function connectEvents() {
       case "spot": refreshBandmap(); break;
       case "ownspot": worldMapLater(); break;
       case "cluster_line": { const p = $("cluster"); p.textContent += ev.data + "\n"; p.scrollTop = p.scrollHeight; break; }
-      case "network": if (ev.data.kind === "text") setStatus(`${ev.data.from}: ${ev.data.text}`); refreshNetwork(); break;
+      case "network": if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`); refreshNetwork(); break;
       case "warning": setStatus(ev.data); break;
     }
   };
@@ -599,7 +599,6 @@ const settingsEnums = {
   "keyer.paddle": ["Iambic A", "Iambic B", "Ultimatic", "Bug"],
   "so2r.type": ["none", "otrsp"],
   "rotator.type": ["none", "pstrotator", "gs232"],
-  "network.mode": ["off", "server", "client"],
   "lookup.service": ["none", "qrz", "hamqth"],
 };
 // Kept by the log chooser, not edited here.

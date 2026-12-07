@@ -1,0 +1,35 @@
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #6b7280; --border: #d9dde3;
+  --accent: #1f6feb; --bad: #b42318; --good: #067647; --header: #102a43; --header-text: #f0f4f8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1419; --panel: #171d24; --text: #e6e9ee; --muted: #9aa4b2; --border: #2a323c;
+    --accent: #58a6ff; --bad: #ff7b72; --good: #3fb950; --header: #0b1d30; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+header { display: flex; gap: 16px; align-items: center; padding: 8px 16px; background: var(--header); color: var(--header-text); flex-wrap: wrap; }
+header button { margin-left: auto; }
+.badge { padding: 2px 8px; border-radius: 4px; background: var(--muted); color: #fff; font-size: 12px; }
+.badge.on { background: var(--good); }
+main { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; padding: 12px 16px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; overflow: auto; }
+.panel.wide { grid-column: 1 / -1; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+h3 { font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); }
+label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+input, select, button { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text); }
+button { cursor: pointer; }
+input.up { text-transform: uppercase; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: end; }
+.grid .wide { grid-column: 1 / -1; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+table { border-collapse: collapse; width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
+th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+tr.off td { color: var(--muted); }
+pre.out { font-family: ui-monospace, monospace; font-size: 12px; height: 220px; overflow: auto; margin: 6px 0; padding: 6px; border: 1px solid var(--border); border-radius: 4px; white-space: pre-wrap; }
+.status { color: var(--bad); padding: 0 16px; min-height: 1.2em; }
+.connected { color: var(--good); }
+.reconnecting, .connecting { color: var(--bad); }
+footer { color: var(--muted); font-size: 12px; padding: 8px 16px; }

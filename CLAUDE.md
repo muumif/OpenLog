@@ -11,6 +11,7 @@ definitions CC BY 4.0 (`contests/LICENSE`).
 - `docs/FEATURES.md` — every feature with status (done / partial / not done + why). Keep it current.
 - `docs/COMMANDS.md` — call-field commands and message placeholders, what each does. Keep it current.
 - `docs/UI-DESIGN.md` — styling, fonts, colours and layout rules for new widgets, windows and dialogs. Follow it and keep it current.
+- `docs/NETWORK.md` — multi-op network: server programs, protocol, ordering by server seq, files, ports, security limits. Keep it current when a message kind or sync rule changes.
 - `README.md` — user-facing build and run instructions.
 
 ## Commands
@@ -25,6 +26,8 @@ OPENLOG_SCREENSHOTS=/some/dir go test ./internal/ui/desktop/   # saves chooser/l
 ./scripts/build-windows.sh         # on Windows (Git Bash/MSYS2, MinGW-w64 + NSIS): build/OpenLog-VERSION-windows-amd64-setup.exe
 ./scripts/version.sh               # prints version.Number; the build scripts use it as VERSION
 go build -o openlog ./cmd/openlog      # CLI + browser UI
+go run ./cmd/openlog-server            # network server, headless (CGO off); admin page http://127.0.0.1:8074
+go run ./cmd/openlog-server-desktop    # network server with a window
 ./openlog validate                   # all contest definitions must compile: "22 definitions checked, 0 with errors"
 ./openlog update                     # download the reference files now
 go run ./scripts/mklicenses -o THIRD_PARTY_LICENSES.txt   # licences of everything linked (build scripts ship it)
@@ -39,8 +42,9 @@ The linker warning `ignoring duplicate libraries: '-lobjc'` from Fyne is harmles
 |---|---|
 | `cmd/openlog-desktop` | native desktop app (Fyne) — the main front end |
 | `cmd/openlog` | CLI (`contests new run score export import validate update`) and browser UI (`run`) |
+| `cmd/openlog-server`, `cmd/openlog-server-desktop` | multi-op network server: headless with web admin page, and with a Fyne window; config `server.json` |
 | `contests` | OpenLog's own contest definitions (`*.yaml`, CC BY 4.0, built in via go:embed); format in `docs/CONTEST-FORMAT.md`, overview in `docs/CONTEST-FILES.md` |
-| `internal/app` | `Session` (open log + rules), `Station` (hardware/services), `Manager` (open/create/switch logs, settings), event `Bus` |
+| `internal/app` | `Session` (open log + rules), `Station` (hardware/services), `Manager` (open/create/switch logs, settings, `Join` a server), `NetLink` (a station's link to the server, `.sync.json`), event `Bus` |
 | `internal/contest`, `contest/expr` | contest definitions: YAML loader lowered into the key=value model (`yaml.go`, `lower.go`), expr-lang programs (`exprlang.go`), key=value engine model, predicates, .NET regex fallback, `_FX` expressions; `Library` (built-in + user YAML, aliases) |
 | `internal/refdata` | downloads the country files and MASTER.SCP (missing: at start, blocking; older than a week: background) |
 | `internal/band` | built-in band plan (`DefaultPlan`): segments, mode from frequency, default frequencies |
@@ -48,12 +52,14 @@ The linker warning `ignoring duplicate libraries: '-lobjc'` from Fyne is harmles
 | `internal/logstore` | logs: `.opl`, and `.dxn`/`.dxl` opened as copies; same SQLite schema v7 |
 | `internal/export` | Cabrillo, ADIF, text, CSV, EDI, summary (+ Cabrillo/ADIF import) |
 | `internal/radio keyer so2r rotator antenna audio transport` | station hardware |
-| `internal/cluster network livescore lookup stats solar` | networking/services (`solar`: N0NBH solar-terrestrial feed, `Manager.Solar`) |
+| `internal/cluster network livescore lookup stats solar` | networking/services (`network`: multi-op protocol, `Conn`, handshake, discovery, N1MM broadcasts; `solar`: N0NBH solar-terrestrial feed, `Manager.Solar`) |
+| `internal/server` | network server engine: master log `Session`, journal (`.journal.jsonl`, seq/rev), stations, clusters, chat, serial numbers, `server.json` |
 | `internal/version`, `internal/update` | `version.Number`, the one place the version is set; the update check (GitHub's latest release, semver compare), used through `Manager.CheckUpdate` |
 | `internal/httpx`, `internal/fsutil` | shared HTTP GET/POST with timeout, status check and size limit (`httpx.Request`); atomic file writes and copies (temp file + rename) |
 | `internal/geo`, `internal/worldmap` | locators, QRB, sun position (NOAA Solar Calculator algorithm) and terminator; world map / gray line renderer (per-pixel sun elevation) drawing embedded Natural Earth outlines (`earth.bin.gz`, rebuilt by `scripts/mkearth`) |
 | `internal/ui/desktop` | Fyne UI: chooser, log view (`logview.go`), movable windows (`windows.go`), log/entry columns (`columns.go`, `logtable.go`, `entryline.go`), call-field commands (`commands.go`), panels, menus, dialogs, settings |
 | `internal/ui/web` | browser UI: `Shell` (chooser/settings API) wraps `Server` (per-log API + /ws); static files embedded |
+| `internal/ui/serverweb`, `internal/ui/serverdesktop` | the network server's web admin page and window; both only present `internal/server` |
 | `internal/ui/icon` | app icon drawn in code (used by window and `scripts/mkicon`) |
 
 Front ends only present; logging logic belongs in `internal/app` and below, so
@@ -158,7 +164,14 @@ skips. Only tag or push when asked.
   moves them in and out on Load/Save). A new password setting gets an account
   there and is blanked in `write`. Tests get an in-memory store automatically.
 - **Browser UI security.** `Shell` rejects cross-origin requests and non-IP/localhost
-  `Host` headers; keep that when adding endpoints.
+  `Host` headers (`web.LocalRequest`, also used by the server's admin page); keep
+  that when adding endpoints.
+- **Multi-op network.** The server orders changes by its own sequence numbers
+  (`seq`, a QSO's `rev`); never compare client clocks or `Timestamp`. Every
+  change carries the `base` rev it was made from; a mismatch is a conflict.
+  Frequencies travel as whole Hz (`network.HzOf`). The journal is a file beside
+  the log, never a table (schema stays as is). `Session` hands out copies of
+  QSOs; compare QSOs by ID or GUID, not by pointer.
 - Style: small packages, doc comment on every exported identifier and on
   non-obvious unexported ones, table-driven tests against the real contest data
   where possible. `gofmt`, `go vet` clean.

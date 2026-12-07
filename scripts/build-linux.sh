@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds "build/openlog-VERSION-linux-ARCH", a Linux bundle: the desktop
-# app and the command line (contest definitions and band plan built in;
+# app, the command line and the multi-op network server (openlog-server,
+# headless with a web admin page; openlog-server-desktop, its window)
+# (contest definitions and band plan built in;
 # the country files and call database are downloaded on first start), an
 # icon, a .desktop entry, install.sh, LICENSE and THIRD_PARTY_LICENSES.txt
 # (scripts/mklicenses). Run it on Linux (Fyne needs cgo;
@@ -120,9 +122,13 @@ CGO_ENABLED=1 go build -trimpath -tags "$TAGS" -ldflags "-s -w" -o "$OUT/openlog
 echo "building command line"
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$OUT/openlog" ./cmd/openlog
 
+echo "building network server"
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$OUT/openlog-server" ./cmd/openlog-server
+CGO_ENABLED=1 go build -trimpath -tags "$TAGS" -ldflags "-s -w" -o "$OUT/openlog-server-desktop" ./cmd/openlog-server-desktop
+
 echo "collecting licences"
 cp LICENSE "$OUT/LICENSE"
-GOFLAGS="-tags=$TAGS" go run ./scripts/mklicenses -o "$OUT/THIRD_PARTY_LICENSES.txt" ./cmd/openlog-desktop ./cmd/openlog
+GOFLAGS="-tags=$TAGS" go run ./scripts/mklicenses -o "$OUT/THIRD_PARTY_LICENSES.txt" ./cmd/openlog-desktop ./cmd/openlog ./cmd/openlog-server ./cmd/openlog-server-desktop
 
 echo "making icons"
 for s in 64 128 256 512; do
@@ -140,6 +146,19 @@ Icon=$ID
 Terminal=false
 Categories=Network;HamRadio;
 Keywords=contest;logger;ham;radio;cabrillo;adif;
+DESKTOP
+
+cat > "$OUT/$ID.server.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=$NAME Server
+GenericName=Contest log server
+Comment=Multi-op network server for OpenLog
+Exec=openlog-server-desktop
+Icon=$ID
+Terminal=false
+Categories=Network;HamRadio;
+Keywords=contest;logger;ham;radio;multi-op;network;server;
 DESKTOP
 
 # install.sh copies the bundle to PREFIX/lib/openlog and links the binaries
@@ -164,7 +183,7 @@ refresh() {
 
 if [ "${1:-}" = --uninstall ]; then
 	rm -rf "$LIB"
-	rm -f "$BIN/openlog-desktop" "$BIN/openlog" "$APPS/$ID.desktop"
+	rm -f "$BIN/openlog-desktop" "$BIN/openlog" "$BIN/openlog-server" "$BIN/openlog-server-desktop" "$APPS/$ID.desktop" "$APPS/$ID.server.desktop"
 	for s in 64 128 256 512; do rm -f "$ICONS/${s}x$s/apps/$ID.png"; done
 	refresh
 	echo "removed OpenLog from $PREFIX (settings and logs are kept)"
@@ -173,10 +192,12 @@ fi
 
 rm -rf "$LIB"
 mkdir -p "$LIB" "$BIN" "$APPS"
-cp openlog-desktop openlog LICENSE THIRD_PARTY_LICENSES.txt "$LIB/"
-ln -sf "$LIB/openlog-desktop" "$BIN/openlog-desktop"
-ln -sf "$LIB/openlog" "$BIN/openlog"
+cp openlog-desktop openlog openlog-server openlog-server-desktop LICENSE THIRD_PARTY_LICENSES.txt "$LIB/"
+for b in openlog-desktop openlog openlog-server openlog-server-desktop; do
+	ln -sf "$LIB/$b" "$BIN/$b"
+done
 sed "s|^Exec=.*|Exec=$BIN/openlog-desktop|" "$ID.desktop" > "$APPS/$ID.desktop"
+sed "s|^Exec=.*|Exec=$BIN/openlog-server-desktop|" "$ID.server.desktop" > "$APPS/$ID.server.desktop"
 for s in 64 128 256 512; do
 	mkdir -p "$ICONS/${s}x$s/apps"
 	cp "icon-$s.png" "$ICONS/${s}x$s/apps/$ID.png"
@@ -204,10 +225,11 @@ if [ "${DEB:-}" = 1 ]; then
 	ROOT="$(mktemp -d)"
 	trap 'rm -rf "$ROOT"' EXIT
 	mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/lib/openlog" "$ROOT/usr/bin" "$ROOT/usr/share/applications" "$ROOT/usr/share/doc/openlog"
-	cp "$OUT/openlog-desktop" "$OUT/openlog" "$OUT/LICENSE" "$OUT/THIRD_PARTY_LICENSES.txt" "$ROOT/usr/lib/openlog/"
-	ln -s ../lib/openlog/openlog-desktop "$ROOT/usr/bin/openlog-desktop"
-	ln -s ../lib/openlog/openlog "$ROOT/usr/bin/openlog"
-	cp "$OUT/$ID.desktop" "$ROOT/usr/share/applications/"
+	cp "$OUT/openlog-desktop" "$OUT/openlog" "$OUT/openlog-server" "$OUT/openlog-server-desktop" "$OUT/LICENSE" "$OUT/THIRD_PARTY_LICENSES.txt" "$ROOT/usr/lib/openlog/"
+	for b in openlog-desktop openlog openlog-server openlog-server-desktop; do
+		ln -s "../lib/openlog/$b" "$ROOT/usr/bin/$b"
+	done
+	cp "$OUT/$ID.desktop" "$OUT/$ID.server.desktop" "$ROOT/usr/share/applications/"
 	for s in 64 128 256 512; do
 		mkdir -p "$ROOT/usr/share/icons/hicolor/${s}x$s/apps"
 		cp "$OUT/icon-$s.png" "$ROOT/usr/share/icons/hicolor/${s}x$s/apps/$ID.png"
@@ -240,7 +262,9 @@ Description: ham radio contest logger
  OpenLog logs ham radio contests: entry line with check partials, dupe
  and multiplier checking, live score, band map, DX cluster, CAT radio
  control, CW keying and Cabrillo/ADIF export. Run openlog-desktop, or
- openlog for the command line and browser interface.
+ openlog for the command line and browser interface. For multi-op
+ stations, openlog-server (headless, web admin page) or
+ openlog-server-desktop keeps the shared log, DX cluster spots and chat.
 CONTROL
 	DEBFILE="build/openlog_${VERSION}_$DEBARCH.deb"
 	dpkg-deb --root-owner-group --build "$ROOT" "$DEBFILE" >/dev/null
