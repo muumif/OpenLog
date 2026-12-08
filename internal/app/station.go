@@ -146,7 +146,11 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 	case !errors.Is(netErr, os.ErrNotExist):
 		warn("network: %v", netErr)
 	}
-	// A networked station gets its spots from the server's clusters.
+	// A networked station gets its spots from the server's clusters,
+	// filtered there.
+	if st.Net == nil {
+		st.BandMap.SetFilter(cfg.Cluster.HideModes)
+	}
 	if st.Net == nil && cfg.Cluster.AutoConnect && cfg.Cluster.Node != "" {
 		if err := st.ConnectCluster(cfg.Cluster.Node); err != nil {
 			warn("cluster: %v", err)

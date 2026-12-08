@@ -67,6 +67,14 @@
       <datalist id="nodeList"></datalist>
       <input id="clusterLogin" class="up" placeholder="login call (default: log call)" size="16">
       <button>Add cluster</button>
+      <details id="spotMenu" class="menu">
+        <summary id="spotModesText" title="Cluster settings">⚙ Spots</summary>
+        <div class="menu-body">
+          <div class="muted">Pass on spots in these modes</div>
+          <div id="spotModes"></div>
+          <button type="button" id="spotModesAll">Pass on spots of all modes</button>
+        </div>
+      </details>
     </form>
     <pre id="clusterOut" class="out"></pre>
     <form id="clusterCmd" class="row"><select id="cmdNode"></select><input id="cmdLine" placeholder="command, e.g. SH/DX 20" size="40"><button>Send</button></form>

@@ -341,7 +341,7 @@ async function refreshMults() {
 
 async function refreshBandmap() {
   const b = state.bmBand || (state.radio && state.radio.band) || (state.contest.bands || [])[0] || "20";
-  const spots = await api("GET", "/api/bandmap?band=" + encodeURIComponent(b));
+  const spots = await api("GET", "/api/bandmap?band=" + encodeURIComponent(b) + "&sort=" + encodeURIComponent(state.bmSort || ""));
   const el = $("bandmap");
   el.innerHTML = "";
   for (const s of spots) {
@@ -352,6 +352,36 @@ async function refreshBandmap() {
     el.appendChild(d);
   }
 }
+
+// bandmapMenu is the band map's right-click menu: its order and which
+// modes it shows, as in the desktop. A networked log's spots are
+// filtered on the server.
+async function bandmapMenu(e) {
+  e.preventDefault();
+  let f;
+  try { f = await api("GET", "/api/app/bandmap"); } catch (x) { setStatus(x.message); return; }
+  const menu = $("ctxMenu");
+  menu.innerHTML = '<div class="note">Sort by</div>' +
+    f.sorts.map((o) => `<label class="check"><input type="radio" name="bmSort" value="${o.id}"${o.id === f.sort ? " checked" : ""}>${o.label}</label>`).join("") + "<hr>" +
+    (f.networked ? '<div class="note">Spot modes are chosen on the network server</div>' :
+      f.modes.map((m) => `<label class="check"><input type="checkbox" data-mode="${m.id}"${f.hide.includes(m.id) ? "" : " checked"}>Show ${m.label}</label>`).join("") +
+      `<hr><button type="button" data-all="1"${f.hide.length ? "" : " disabled"}>Show all modes</button>`);
+  const save = async (opts) => {
+    try { state.bmSort = (await api("PUT", "/api/app/bandmap", opts)).sort; } catch (x) { setStatus(x.message); }
+    menu.hidden = true;
+    refreshBandmap();
+  };
+  menu.onchange = (ev) => save(ev.target.name === "bmSort" ? { sort: ev.target.value } :
+    { hide: [...menu.querySelectorAll("input[data-mode]")].filter((i) => !i.checked).map((i) => i.dataset.mode) });
+  menu.onclick = (ev) => { if (ev.target.dataset.all) save({ hide: [] }); };
+  menu.hidden = false;
+  menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 4) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 4) + "px";
+}
+
+// Clicking elsewhere or Escape closes the context menu.
+document.addEventListener("mousedown", (e) => { if (!$("ctxMenu").contains(e.target)) $("ctxMenu").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("ctxMenu").hidden = true; });
 
 async function refreshNetwork() {
   const st = await api("GET", "/api/network");
@@ -880,6 +910,8 @@ async function initLog() {
   if (s.freq) $("freq").value = s.freq.toFixed(1); // without a radio the band comes from here
   $("bmBand").innerHTML = '<option value="">radio</option>' + (s.contest.bands || []).map((b) => `<option>${b}</option>`).join("");
   $("bmBand").onchange = () => { state.bmBand = $("bmBand").value; refreshBandmap(); };
+  $("bandmap").closest("section").oncontextmenu = bandmapMenu;
+  api("GET", "/api/app/bandmap").then((o) => { state.bmSort = o.sort; refreshBandmap(); }, () => {});
   $("opmode").textContent = state.running ? "RUN" : "S&P";
   $("opmode").onclick = () => setRunning(!state.running);
   $("call").addEventListener("input", () => { clearTimeout(state.checkTimer); state.checkTimer = setTimeout(check, 150); });

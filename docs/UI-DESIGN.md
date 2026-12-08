@@ -221,7 +221,15 @@ v.wm.add(winWorldMap, "World map", 14, v.worldMap.content, rect{0.3, 0, side - 0
   `v.wm.byID[id].win != nil`), and use `onOpen` to redraw when it opens.
 - Options of a window go in a right-click context menu
   (`TappedSecondary` → `widget.ShowPopUpMenuAtPosition`), with check
-  marks for the current choices, saved in `config.Settings`.
+  marks for the current choices, saved in `config.Settings`. Fyne
+  delivers a right-click only to the deepest widget under the mouse that
+  takes clicks, focus or mouse events of any kind; if that widget has no
+  `TappedSecondary`, nothing happens (a wrapper around it never hears
+  it). So the widgets the operator clicks must take it themselves: the
+  band map's rows (`spotRow`) and its list (`spotList`, since a list
+  takes focus). Test with `clickTarget` (`desktop_test.go`), which picks
+  the target as the real driver does; the test driver does not. The
+  browser UI shows the same choices in `#ctxMenu` on `contextmenu`.
 
 ### Dialogs
 

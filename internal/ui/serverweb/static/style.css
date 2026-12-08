@@ -43,4 +43,9 @@ pre.out { font-family: ui-monospace, monospace; font-size: 12px; height: 220px; 
 .status { color: var(--bad); padding: 0 16px; min-height: 1.2em; }
 .connected { color: var(--good); }
 .reconnecting, .connecting { color: var(--bad); }
+details.menu { position: relative; }
+details.menu summary { list-style: none; cursor: pointer; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; }
+details.menu summary::-webkit-details-marker { display: none; }
+details.menu .menu-body { position: absolute; right: 0; z-index: 5; margin-top: 4px; padding: 8px 10px; min-width: 240px;
+  display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.15); }
 footer { color: var(--muted); font-size: 12px; padding: 8px 16px; }

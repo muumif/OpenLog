@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/muumif/openlog/internal/calendar"
+	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/fsutil"
@@ -384,6 +385,32 @@ func (m *Manager) UpdateSettings(change func(*config.Settings)) error {
 	defer m.mu.Unlock()
 	change(&m.cfg)
 	return config.Save(m.SettingsPath, m.cfg)
+}
+
+// SetSpotFilter saves the mode groups (cluster.Modes) the band map
+// leaves out and applies them to the open log's band map at once. A
+// station on a network server is not filtered: the server's spot
+// filter decides its spots.
+func (m *Manager) SetSpotFilter(hide []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg.Cluster.HideModes = cluster.CleanModes(hide)
+	if m.station != nil && m.station.Net == nil {
+		m.station.BandMap.SetFilter(m.cfg.Cluster.HideModes)
+	}
+	return config.Save(m.SettingsPath, m.cfg)
+}
+
+// SetBandMapSort saves the band map's order.
+func (m *Manager) SetBandMapSort(order cluster.SortBy) error {
+	return m.UpdateSettings(func(s *config.Settings) { s.Cluster.Sort = order.String() })
+}
+
+// BandMapSort is the band map's order from the settings.
+func (m *Manager) BandMapSort() cluster.SortBy {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return cluster.ParseSort(m.cfg.Cluster.Sort)
 }
 
 // Recent returns the recent logs that still exist.

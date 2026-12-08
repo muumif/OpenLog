@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -347,7 +348,7 @@ func (p *multsPanel) refresh() {
 type bandmapPanel struct {
 	v       *logView
 	band    *widget.Select
-	list    *widget.List
+	list    *spotList
 	empty   *widget.Label
 	spots   []cluster.Entry
 	radio   string // band of radio 1 when a radio is connected
@@ -365,22 +366,20 @@ func newBandmapPanel(v *logView) *bandmapPanel {
 	bands := append([]string{currentBand, allBands}, v.ses.Def.Bands()...)
 	p.band = widget.NewSelect(bands, func(string) { p.refresh() })
 	p.band.Selected = currentBand
-	p.list = widget.NewList(
-		func() int { return len(p.spots) },
-		func() fyne.CanvasObject {
-			t := canvas.NewText("", color.Black)
-			t.TextStyle.Monospace = true
-			return t
-		},
-		func(i widget.ListItemID, o fyne.CanvasObject) {
-			s := p.spots[i]
-			t := o.(*canvas.Text)
-			t.Text = fmt.Sprintf("%8.1f  %-10s %s  %s", s.FreqKHz, s.Call, s.Time.UTC().Format("15:04"), s.Spotter)
-			t.TextStyle.Bold = s.Status == cluster.StatusMult
-			t.Color = spotColor(s.Status)
-			t.Refresh()
-		},
-	)
+	p.list = &spotList{p: p}
+	p.list.Length = func() int { return len(p.spots) }
+	p.list.CreateItem = func() fyne.CanvasObject { return newSpotRow(p) }
+	p.list.UpdateItem = func(i widget.ListItemID, o fyne.CanvasObject) {
+		s := p.spots[i]
+		r := o.(*spotRow)
+		r.id = i
+		t := r.text
+		t.Text = fmt.Sprintf("%8.1f  %-10s %s  %s", s.FreqKHz, s.Call, s.Time.UTC().Format("15:04"), s.Spotter)
+		t.TextStyle.Bold = s.Status == cluster.StatusMult
+		t.Color = spotColor(s.Status)
+		t.Refresh()
+	}
+	p.list.ExtendBaseWidget(p.list)
 	// Selecting a spot tunes radio 1 and puts the call in the entry line.
 	p.list.OnSelected = func(i widget.ListItemID) {
 		s := p.spots[i]
@@ -400,6 +399,105 @@ func newBandmapPanel(v *logView) *bandmapPanel {
 	p.content = container.NewBorder(p.band, nil, nil, nil, container.NewStack(p.list, container.NewVBox(p.empty)))
 	return p
 }
+
+// menu is the band map's context menu: its order, and which modes it
+// shows, with check marks. A networked station's spots are filtered on
+// the server.
+func (p *bandmapPanel) menu() *fyne.Menu {
+	order := p.v.u.Manager.BandMapSort()
+	sorts := make([]*fyne.MenuItem, len(cluster.SortOrders))
+	for i, o := range cluster.SortOrders {
+		sorts[i] = fyne.NewMenuItem(o.Label(), func() { p.setSort(o) })
+		sorts[i].Checked = o == order
+	}
+	sortBy := fyne.NewMenuItem("Sort by", nil)
+	sortBy.ChildMenu = fyne.NewMenu("", sorts...)
+	if p.v.st.Net != nil {
+		it := fyne.NewMenuItem("Spot modes are chosen on the network server", nil)
+		it.Disabled = true
+		return fyne.NewMenu("", sortBy, fyne.NewMenuItemSeparator(), it)
+	}
+	hide := p.v.st.BandMap.Filter()
+	items := make([]*fyne.MenuItem, 0, len(cluster.Modes)+4)
+	items = append(items, sortBy, fyne.NewMenuItemSeparator())
+	for _, m := range cluster.Modes {
+		it := fyne.NewMenuItem("Show "+cluster.ModeLabel(m), func() {
+			if slices.Contains(hide, m) {
+				p.setFilter(slices.DeleteFunc(slices.Clone(hide), func(s string) bool { return s == m }))
+			} else {
+				p.setFilter(append(slices.Clone(hide), m))
+			}
+		})
+		it.Checked = !slices.Contains(hide, m)
+		items = append(items, it)
+	}
+	all := fyne.NewMenuItem("Show all modes", func() { p.setFilter(nil) })
+	all.Disabled = len(hide) == 0
+	return fyne.NewMenu("", append(items, fyne.NewMenuItemSeparator(), all)...)
+}
+
+// showMenu opens the band map menu where it was right-clicked.
+func (p *bandmapPanel) showMenu(ev *fyne.PointEvent) {
+	widget.ShowPopUpMenuAtPosition(p.menu(), p.v.u.Window.Canvas(), ev.AbsolutePosition)
+}
+
+// setSort saves the band map's order and shows it.
+func (p *bandmapPanel) setSort(order cluster.SortBy) {
+	if err := p.v.u.Manager.SetBandMapSort(order); err != nil {
+		p.v.u.showError(err)
+	}
+	p.refresh()
+	p.v.entry.focusCall()
+}
+
+// setFilter saves the modes the band map leaves out and shows the result.
+func (p *bandmapPanel) setFilter(hide []string) {
+	if err := p.v.u.Manager.SetSpotFilter(hide); err != nil {
+		p.v.u.showError(err)
+	}
+	p.refresh()
+	p.v.entry.focusCall()
+}
+
+// Right-clicks in the band map. Fyne gives a click to the deepest
+// widget that takes clicks or focus of any kind, and a right-click
+// happens only when that widget takes it: the list's own rows and the
+// list (it takes focus) do not. So the rows and the list are the band
+// map's own, and open its menu.
+
+// spotList is the band map's list: a right-click below the rows opens
+// the band map menu.
+type spotList struct {
+	widget.List
+	p *bandmapPanel
+}
+
+// TappedSecondary opens the band map menu.
+func (l *spotList) TappedSecondary(ev *fyne.PointEvent) { l.p.showMenu(ev) }
+
+// spotRow is a band map row: a click selects it (tuning to the spot), a
+// right-click opens the band map menu.
+type spotRow struct {
+	widget.BaseWidget
+	p    *bandmapPanel
+	id   widget.ListItemID
+	text *canvas.Text
+}
+
+func newSpotRow(p *bandmapPanel) *spotRow {
+	r := &spotRow{p: p, text: canvas.NewText("", color.Black)}
+	r.text.TextStyle.Monospace = true
+	r.ExtendBaseWidget(r)
+	return r
+}
+
+// Tapped selects the row, as the list would.
+func (r *spotRow) Tapped(*fyne.PointEvent) { r.p.list.Select(r.id) }
+
+// TappedSecondary opens the band map menu.
+func (r *spotRow) TappedSecondary(ev *fyne.PointEvent) { r.p.showMenu(ev) }
+
+func (r *spotRow) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(r.text) }
 
 func spotColor(s cluster.Status) color.Color {
 	switch s {
@@ -445,10 +543,14 @@ func (p *bandmapPanel) refresh() {
 	default:
 		p.spots = p.v.st.BandMap.Band(b, cluster.ByFrequency)
 	}
+	cluster.Sort(p.spots, p.v.u.Manager.BandMapSort())
 	p.list.Refresh()
 	switch {
 	case len(p.spots) > 0:
 		p.empty.Hide()
+	case len(p.v.st.BandMap.All()) == 0 && p.v.st.Net == nil && len(p.v.st.BandMap.Filter()) > 0 && p.v.st.ClusterConnected():
+		p.empty.SetText("No spots in the modes shown. Right-click to choose the modes.")
+		p.empty.Show()
 	case len(p.v.st.BandMap.All()) == 0 && p.v.st.Net != nil:
 		p.empty.SetText("No spots yet. Spots come from the network server's DX clusters.")
 		p.empty.Show()

@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ type Evaluator func(call string, freqKHz float64) Status
 type Entry struct {
 	Spot
 	Band   string
+	Mode   string // mode group (SpotMode), "" if unknown
 	Status Status
 	Count  int // number of times spotted
 }
@@ -39,7 +41,8 @@ type BandMap struct {
 	MaxAge  time.Duration
 	Eval    Evaluator
 	OwnCall string
-	Merge   float64 // kHz tolerance for "same frequency"
+	Merge   float64    // kHz tolerance for "same frequency"
+	hide    ModeFilter // modes left out of Band, All, Nearest and Next
 }
 
 // NewBandMap creates a band map with the given spot lifetime.
@@ -62,6 +65,7 @@ func (m *BandMap) Add(s Spot) *Entry {
 		m.entries[key] = e
 	}
 	e.Spot = s
+	e.Mode = SpotMode(s)
 	e.Count++
 	if m.Eval != nil {
 		e.Status = m.Eval(s.Call, s.FreqKHz)
@@ -112,44 +116,145 @@ func (m *BandMap) Refresh(now time.Time) {
 	}
 }
 
+// SetFilter sets the mode groups the band map leaves out. Their spots
+// are kept, so they come back when the filter lets them through again.
+func (m *BandMap) SetFilter(hide ModeFilter) {
+	m.mu.Lock()
+	m.hide = CleanModes(hide)
+	m.mu.Unlock()
+}
+
+// Filter is the mode groups the band map leaves out.
+func (m *BandMap) Filter() ModeFilter {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append(ModeFilter{}, m.hide...)
+}
+
 // SortBy selects band map list ordering.
 type SortBy int
 
-// Sort orders.
+// Sort orders. Ties go by frequency.
 const (
-	ByFrequency SortBy = iota
-	ByAge
-	ByCall
+	ByFrequency SortBy = iota // lowest first
+	ByAge                     // newest spot first
+	ByCall                    // alphabetical
+	ByValue                   // new multipliers, needed, dupes, then invalid
+	ByMode                    // CW, phone, RTTY, digital, unknown
+	BySpots                   // most often spotted first
 )
 
-// Band returns entries on a band.
+// SortOrders are the orders a band map offers, in menu order.
+var SortOrders = []SortBy{ByFrequency, ByAge, ByValue, ByCall, ByMode, BySpots}
+
+// String is the order's name as settings keep it.
+func (o SortBy) String() string {
+	switch o {
+	case ByAge:
+		return "time"
+	case ByCall:
+		return "call"
+	case ByValue:
+		return "mult"
+	case ByMode:
+		return "mode"
+	case BySpots:
+		return "spots"
+	}
+	return "freq"
+}
+
+// Label is the order's name in a menu.
+func (o SortBy) Label() string {
+	switch o {
+	case ByAge:
+		return "Time (newest first)"
+	case ByCall:
+		return "Callsign"
+	case ByValue:
+		return "Multipliers first"
+	case ByMode:
+		return "Mode"
+	case BySpots:
+		return "Times spotted"
+	}
+	return "Frequency"
+}
+
+// ParseSort is the order with the name s (SortBy.String); anything else
+// is ByFrequency.
+func ParseSort(s string) SortBy {
+	for _, o := range SortOrders {
+		if o.String() == s {
+			return o
+		}
+	}
+	return ByFrequency
+}
+
+// valueRank orders statuses for ByValue.
+var valueRank = map[Status]int{StatusMult: 0, StatusNew: 1, StatusDupe: 2, StatusInvalid: 3}
+
+// modeRank orders mode groups for ByMode; unknown last.
+func modeRank(mode string) int {
+	if i := slices.Index(Modes, mode); i >= 0 {
+		return i
+	}
+	return len(Modes)
+}
+
+// Sort orders entries in place.
+func Sort(es []Entry, order SortBy) {
+	sort.SliceStable(es, func(i, j int) bool {
+		a, b := es[i], es[j]
+		switch order {
+		case ByAge:
+			if !a.Time.Equal(b.Time) {
+				return a.Time.After(b.Time)
+			}
+		case ByCall:
+			if a.Call != b.Call {
+				return a.Call < b.Call
+			}
+		case ByValue:
+			if ra, rb := valueRank[a.Status], valueRank[b.Status]; ra != rb {
+				return ra < rb
+			}
+		case ByMode:
+			if ra, rb := modeRank(a.Mode), modeRank(b.Mode); ra != rb {
+				return ra < rb
+			}
+		case BySpots:
+			if a.Count != b.Count {
+				return a.Count > b.Count
+			}
+		}
+		return a.FreqKHz < b.FreqKHz
+	})
+}
+
+// Band returns the entries on a band that the filter lets through.
 func (m *BandMap) Band(name string, order SortBy) []Entry {
 	m.mu.Lock()
 	var out []Entry
 	for _, e := range m.entries {
-		if e.Band == name {
+		if e.Band == name && m.hide.Pass(e.Mode) {
 			out = append(out, *e)
 		}
 	}
 	m.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool {
-		switch order {
-		case ByAge:
-			return out[i].Time.After(out[j].Time)
-		case ByCall:
-			return out[i].Call < out[j].Call
-		}
-		return out[i].FreqKHz < out[j].FreqKHz
-	})
+	Sort(out, order)
 	return out
 }
 
-// All returns every entry ordered by frequency.
+// All returns every entry the filter lets through, ordered by frequency.
 func (m *BandMap) All() []Entry {
 	m.mu.Lock()
 	out := make([]Entry, 0, len(m.entries))
 	for _, e := range m.entries {
-		out = append(out, *e)
+		if m.hide.Pass(e.Mode) {
+			out = append(out, *e)
+		}
 	}
 	m.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].FreqKHz < out[j].FreqKHz })

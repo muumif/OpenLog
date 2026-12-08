@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -259,6 +260,96 @@ func testMenus(t *testing.T, u *UI) {
 	if len(bm.spots) != 2 {
 		t.Errorf("all bands: %d spots", len(bm.spots))
 	}
+
+	// The right-click menu chooses the modes shown, saved in settings.
+	v.st.BandMap.Add(cluster.Spot{Call: "JA1ZZZ", FreqKHz: 14074, Comment: "FT8 -12 dB", Spotter: "K1TTT", Time: now})
+	bm.refresh()
+	menuItem := func(label string) *fyne.MenuItem {
+		for _, it := range bm.menu().Items {
+			if strings.HasPrefix(it.Label, label) {
+				return it
+			}
+		}
+		t.Fatalf("no %q in the band map menu", label)
+		return nil
+	}
+	if len(bm.spots) != 3 || !menuItem("Show Digital").Checked || !menuItem("Show all modes").Disabled {
+		t.Errorf("unfiltered band map: %d spots", len(bm.spots))
+	}
+	menuItem("Show Digital").Action()
+	if len(bm.spots) != 2 || menuItem("Show Digital").Checked || !menuItem("Show CW").Checked {
+		t.Errorf("digital hidden: %+v", bm.spots)
+	}
+	// A right-click on a row and below the rows opens the menu, the way
+	// the real driver routes it.
+	listPos := fyne.CurrentApp().Driver().AbsolutePositionForObject(bm.list)
+	for _, at := range []fyne.Position{listPos.AddXY(40, 10), listPos.AddXY(40, bm.list.Size().Height-10)} {
+		tgt := clickTarget(c, at)
+		sec, ok := tgt.(fyne.SecondaryTappable)
+		if !ok {
+			t.Fatalf("a right-click at %v reaches %T, which takes no right-click", at, tgt)
+		}
+		sec.TappedSecondary(&fyne.PointEvent{AbsolutePosition: at})
+		if c.Overlays().Top() == nil {
+			t.Fatalf("a right-click at %v on %T opened no menu", at, tgt)
+		}
+		screenshot(t, u, "bandmap-menu.png")
+		c.Overlays().Remove(c.Overlays().Top())
+	}
+	// A click on a row still tunes to its spot.
+	e.call.SetText("")
+	if r, ok := clickTarget(c, listPos.AddXY(40, 10)).(*spotRow); !ok {
+		t.Error("a click on a row does not reach the row")
+	} else {
+		r.Tapped(&fyne.PointEvent{})
+		if e.call.Text != bm.spots[0].Call {
+			t.Errorf("clicked %s, call field %q", bm.spots[0].Call, e.call.Text)
+		}
+	}
+	e.call.SetText("")
+	if got := u.Manager.Settings().Cluster.HideModes; !slices.Equal(got, []string{cluster.ModeDigital}) {
+		t.Errorf("saved filter %v", got)
+	}
+	menuItem("Show CW").Action()
+	if len(bm.spots) != 0 || !bm.empty.Visible() {
+		t.Errorf("CW and digital hidden: %+v", bm.spots)
+	}
+	menuItem("Show all modes").Action()
+	if len(bm.spots) != 3 || len(u.Manager.Settings().Cluster.HideModes) != 0 {
+		t.Errorf("all modes: %d spots", len(bm.spots))
+	}
+
+	// Sort by, in the same menu, saved in settings.
+	sortItem := func(label string) *fyne.MenuItem {
+		for _, it := range menuItem("Sort by").ChildMenu.Items {
+			if it.Label == label {
+				return it
+			}
+		}
+		t.Fatalf("no %q under Sort by", label)
+		return nil
+	}
+	calls := func() (out []string) {
+		for _, s := range bm.spots {
+			out = append(out, s.Call)
+		}
+		return out
+	}
+	if !sortItem("Frequency").Checked || !slices.Equal(calls(), []string{"OH2BH", "DL1ABC", "JA1ZZZ"}) {
+		t.Errorf("by frequency: %v", calls())
+	}
+	sortItem("Callsign").Action()
+	if !sortItem("Callsign").Checked || sortItem("Frequency").Checked || !slices.Equal(calls(), []string{"DL1ABC", "JA1ZZZ", "OH2BH"}) {
+		t.Errorf("by callsign: %v", calls())
+	}
+	if got := u.Manager.Settings().Cluster.Sort; got != "call" {
+		t.Errorf("saved sort %q", got)
+	}
+	sortItem("Mode").Action()
+	if got := calls(); got[len(got)-1] != "JA1ZZZ" {
+		t.Errorf("by mode, the FT8 spot is not last: %v", got)
+	}
+	sortItem("Frequency").Action()
 	bm.band.SetSelected(currentBand)
 
 	// Station info: the call being typed is looked up once it is a
@@ -828,4 +919,39 @@ func editID(v *logView) int {
 		return 0
 	}
 	return v.entry.editing.ID
+}
+
+// clickTarget is the object a mouse click at pos reaches with the real
+// (GLFW) driver: the deepest visible object that takes taps, focus or
+// mouse events of any kind. (The test driver looks for one that takes
+// the event in question, so it would not catch a right-click that the
+// real program never delivers.)
+func clickTarget(c fyne.Canvas, pos fyne.Position) fyne.CanvasObject {
+	var found fyne.CanvasObject
+	var walk func(o fyne.CanvasObject, origin fyne.Position)
+	walk = func(o fyne.CanvasObject, origin fyne.Position) {
+		if o == nil || !o.Visible() {
+			return
+		}
+		p, sz := origin.Add(o.Position()), o.Size()
+		if pos.X < p.X || pos.Y < p.Y || pos.X >= p.X+sz.Width || pos.Y >= p.Y+sz.Height {
+			return
+		}
+		switch o.(type) {
+		case fyne.Tappable, fyne.SecondaryTappable, fyne.DoubleTappable, fyne.Focusable, desktop.Mouseable:
+			found = o
+		}
+		var kids []fyne.CanvasObject
+		switch x := o.(type) {
+		case *fyne.Container:
+			kids = x.Objects
+		case fyne.Widget:
+			kids = test.WidgetRenderer(x).Objects()
+		}
+		for _, k := range kids {
+			walk(k, p)
+		}
+	}
+	walk(c.Content(), fyne.Position{})
+	return found
 }

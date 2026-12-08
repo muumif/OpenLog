@@ -43,6 +43,8 @@ func NewShell(m *app.Manager) *Shell {
 		"PUT /api/app/worldmap":        sh.putWorldMap,
 		"GET /api/app/worldmap.png":    sh.worldMapPNG,
 		"GET /api/app/worldmap/locate": sh.worldMapLocate,
+		"GET /api/app/bandmap":         sh.getBandMapOpts,
+		"PUT /api/app/bandmap":         sh.putBandMapOpts,
 		"GET /api/app/solar":           sh.solarData,
 		"GET /api/app/update":          sh.updateCheck,
 		"GET /api/app/calendar":        sh.calendarList,

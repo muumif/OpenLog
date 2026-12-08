@@ -269,10 +269,11 @@ func (cs *clusterSet) line(node, text string) {
 }
 
 // spot passes a spot to the stations (except skip, the one that sent
-// it) unless the same call was passed on just now on that frequency.
+// it) unless the same call was passed on just now on that frequency, or
+// its mode is one the spot filter leaves out.
 func (cs *clusterSet) spot(sp cluster.Spot, skip *client) {
 	b, ok := band.FromKHz(sp.FreqKHz)
-	if !ok {
+	if !ok || !cluster.ModeFilter(cs.s.Config().HideSpotModes).Pass(cluster.SpotMode(sp)) {
 		return
 	}
 	hz := network.HzOf(sp.FreqKHz)
@@ -306,14 +307,16 @@ func replayAge(c Config) time.Duration {
 	return age
 }
 
-// recent is every spot passed on within age, oldest first: the latest
-// one of each call on each band.
-func (cs *clusterSet) recent(age time.Duration) []network.Spot {
-	cutoff := time.Now().Add(-age)
+// recent is every spot passed on within the replay age of c, oldest
+// first: the latest one of each call on each band, of the modes c's spot
+// filter passes. (Callers may hold the server's lock: c is theirs.)
+func (cs *clusterSet) recent(c Config) []network.Spot {
+	cutoff := time.Now().Add(-replayAge(c))
+	filter := cluster.ModeFilter(c.HideSpotModes)
 	cs.mu.Lock()
 	all := make([]sentSpot, 0, len(cs.sent))
 	for _, v := range cs.sent {
-		if v.Sent.After(cutoff) {
+		if v.Sent.After(cutoff) && filter.Pass(spotMode(v.Spot)) {
 			all = append(all, v)
 		}
 	}
@@ -326,9 +329,14 @@ func (cs *clusterSet) recent(age time.Duration) []network.Spot {
 	return out
 }
 
+// spotMode is the mode group of a spot passed on.
+func spotMode(sp network.Spot) string {
+	return cluster.SpotMode(cluster.Spot{FreqKHz: network.KHzOf(sp.FreqHz), Comment: sp.Comment})
+}
+
 // RecentSpots are the spots a station gets when it connects, oldest
 // first.
-func (s *Server) RecentSpots() []network.Spot { return s.clusters.recent(replayAge(s.Config())) }
+func (s *Server) RecentSpots() []network.Spot { return s.clusters.recent(s.Config()) }
 
 // loadSpots reads the spots kept over a restart; ones older than
 // SpotReplay are left out.

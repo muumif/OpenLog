@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/test"
 
 	"github.com/muumif/openlog/internal/app"
@@ -65,6 +66,44 @@ func TestServerWindow(t *testing.T) {
 	}
 	if len(u.clusters.Objects) != 1 {
 		t.Errorf("%d cluster rows", len(u.clusters.Objects))
+	}
+
+	// The Clusters tab's settings menu chooses the modes passed on.
+	item := func(prefix string) *fyne.MenuItem {
+		for _, it := range u.spotMenu().Items {
+			if strings.HasPrefix(it.Label, prefix) {
+				return it
+			}
+		}
+		t.Fatalf("no %q in the spot menu", prefix)
+		return nil
+	}
+	if u.spotModes.Text != "Spots: all modes" || !item("Pass on Digital").Checked || !item("Pass on spots of all").Disabled {
+		t.Errorf("unfiltered: %q", u.spotModes.Text)
+	}
+	item("Pass on Digital").Action()
+	item("Pass on Phone").Action()
+	if got := srv.Config().HideSpotModes; len(got) != 2 || u.spotModes.Text != "Spots: CW, RTTY" || item("Pass on Phone").Checked {
+		t.Errorf("filter %v, caption %q", got, u.spotModes.Text)
+	}
+	if out := os.Getenv("OPENLOG_SCREENSHOTS"); out != "" {
+		for _, o := range u.Window.Content().(*fyne.Container).Objects {
+			if tabs, ok := o.(*container.AppTabs); ok {
+				tabs.SelectIndex(2)
+			}
+		}
+		test.Tap(u.spotModes)
+		f, err := os.Create(filepath.Join(out, "server-clusters.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(f, u.Window.Canvas().Capture())
+		f.Close()
+		u.Window.Canvas().Overlays().Remove(u.Window.Canvas().Overlays().Top())
+	}
+	item("Pass on spots of all").Action()
+	if len(srv.Config().HideSpotModes) != 0 {
+		t.Errorf("filter left %v", srv.Config().HideSpotModes)
 	}
 	if out := os.Getenv("OPENLOG_SCREENSHOTS"); out != "" {
 		f, err := os.Create(filepath.Join(out, "server.png"))

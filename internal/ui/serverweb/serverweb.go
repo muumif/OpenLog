@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/server"
 	"github.com/muumif/openlog/internal/ui/web"
@@ -100,8 +101,18 @@ func (h *Handler) state(w http.ResponseWriter, r *http.Request) {
 		"clusters":      h.srv.Clusters(),
 		"cluster_lines": h.srv.ClusterLines(),
 		"nodes":         server.KnownNodes(),
+		"spot_modes":    spotModes(),
 		"version":       export.ProgramVersion,
 	})
+}
+
+// spotModes are the choices of the spot filter, in order.
+func spotModes() []map[string]string {
+	out := make([]map[string]string, len(cluster.Modes))
+	for i, m := range cluster.Modes {
+		out[i] = map[string]string{"id": m, "label": cluster.ModeLabel(m)}
+	}
+	return out
 }
 
 func (h *Handler) contests(w http.ResponseWriter, r *http.Request) { writeJSON(w, h.srv.Contests()) }

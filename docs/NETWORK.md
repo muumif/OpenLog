@@ -37,6 +37,7 @@ The configuration is `server.json` in the user config directory
 | `auto_start` | start serving when the program starts (the window version; the headless one always serves an open log unless `-no-serve`) |
 | `clusters` | `[{node, login_call, enabled}]`: any number of DX clusters at once; `node` is a built-in name (`cluster.Nodes`, the same list as the logger's Settings → Cluster) or `host:port`, and `login_call` defaults to the log's callsign |
 | `spot_age_min` | how long a spot stays on the band maps |
+| `hide_spot_modes` | mode groups whose spots are not passed on: `CW`, `PH` (phone), `RY` (RTTY), `DG` (FT8, FT4, PSK and other data modes); empty or missing passes all. Set in the Clusters tab's settings menu |
 | `livescore`, `auto_backup` | live score reporting and backups of the master log. While a station is connected it doesn't report a live score of its own. |
 | `admin_addr` | the web admin page (headless server) |
 | `data_dir`, `log_dir` | the downloaded reference files, and where new logs go (default `Documents/OpenLog Server`) |
@@ -218,6 +219,15 @@ frequency agree.
 
 Spots heard from several clusters are passed on once. The same call is
 not repeated within 2 minutes unless it moved by 500 Hz or more.
+
+The spot filter (`hide_spot_modes`) applies to every spot the server
+passes on, from the clusters and from the stations, and to the recent
+spots sent on connecting. A station's own spot of a left-out mode still
+goes to the cluster node. A spot's mode is the first mode word in its
+comment (`CW`, `SSB`, `FT8`, `RTTY` …), otherwise the band plan's mode at
+its frequency (`cluster.SpotMode`). A spot of unknown mode, between
+band-plan segments with no mode word, always passes. A networked
+station's band map is not filtered again: the server's filter decides.
 
 Serial numbers come from the server, one counter per serial key of the
 contest (per band and/or mode where its rules number that way). Each

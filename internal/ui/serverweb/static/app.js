@@ -40,6 +40,7 @@ function render() {
   }
   renderStations(state.stations);
   renderClusters();
+  renderSpotModes();
   renderChat(state.chat);
   $("clusterOut").textContent = (state.cluster_lines || []).map((l) => `${l.node}: ${l.text}`).join("\n");
   $("clusterOut").scrollTop = 1e9;
@@ -61,6 +62,16 @@ function renderClusters() {
         `<td>${st.spots || 0}</td><td><button data-toggle="${i}">${c.enabled ? "Disable" : "Enable"}</button> <button data-remove="${i}">Remove</button></td></tr>`;
     }).join("");
   $("cmdNode").innerHTML = '<option value="">first connected</option>' + cfgs.map((c) => `<option>${esc(c.node)}</option>`).join("");
+}
+
+// renderSpotModes fills the Clusters settings menu: a check box per
+// mode group, ticked when its spots are passed on.
+function renderSpotModes() {
+  const hide = state.config.hide_spot_modes || [], modes = state.spot_modes || [];
+  const pass = modes.filter((m) => !hide.includes(m.id));
+  $("spotModesText").textContent = "⚙ Spots: " + (!hide.length ? "all modes" : pass.length ? pass.map((m) => m.label.split(" ")[0]).join(", ") : "none");
+  $("spotModes").innerHTML = modes.map((m) => `<label class="check"><input type="checkbox" data-mode="${esc(m.id)}"${hide.includes(m.id) ? "" : " checked"}>${esc(m.label)}</label>`).join("");
+  $("spotModesAll").disabled = !hide.length;
 }
 
 function renderChat(list) {
@@ -130,6 +141,12 @@ function setup() {
     saveConfig((c) => { c.clusters = [...(c.clusters || []), { node, login_call: $("clusterLogin").value.trim().toUpperCase(), enabled: true }]; });
     $("clusterNode").value = ""; $("clusterLogin").value = "";
   };
+  $("spotModes").onchange = () => {
+    const hide = [...$("spotModes").querySelectorAll("input[data-mode]")].filter((i) => !i.checked).map((i) => i.dataset.mode);
+    saveConfig((c) => { c.hide_spot_modes = hide; });
+  };
+  $("spotModesAll").onclick = () => saveConfig((c) => { c.hide_spot_modes = []; });
+  document.addEventListener("click", (e) => { if (!$("spotMenu").contains(e.target)) $("spotMenu").open = false; });
   $("clusters").onclick = (e) => {
     const t = e.target.dataset;
     if (t.toggle != null) saveConfig((c) => { c.clusters[+t.toggle].enabled = !c.clusters[+t.toggle].enabled; });

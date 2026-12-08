@@ -80,6 +80,12 @@ type Settings struct {
 		Node        string `json:"node"` // name from dxclist.txt
 		AutoConnect bool   `json:"auto_connect"`
 		SpotAgeMin  int    `json:"spot_age_min"`
+		// HideModes are the mode groups (cluster.Modes) the band map
+		// leaves out when the log is not on a network server.
+		HideModes []string `json:"hide_modes,omitempty"`
+		// Sort is the band map's order (cluster.SortBy names: freq,
+		// time, mult, call, mode, spots); "" is by frequency.
+		Sort string `json:"sort,omitempty"`
 	} `json:"cluster"`
 	// Network is this computer's part in a multi-op network: the server
 	// itself is a separate program (cmd/openlog-server).

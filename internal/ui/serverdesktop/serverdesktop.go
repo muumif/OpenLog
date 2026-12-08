@@ -7,6 +7,7 @@ package serverdesktop
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/scoring"
 	"github.com/muumif/openlog/internal/server"
@@ -47,6 +49,7 @@ type UI struct {
 	clusterOut *widget.Label
 	clusterBox *container.Scroll
 	cmdNode    *widget.Select
+	spotModes  *widget.Button // the Clusters tab's settings menu: the modes passed on
 	chat       *widget.Label
 	chatBox    *container.Scroll
 	net        netForm
@@ -309,9 +312,62 @@ func (u *UI) clustersTab() fyne.CanvasObject {
 		}
 		cmd.SetText("")
 	}
-	addRow := container.NewBorder(nil, nil, nil, add, container.NewGridWithColumns(2, node, login))
+	u.spotModes = widget.NewButtonWithIcon("", theme.SettingsIcon(), nil)
+	u.spotModes.OnTapped = func() {
+		widget.ShowPopUpMenuAtRelativePosition(u.spotMenu(), u.Window.Canvas(),
+			fyne.NewPos(0, u.spotModes.Size().Height), u.spotModes)
+	}
+	addRow := container.NewBorder(nil, nil, nil, container.NewHBox(add, u.spotModes), container.NewGridWithColumns(2, node, login))
 	top := container.NewVBox(u.clusters, addRow, widget.NewSeparator())
 	return container.NewBorder(top, container.NewBorder(nil, nil, u.cmdNode, nil, cmd), nil, nil, u.clusterBox)
+}
+
+// spotMenu is the Clusters tab's settings menu: the modes whose spots
+// are passed on to the stations, with check marks.
+func (u *UI) spotMenu() *fyne.Menu {
+	hide := cluster.ModeFilter(u.srv.Config().HideSpotModes)
+	items := make([]*fyne.MenuItem, 0, len(cluster.Modes)+2)
+	for _, m := range cluster.Modes {
+		it := fyne.NewMenuItem("Pass on "+cluster.ModeLabel(m)+" spots", func() {
+			if slices.Contains(hide, m) {
+				u.setSpotModes(slices.DeleteFunc(slices.Clone(hide), func(s string) bool { return s == m }))
+			} else {
+				u.setSpotModes(append(slices.Clone(hide), m))
+			}
+		})
+		it.Checked = hide.Pass(m)
+		items = append(items, it)
+	}
+	all := fyne.NewMenuItem("Pass on spots of all modes", func() { u.setSpotModes(nil) })
+	all.Disabled = len(hide) == 0
+	return fyne.NewMenu("", append(items, fyne.NewMenuItemSeparator(), all)...)
+}
+
+// setSpotModes saves the modes whose spots are not passed on.
+func (u *UI) setSpotModes(hide []string) {
+	cfg := u.srv.Config()
+	cfg.HideSpotModes = hide
+	if err := u.srv.SetConfig(cfg); err != nil {
+		u.showError(err)
+	}
+	u.refresh()
+}
+
+// spotModesText is the settings button's caption: which modes pass.
+func spotModesText(hide cluster.ModeFilter) string {
+	if len(hide) == 0 {
+		return "Spots: all modes"
+	}
+	var pass []string
+	for _, m := range cluster.Modes {
+		if hide.Pass(m) {
+			pass = append(pass, strings.SplitN(cluster.ModeLabel(m), " ", 2)[0])
+		}
+	}
+	if len(pass) == 0 {
+		return "Spots: none"
+	}
+	return "Spots: " + strings.Join(pass, ", ")
 }
 
 func (u *UI) changeClusters(change func([]server.ClusterConfig) []server.ClusterConfig) {
@@ -367,6 +423,7 @@ func (u *UI) refreshClusters() {
 		), label))
 		nodes = append(nodes, c.Node)
 	}
+	u.spotModes.SetText(spotModesText(u.srv.Config().HideSpotModes))
 	sel := u.cmdNode.Selected
 	u.cmdNode.SetOptions(nodes)
 	if sel == "" {

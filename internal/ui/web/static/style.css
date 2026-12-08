@@ -108,6 +108,10 @@ form.newform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 form.newform select[size] { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
 input.upper { text-transform: uppercase; }
 .span2 { grid-column: 1 / -1; }
+.ctxmenu { position: fixed; z-index: 20; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; min-width: 220px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+.ctxmenu hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 2px 0; }
+.ctxmenu .note { color: var(--muted); font-size: 13px; }
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
 .buttons { display: flex; gap: 8px; }
 dialog.settings form { display: block; max-height: 80vh; overflow: auto; min-width: min(640px, 85vw); }

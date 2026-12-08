@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -698,5 +699,31 @@ func TestRecentSpotsSentOnConnect(t *testing.T) {
 	defer again.Close()
 	if got := again.RecentSpots(); len(got) != 2 || got[0].Call != "JA1XYZ" || got[1].Call != "VK2ABC" {
 		t.Errorf("spots after a restart: %+v", got)
+	}
+}
+
+func TestSpotModeFilter(t *testing.T) {
+	srv := newTestServer(t, "")
+	now := time.Now().UTC()
+	srv.clusters.spot(cluster.Spot{Call: "JA1XYZ", FreqKHz: 14074, Comment: "FT8 -10 dB", Time: now}, nil)
+	cfg := srv.Config()
+	cfg.HideSpotModes = []string{"dg", "PH", "nonsense"}
+	if err := srv.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.Config().HideSpotModes; !slices.Equal(got, []string{cluster.ModePhone, cluster.ModeDigital}) {
+		t.Errorf("saved filter %v", got)
+	}
+	srv.clusters.spot(cluster.Spot{Call: "K1XM", FreqKHz: 14025, Comment: "CW 20 dB 28 WPM", Time: now}, nil)
+	srv.clusters.spot(cluster.Spot{Call: "W1AW", FreqKHz: 14250, Time: now}, nil)                  // phone by the band plan
+	srv.clusters.spot(cluster.Spot{Call: "VK2ABC", FreqKHz: 7074, Comment: "FT4", Time: now}, nil) // digital
+	// The FT8 spot passed on before the filter is no longer replayed either.
+	got := srv.RecentSpots()
+	if len(got) != 1 || got[0].Call != "K1XM" {
+		t.Errorf("spots passed on: %+v", got)
+	}
+	again, err := LoadConfig(srv.cfgPath)
+	if err != nil || !slices.Equal(again.HideSpotModes, []string{cluster.ModePhone, cluster.ModeDigital}) {
+		t.Errorf("server.json filter %v %v", again.HideSpotModes, err)
 	}
 }

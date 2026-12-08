@@ -38,7 +38,10 @@ type Config struct {
 	Password   string          `json:"password,omitempty"`
 	Clusters   []ClusterConfig `json:"clusters"`
 	SpotAgeMin int             `json:"spot_age_min"`
-	LiveScore  struct {
+	// HideSpotModes are the mode groups (cluster.Modes) whose spots the
+	// server does not pass on; empty passes every spot.
+	HideSpotModes []string `json:"hide_spot_modes,omitempty"`
+	LiveScore     struct {
 		Enabled     bool   `json:"enabled"`
 		URL         string `json:"url"`
 		IntervalMin int    `json:"interval_min"`

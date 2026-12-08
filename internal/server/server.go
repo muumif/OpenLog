@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/livescore"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/qso"
@@ -125,6 +126,7 @@ func (s *Server) Config() Config {
 // when its address or password changed; clusters are reconnected to
 // match.
 func (s *Server) SetConfig(c Config) error {
+	c.HideSpotModes = cluster.CleanModes(c.HideSpotModes)
 	s.mu.Lock()
 	old := s.cfg
 	c.Log = old.Log // OpenLog / CreateLog change it
@@ -674,7 +676,7 @@ func (s *Server) catchUp(cl *client, m network.Message, revs []network.RevOf) {
 	if !cl.live {
 		// The band map of a station that just connected starts with
 		// the recent spots. Spots arriving from now on reach it live.
-		out.Spots = s.clusters.recent(replayAge(s.cfg))
+		out.Spots = s.clusters.recent(s.cfg)
 	}
 	cl.c.Send(out)
 	if !cl.live {
