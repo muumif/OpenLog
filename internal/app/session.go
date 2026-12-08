@@ -1115,6 +1115,32 @@ func (s *Session) DeleteAll() error {
 // Message expands a function key message (key "1".."7", "INS", "PLUS")
 // for run (CQ) or S&P mode. Stored log messages override the contest file.
 func (s *Session) Message(key string, sp bool, e Entry) string {
+	return s.message(key, sp, e, 0)
+}
+
+// maxMessageDepth bounds {f1} … {f12} inside messages, so messages that
+// name each other cannot loop.
+const maxMessageDepth = 3
+
+// message expands one function key message; {fN} markers in it are
+// replaced by message N's text (its own {log} marker included).
+func (s *Session) message(key string, sp bool, e Entry, depth int) string {
+	text := s.messageTemplate(key, sp, e)
+	var b strings.Builder
+	for _, part := range macro.SplitControls(text) {
+		if name := strings.Trim(part, "\x00"); strings.HasPrefix(part, "\x00") && macro.IsFKey(name) {
+			if depth < maxMessageDepth {
+				b.WriteString(s.message(name[1:], sp, e, depth+1))
+			}
+			continue
+		}
+		b.WriteString(part)
+	}
+	return b.String()
+}
+
+// messageTemplate expands one message as stored, markers left in.
+func (s *Session) messageTemplate(key string, sp bool, e Entry) string {
 	name := "CW_MESSAGE_" + key
 	stored := "CWMessage" + key
 	if sp {

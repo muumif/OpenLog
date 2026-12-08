@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/muumif/openlog/internal/macro"
 	"github.com/muumif/openlog/internal/scoring"
 )
 
@@ -83,5 +84,30 @@ func TestGeneralLog(t *testing.T) {
 		if q.Call == "W1ABC" && (q.Rcvd != "BOB" || q.RecInfo != "QSL via bureau") {
 			t.Errorf("imported name %q comment %q", q.Rcvd, q.RecInfo)
 		}
+	}
+}
+
+// TestMessageFKeys checks that {f1} … {f12} in a message send that key's
+// message: the general log's + is "{f3}{log}", TU 73 and log.
+func TestMessageFKeys(t *testing.T) {
+	data := loadData(t)
+	s, err := NewLog(data, filepath.Join(t.TempDir(), "general.opl"), "general", scoring.Station{Call: "ES1ABC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	e := Entry{Call: "K1ABC", RST: "599", FreqKHz: 7025, Mode: "CW"}
+	if got := s.Message("PLUS", false, e); got != "TU 73"+macro.MarkLog {
+		t.Errorf("+ = %q", got)
+	}
+	if got := s.Message("INS", false, e); got != "K1ABC 599" {
+		t.Errorf("Ins = %q", got)
+	}
+	// messages naming each other stop after maxMessageDepth
+	if err := s.Store.SetMessages(map[string]string{"CWMessage6": "A{f7}", "CWMessage7": "B{f6}"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Message("6", false, e); got != "ABAB" {
+		t.Errorf("F6 = %q", got)
 	}
 }

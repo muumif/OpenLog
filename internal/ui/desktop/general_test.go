@@ -12,6 +12,7 @@ import (
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/config"
+	"github.com/muumif/openlog/internal/scoring"
 )
 
 // TestGeneralLogEntry creates a general log from the chooser (listed
@@ -74,23 +75,44 @@ func TestGeneralLogEntry(t *testing.T) {
 	if comment == nil || name == nil {
 		t.Fatalf("entry fields %v", v.entry.fields)
 	}
+	enter := &fyne.KeyEvent{Name: fyne.KeyReturn}
 	logOne := func(typeName bool) {
 		test.Type(v.entry.call, "dl1abc")
 		u.Window.Canvas().Focus(v.entry.call)
-		v.entry.call.TypedRune(' ') // Space: to the name
-		if u.Window.Canvas().Focused() != name {
-			t.Fatalf("Space from the call went to %v", u.Window.Canvas().Focused())
-		}
 		if typeName {
+			// ESM, first Enter: call + report go out, the report is
+			// filled and the cursor moves on to the name
+			v.entry.call.TypedKey(enter)
+			if def := scoring.DefaultRST(v.entry.mode.Selected); v.entry.rstSnt.Text != def || v.entry.rstRcv.Text != def {
+				t.Errorf("reports after the first Enter: %q / %q", v.entry.rstSnt.Text, v.entry.rstRcv.Text)
+			}
+			if u.Window.Canvas().Focused() != name {
+				t.Fatalf("first Enter went to %v, want the name", u.Window.Canvas().Focused())
+			}
+			if n := len(v.ses.QSOs()); n != 0 {
+				t.Fatalf("first Enter logged: %d QSOs", n)
+			}
 			test.Type(name, "hans")
-		} else if name.Text != "HANS" {
-			t.Errorf("name %q, want HANS copied from the last QSO", name.Text)
+			name.TypedRune(' ') // to the comment
+		} else {
+			v.entry.call.TypedRune(' ') // Space: to the name
+			if u.Window.Canvas().Focused() != name {
+				t.Fatalf("Space from the call went to %v", u.Window.Canvas().Focused())
+			}
+			if name.Text != "HANS" {
+				t.Errorf("name %q, want HANS copied from the last QSO", name.Text)
+			}
+			name.TypedRune(' ') // to the comment
+			// ESM, first Enter after Space: the exchange still goes out first
+			comment.TypedKey(enter)
+			if n := len(v.ses.QSOs()); n != 1 {
+				t.Fatalf("Enter after Space logged without sending the exchange: %d QSOs", n)
+			}
 		}
-		name.TypedRune(' ') // to the comment
 		for _, r := range "Nice chat; 5 W + dipole" {
 			comment.TypedRune(r)
 		}
-		v.entry.call.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+		v.entry.call.TypedKey(enter) // everything there: TU 73 and log
 	}
 	logOne(true)
 	logOne(false)

@@ -149,6 +149,7 @@ type entryLine struct {
 	wiped    []string   // field texts before the last Initialize QSO, for Restore QSO
 	editing  *qso.QSO   // logged QSO being edited in the entry line, or nil
 	draft    entryDraft // the new QSO being typed meanwhile
+	exchSent bool       // the call and exchange went out for this QSO (ESM's first Enter)
 }
 
 func newEntryLine(v *logView) *entryLine {
@@ -160,6 +161,9 @@ func newEntryLine(v *logView) *entryLine {
 	l.periodInfo.Importance = widget.HighImportance
 	l.call = l.input(callRune, "")
 	l.call.OnChanged = func(text string) {
+		if text == "" {
+			l.exchSent = false
+		}
 		if text != "" && v.repeating {
 			v.setRepeat(false) // typing a call stops the CQ loop
 		}
@@ -303,8 +307,10 @@ func (l *entryLine) firstEmptyMandatory() *fieldEntry {
 }
 
 // enterPressed is Enter Sends Message: with no call send CQ (F1); with a
-// call but no exchange send call + exchange (Ins) or, in S&P, my call
-// (F4); with everything filled send TU (+) or the exchange (F2) and log.
+// call whose exchange has not gone out yet, fill the reports, send call +
+// exchange (Ins) or, in S&P, my call (F4), and move to the first empty
+// exchange field; with an exchange field still missing send that again;
+// with everything filled send TU (+) or the exchange (F2) and log.
 func (l *entryLine) enterPressed() {
 	if l.editing != nil {
 		l.saveEdit()
@@ -333,6 +339,11 @@ func (l *entryLine) enterPressed() {
 		if running {
 			l.v.send("1")
 		}
+	case !l.exchSent:
+		l.v.send(pick(running, "INS", "4"))
+		if f := l.nextExchangeField(); f != nil {
+			l.focus(f)
+		}
 	case l.firstEmptyMandatory() != nil:
 		l.v.send(pick(running, "INS", "4"))
 		l.focus(l.firstEmptyMandatory())
@@ -340,6 +351,30 @@ func (l *entryLine) enterPressed() {
 		l.v.send(pick(running, "PLUS", "2"))
 		l.v.logQSO(e)
 	}
+}
+
+// nextExchangeField is where the cursor goes once the exchange is sent:
+// the first empty mandatory field, else the first empty exchange field
+// (Name in the general log), else nil (the cursor stays).
+func (l *entryLine) nextExchangeField() *fieldEntry {
+	if f := l.firstEmptyMandatory(); f != nil {
+		return f
+	}
+	for _, f := range l.order[1:] {
+		if strings.TrimSpace(f.Text) == "" {
+			return f
+		}
+	}
+	return nil
+}
+
+// sendsExchange reports whether message key gives the other station our
+// exchange: Ins or F2 when running, F4 (my call, then F2 logs) in S&P.
+func sendsExchange(key string, running bool) bool {
+	if running {
+		return key == "INS" || key == "2"
+	}
+	return key == "4" || key == "2"
 }
 
 func pick(cond bool, a, b string) string {
@@ -466,6 +501,7 @@ func (l *entryLine) wipe() {
 	for _, f := range l.fieldsInOrder() {
 		f.SetText("")
 	}
+	l.exchSent = false
 	l.refreshInfo()
 	l.info.Segments = nil
 	l.info.Refresh()
@@ -651,6 +687,9 @@ func ratingBorder(r app.CallRating) color.Color {
 // block while sending.
 func (v *logView) send(key string) {
 	e := v.entry.entry()
+	if e.Call != "" && sendsExchange(key, v.st.Running()) {
+		v.entry.exchSent = true // ESM's next Enter finishes the QSO
+	}
 	v.u.runTask(func() {
 		text, err := v.st.SendMessage(key, e)
 		text = macro.Display(text)
