@@ -10,6 +10,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // database/sql driver "sqlite"
+
+	"github.com/muumif/openlog/internal/cty"
 )
 
 // Entry is a remembered answer of a lookup service.
@@ -143,26 +145,50 @@ func (c *Cache) store() *Store {
 }
 
 // Fresh returns the service's answer for call if it was asked this run.
+// Only for the call as typed: a slashed call can have its own record.
 func (c *Cache) Fresh(call string) (Entry, bool) { return c.store().Fresh(call) }
 
-// Cached returns the saved answer for call without asking the service.
-func (c *Cache) Cached(call string) (Entry, bool) { return c.store().Get(call) }
+// Cached returns the saved answer for call, or for its home call
+// (withHome), without asking the service.
+func (c *Cache) Cached(call string) (Entry, bool) { return withHome(call, c.store().Get) }
 
-// Lookup returns this run's answer for call, or asks the service.
+// withHome answers for call from get, else for its home call ("ES5TV"
+// for "ES5TV/P" or "OH/ES5TV") when that has a record: the databases list
+// a portable call under the home call.
+func withHome(call string, get func(string) (Entry, bool)) (Entry, bool) {
+	if e, ok := get(call); ok {
+		return e, true
+	}
+	if home := cty.BaseCall(call); home != strings.ToUpper(strings.TrimSpace(call)) {
+		if e, ok := get(home); ok && !e.NotFound {
+			return e, true
+		}
+	}
+	return Entry{}, false
+}
+
+// Lookup returns this run's answer for call, or asks the service. A call
+// the service does not know with a portable part (/P, DL/ …) is asked
+// again as its home call; the answer is kept under the call as typed.
 func (c *Cache) Lookup(ctx context.Context, call string) (Result, error) {
-	call = strings.ToUpper(call)
+	call = strings.ToUpper(strings.TrimSpace(call))
 	st := c.store()
 	if e, ok := st.Fresh(call); ok {
 		return e.answer()
 	}
 	r, err := c.Service.Lookup(ctx, call)
+	if errors.Is(err, ErrNotFound) {
+		if home := cty.BaseCall(call); home != call {
+			r, err = c.Lookup(ctx, home) // no "/" left: asked at most once more
+		}
+	}
 	switch {
 	case err == nil:
 		st.Put(call, Entry{Result: r, Fetched: time.Now()})
 	case errors.Is(err, ErrNotFound):
 		st.Put(call, Entry{NotFound: true, Fetched: time.Now()})
 	default:
-		if e, ok := st.Get(call); ok {
+		if e, ok := withHome(call, st.Get); ok {
 			return e.answer() // offline: the saved answer
 		}
 	}
