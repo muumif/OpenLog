@@ -10,14 +10,28 @@ type Model struct {
 	Name  string
 	New   func() Codec
 	Notes string
+	// Baud is the radio's factory CAT rate, used when the port spec names
+	// none (0: transport.DefaultBaud).
+	Baud int
+	// RTS raises RTS on a serial port: Yaesu radios with "CAT RTS" on (the
+	// factory setting) ignore CAT while RTS is low.
+	RTS bool
 }
 
 func kenwood(name string) Model {
 	return Model{Name: name, New: func() Codec { return NewKenwood(name) }}
 }
 
+// yaesuNew builds a modern Yaesu ASCII model taking 9-digit frequencies
+// (FTDX101, FT-991, FT-710 …); yaesu8 one taking 8 digits (FTDX5000,
+// FTDX3000, FT-2000, FT-950 …). Both default to 4800 baud and RTS on, as the
+// radios leave the factory.
 func yaesuNew(name string) Model {
-	return Model{Name: name, New: func() Codec { return NewYaesuCAT(name) }}
+	return Model{Name: name, New: func() Codec { return NewYaesuCAT(name) }, Baud: 4800, RTS: true}
+}
+
+func yaesu8(name string) Model {
+	return Model{Name: name, New: func() Codec { return NewYaesuCAT8(name) }, Baud: 4800, RTS: true}
 }
 
 // icom builds a CI-V model at the radio's factory default address (the
@@ -42,10 +56,10 @@ var models = []Model{
 	kenwood("TenTec Argonaut V"), kenwood("TenTec Argonaut VI"), kenwood("TenTec Eagle"), kenwood("TenTec Omni VII"), kenwood("TenTec Orion"),
 	kenwood("Xiegu G90"), kenwood("Xiegu G106"), kenwood("Xiegu G108"), kenwood("Xiegu X5105"), kenwood("Xiegu X6100"), kenwood("Xiegu X6200"),
 	// Modern Yaesu ASCII
-	yaesuNew("Yaesu FT-450D"), yaesuNew("Yaesu FT-710"), yaesuNew("Yaesu FT-891"), yaesuNew("Yaesu FT-950"),
-	yaesuNew("Yaesu FT-991"), yaesuNew("Yaesu FT-2000"), yaesuNew("Yaesu FTDX10"), yaesuNew("Yaesu FTDX101D"),
-	yaesuNew("Yaesu FTDX101MP"), yaesuNew("Yaesu FTDX1200"), yaesuNew("Yaesu FTDX3000"), yaesuNew("Yaesu FTDX5000"),
-	yaesuNew("Yaesu FTDX9000"), yaesuNew("Yaesu FTX-1"),
+	yaesu8("Yaesu FT-450D"), yaesuNew("Yaesu FT-710"), yaesuNew("Yaesu FT-891"), yaesu8("Yaesu FT-950"),
+	yaesuNew("Yaesu FT-991"), yaesu8("Yaesu FT-2000"), yaesuNew("Yaesu FTDX10"), yaesuNew("Yaesu FTDX101D"),
+	yaesuNew("Yaesu FTDX101MP"), yaesu8("Yaesu FTDX1200"), yaesu8("Yaesu FTDX3000"), yaesu8("Yaesu FTDX5000"),
+	yaesu8("Yaesu FTDX9000"), yaesuNew("Yaesu FTX-1"),
 	// Legacy Yaesu binary
 	yaesuOld("Yaesu FT-100D"), yaesuOld("Yaesu FT-817ND"), yaesuOld("Yaesu FT-818"), yaesuOld("Yaesu FT-847"),
 	yaesuOld("Yaesu FT-857D"), yaesuOld("Yaesu FT-897"), yaesuOld("Yaesu FT-900"), yaesuOld("Yaesu FT-920"),

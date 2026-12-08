@@ -35,6 +35,156 @@ func TestYaesu(t *testing.T) {
 	}
 }
 
+// TestYaesuDigits checks the FA width per model and the serial defaults
+// the Yaesu models carry (factory 4800 baud, CAT RTS on).
+func TestYaesuDigits(t *testing.T) {
+	for _, tc := range []struct{ model, want string }{
+		{"Yaesu FTDX5000", "FA14025000;"},
+		{"Yaesu FT-2000", "FA14025000;"},
+		{"Yaesu FTDX101D", "FA014025000;"},
+		{"Yaesu FT-991", "FA014025000;"},
+	} {
+		m, ok := Lookup(tc.model)
+		if !ok {
+			t.Fatalf("%s not in registry", tc.model)
+		}
+		if got := string(m.New().SetFreq(0, 14025000)); got != tc.want {
+			t.Errorf("%s: SetFreq = %q, want %q", tc.model, got, tc.want)
+		}
+		if m.Baud != 4800 || !m.RTS {
+			t.Errorf("%s: Baud %d RTS %v", tc.model, m.Baud, m.RTS)
+		}
+	}
+	y := NewYaesuCAT8("FTDX5000")
+	var s State
+	y.Decode([]byte("FA07012345"), &s)
+	if s.FreqA != 7012345 {
+		t.Errorf("%+v", s)
+	}
+}
+
+// TestRadioClose checks that Close ends Run and closes the port, so the
+// same port can be opened again.
+func TestRadioClose(t *testing.T) {
+	a, b := transport.Pipe()
+	defer b.Close()
+	go func() { // the "radio": swallow the polls
+		buf := make([]byte, 64)
+		for {
+			if _, err := b.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	r := New(NewYaesuCAT8("FTDX5000"), a, 10*time.Millisecond)
+	done := make(chan error, 1)
+	go func() { done <- r.Run(context.Background()) }()
+	time.Sleep(30 * time.Millisecond)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r.Close() // a second Close is harmless
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run still running after Close")
+	}
+	if _, err := a.Write([]byte("FA;")); err == nil {
+		t.Error("port still open after Close")
+	}
+}
+
+// fakeCIV plays a half-duplex CI-V radio at addr on p: it echoes each
+// command, answers it after a delay, and drops it when another byte comes
+// in before it has answered (a collision), as an IC-9700 on USB does.
+func fakeCIV(p transport.Port, addr byte, hz float64) {
+	p.SetReadTimeout(5 * time.Millisecond)
+	codec := NewIcom("fake", addr)
+	var buf []byte
+	tmp := make([]byte, 64)
+	for {
+		n, err := p.Read(tmp)
+		if err != nil {
+			return
+		}
+		buf = append(buf, tmp[:n]...)
+		frames, rest := codec.Split(buf)
+		buf = append(buf[:0], rest...)
+		for i, f := range frames {
+			p.Write(f) // echo
+			if i < len(frames)-1 {
+				continue // the next frame was already here: collision
+			}
+			busy := time.Now().Add(15 * time.Millisecond)
+			collided := false
+			for time.Now().Before(busy) {
+				if n, _ := p.Read(tmp); n > 0 {
+					buf = append(buf, tmp[:n]...)
+					collided = true
+				}
+			}
+			if collided {
+				continue
+			}
+			var reply []byte
+			switch f[4] {
+			case 0x03:
+				reply = append([]byte{0x03}, BCD(hz)...)
+			case 0x04:
+				reply = []byte{0x04, 0x03, 0x01} // CW
+			default:
+				reply = []byte{0xFA} // NG
+			}
+			p.Write(append(append([]byte{0xFE, 0xFE, 0xE0, addr}, reply...), 0xFD))
+		}
+	}
+}
+
+// TestIcomHalfDuplex checks that CI-V polls go one at a time, so a radio
+// that drops colliding commands still reports frequency and mode.
+func TestIcomHalfDuplex(t *testing.T) {
+	a, b := transport.Pipe()
+	defer b.Close()
+	go fakeCIV(b, 0xA2, 144065000)
+	r := New(NewIcom("IC-9700", 0xA2), a, 50*time.Millisecond)
+	defer r.Close()
+	go r.Run(context.Background())
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if s := r.State(); s.FreqA == 144065000 && s.Mode == CW {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no frequency/mode from the half-duplex radio: %+v", r.State())
+}
+
+// TestIcomCW checks the keyer speed (0x14 0x0C, 6–48 WPM over 0–255 in
+// BCD) and stop (0x17 0xFF) frames.
+func TestIcomCW(t *testing.T) {
+	c := NewIcom("IC-9700", 0xA2)
+	for _, tc := range []struct {
+		wpm  int
+		want string
+	}{
+		{6, "fe fe a2 e0 14 0c 00 00 fd"},
+		{20, "fe fe a2 e0 14 0c 00 85 fd"},
+		{27, "fe fe a2 e0 14 0c 01 28 fd"},
+		{48, "fe fe a2 e0 14 0c 02 55 fd"},
+		{60, "fe fe a2 e0 14 0c 02 55 fd"}, // clamped
+	} {
+		if got := fmt.Sprintf("% x", c.SetCWSpeed(tc.wpm)); got != tc.want {
+			t.Errorf("%d WPM: %s, want %s", tc.wpm, got, tc.want)
+		}
+	}
+	if got := fmt.Sprintf("% x", c.StopCW()); got != "fe fe a2 e0 17 ff fd" {
+		t.Errorf("stop: %s", got)
+	}
+	if _, ok := Codec(NewYaesuCAT("FTDX101D")).(CWController); ok {
+		t.Error("Yaesu speed/stop not checked yet (see CWController TODO)")
+	}
+}
+
 func TestIcomBCD(t *testing.T) {
 	b := BCD(14025300)
 	if !bytes.Equal(b, []byte{0x00, 0x53, 0x02, 0x14, 0x00}) || FromBCD(b) != 14025300 {

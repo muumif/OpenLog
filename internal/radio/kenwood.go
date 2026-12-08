@@ -11,7 +11,7 @@ import (
 // QRP Labs, Xiegu and modern Yaesu radios. Dialect differences are flags.
 type Kenwood struct {
 	Family     string
-	FreqDigits int    // FA/FB digit count: 11 (Kenwood) or 9 (Yaesu)
+	FreqDigits int    // FA/FB digit count: 11 (Kenwood), 9 or 8 (Yaesu)
 	Yaesu      bool   // Yaesu mode codes and "MD0x" form
 	CWText     string // command prefix for CAT CW: "KY " (Kenwood/Elecraft), "KY" (Yaesu), "" none
 	TXCmd      string // "TX;" or "TX1;"
@@ -26,6 +26,14 @@ func NewKenwood(family string) *Kenwood {
 // NewYaesuCAT returns the modern Yaesu (FTDX101/FT991/FT710/FTDX10) dialect.
 func NewYaesuCAT(family string) *Kenwood {
 	return &Kenwood{Family: family, FreqDigits: 9, Yaesu: true, CWText: "KM", TXCmd: "TX1;", RXCmd: "TX0;"}
+}
+
+// NewYaesuCAT8 returns the same dialect for the radios whose FA/FB take 8
+// digits (FTDX5000, FTDX3000, FTDX1200, FTDX9000, FT-2000, FT-950, FT-450D).
+func NewYaesuCAT8(family string) *Kenwood {
+	k := NewYaesuCAT(family)
+	k.FreqDigits = 8
+	return k
 }
 
 func (k *Kenwood) Name() string { return k.Family }

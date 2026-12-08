@@ -49,6 +49,7 @@ type Station struct {
 	ownSpots []OwnSpot             // spots of our call, for the world map
 	grids    map[string]gridAnswer // QRZ.com / HamQTH grids by call
 	worldMap *worldmap.Map         // keeps the drawn earth between redraws
+	radioNow [2]*RadioStatus       // each radio's last status, for views opened later
 	ctx      context.Context
 	cancel   context.CancelFunc
 }
@@ -80,6 +81,17 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 		log.Print(msg)
 		s.Events.Publish(EventWarning, msg)
 	}
+	// Before the radios: a radio's first answer, which can come within
+	// milliseconds, is broadcast at once.
+	ss, netErr := loadSyncState(SyncPath(s.Store.Path()))
+	if netErr == nil {
+		s.StationID = cfg.Network.StationID
+	}
+	st.Broadcast = &network.Broadcaster{App: "OpenLog", Station: s.StationID}
+	st.Broadcast.Radio, _ = network.DialBroadcast(cfg.Broadcast.Radio)
+	st.Broadcast.Spots, _ = network.DialBroadcast(cfg.Broadcast.Spots)
+	st.Broadcast.QSOs, _ = network.DialBroadcast(cfg.Broadcast.QSOs)
+	st.Broadcast.Direction, _ = network.DialBroadcast(cfg.Broadcast.Direction)
 	for i, rc := range cfg.Radios {
 		if rc.Model == "" {
 			continue
@@ -95,6 +107,7 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 		if p, err := openPort(cfg.SO2R.Port); err != nil {
 			warn("SO2R: %v", err)
 		} else if o, err := so2r.OpenOTRSP(p); err != nil {
+			p.Close()
 			warn("SO2R: %v", err)
 		} else {
 			st.SO2R = so2r.NewState(o)
@@ -114,15 +127,6 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 			warn("rotator: %v", err)
 		}
 	}
-	ss, netErr := loadSyncState(SyncPath(s.Store.Path()))
-	if netErr == nil {
-		s.StationID = cfg.Network.StationID
-	}
-	st.Broadcast = &network.Broadcaster{App: "OpenLog", Station: s.StationID}
-	st.Broadcast.Radio, _ = network.DialBroadcast(cfg.Broadcast.Radio)
-	st.Broadcast.Spots, _ = network.DialBroadcast(cfg.Broadcast.Spots)
-	st.Broadcast.QSOs, _ = network.DialBroadcast(cfg.Broadcast.QSOs)
-	st.Broadcast.Direction, _ = network.DialBroadcast(cfg.Broadcast.Direction)
 	switch cfg.Lookup.Service {
 	case "qrz":
 		st.Lookup = &lookup.Cache{Service: &lookup.QRZ{User: cfg.Lookup.User, Password: cfg.Lookup.Password}, Store: answers}
@@ -169,6 +173,69 @@ func openPort(spec string) (transport.Port, error) {
 	return transport.Open(c)
 }
 
+// radioPortConfig is the transport for a radio: its port, with the serial
+// settings applied. A setting left at its default takes the model's: the
+// rate named in the port, else the radio's factory rate, and RTS raised for
+// radios that need it.
+func radioPortConfig(m radio.Model, rc config.Radio) (transport.Config, error) {
+	c, err := transport.ParseConfig(rc.Port)
+	if err != nil || c.Kind != "serial" {
+		return c, err
+	}
+	switch {
+	case rc.Baud > 0:
+		c.Baud = rc.Baud
+	case c.Baud == 0:
+		c.Baud = m.Baud
+	}
+	if rc.DataBits > 0 {
+		c.DataBits = rc.DataBits
+	}
+	if rc.StopBits > 0 {
+		c.StopBits = rc.StopBits
+	}
+	switch rc.Parity {
+	case config.ParityEven:
+		c.Parity = "E"
+	case config.ParityOdd:
+		c.Parity = "O"
+	}
+	c.RTS = lineOn(rc.RTS, m.RTS)
+	c.DTR = lineOn(rc.DTR, false)
+	return c, nil
+}
+
+// lineOn resolves a control line setting; def is the model's default.
+func lineOn(setting string, def bool) bool {
+	switch setting {
+	case config.LineOn:
+		return true
+	case config.LineOff:
+		return false
+	}
+	return def
+}
+
+// radioAnswerWait is how long a radio has to answer its first poll before
+// the operator is warned.
+var radioAnswerWait = 5 * time.Second
+
+// watchRadioAnswer warns once when radio i has not answered a poll within
+// radioAnswerWait: the port opened, but the rate or the radio's CAT
+// settings do not match.
+func (st *Station) watchRadioAnswer(i int, r *radio.Radio, spec string) {
+	select {
+	case <-st.ctx.Done():
+		return
+	case <-time.After(radioAnswerWait):
+	}
+	if r.State().Updated.IsZero() {
+		st.Session.Events.Publish(EventWarning, fmt.Sprintf(
+			"radio %d (%s) does not answer on %s: the baud rate in Settings → Radio %d must match the radio's CAT rate menu",
+			i+1, r.Codec().Name(), spec, i+1))
+	}
+}
+
 func (st *Station) startRadio(i int, rc config.Radio) error {
 	m, ok := radio.Lookup(rc.Model)
 	if !ok {
@@ -183,7 +250,10 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 	if strings.HasPrefix(rc.Port, "ws://") || strings.HasPrefix(rc.Port, "wss://") {
 		port, err = radio.DialTCI(st.ctx, rc.Port)
 	} else {
-		port, err = openPort(rc.Port)
+		var c transport.Config
+		if c, err = radioPortConfig(m, rc); err == nil {
+			port, err = transport.Open(c)
+		}
 	}
 	if err != nil {
 		return err
@@ -195,11 +265,16 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 			st.Session.Events.Publish(EventWarning, fmt.Sprintf("radio %d stopped: %v", i+1, err))
 		}
 	}()
+	go st.watchRadioAnswer(i, r, rc.Port)
 	go func() {
 		for s := range r.Subscribe() {
 			s.FreqA += rc.TransverterOffsetKHz * 1000
 			b, _ := band.FromKHz(s.FreqA / 1000)
-			st.Session.Events.Publish(EventRadio, RadioStatus{Radio: i + 1, State: s, Band: b.Name, Mode: s.Mode.LogMode()})
+			rs := RadioStatus{Radio: i + 1, State: s, Band: b.Name, Mode: s.Mode.LogMode()}
+			st.mu.Lock()
+			st.radioNow[i] = &rs
+			st.mu.Unlock()
+			st.Session.Events.Publish(EventRadio, rs)
 			st.Broadcast.SendRadio(i+1, s.FreqA, s.TXFreq(), s.Mode.LogMode(), st.Session.Operator(), st.Running(), s.TX, s.Split)
 		}
 	}()
@@ -214,7 +289,9 @@ func (st *Station) startKeyer(k config.Keyer) error {
 		if st.Radios[0] == nil {
 			return fmt.Errorf("CAT CW needs radio 1")
 		}
-		st.Keyer = keyer.NewCATKeyer(st.Radios[0], k.WPM)
+		ck := keyer.NewCATKeyer(st.Radios[0], k.WPM)
+		ck.SetSpeed(k.WPM) // the radio's keyer starts at our speed; a radio that cannot keeps its own
+		st.Keyer = ck
 		return nil
 	}
 	c, err := transport.ParseConfig(k.Port)
@@ -430,7 +507,11 @@ func (st *Station) SendMessage(key string, e Entry) (string, error) {
 			plain.WriteString(part)
 		}
 	}
-	return text, st.Keyer.Send(strings.TrimSpace(plain.String()))
+	cw := strings.TrimSpace(plain.String())
+	if cw == "" {
+		return text, nil // only markers ({log}): nothing to key
+	}
+	return text, st.Keyer.Send(cw)
 }
 
 // Errors of the station actions, for front ends to tell apart.
@@ -511,14 +592,38 @@ func (st *Station) Turn(deg float64) error {
 }
 
 // Close stops all devices.
+// RadioStatuses returns the last status of each radio that has answered.
+// Radio events come only on a change, so a view opened after a radio
+// settled shows these first.
+func (st *Station) RadioStatuses() []RadioStatus {
+	if st == nil {
+		return nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var out []RadioStatus
+	for _, rs := range st.radioNow {
+		if rs != nil {
+			out = append(out, *rs)
+		}
+	}
+	return out
+}
+
 func (st *Station) Close() {
 	if st.Net != nil {
 		st.Net.Close()
 	}
 	st.cancel()
+	for _, r := range st.Radios {
+		if r != nil {
+			r.Close() // frees the port for the station that replaces this one
+		}
+	}
 	if st.Keyer != nil {
 		st.Keyer.Close()
 	}
+	st.SO2R.Close()
 	st.DisconnectCluster()
 	if st.Rotator != nil {
 		st.Rotator.Close()

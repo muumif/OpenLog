@@ -26,7 +26,7 @@ type Port interface {
 type Config struct {
 	Kind     string // "serial", "tcp", "udp", "none"
 	Device   string // serial device, e.g. /dev/ttyUSB0 or COM3
-	Baud     int
+	Baud     int    // 0: not given in the spec (Open uses DefaultBaud)
 	DataBits int
 	StopBits int    // 1 or 2
 	Parity   string // N, E, O
@@ -35,12 +35,17 @@ type Config struct {
 	Address  string // host:port for tcp/udp
 }
 
-// ParseConfig parses "serial:/dev/ttyUSB0:38400", "tcp:host:port" or "udp:host:port".
+// DefaultBaud is the serial rate Open uses when the spec names none.
+const DefaultBaud = 9600
+
+// ParseConfig parses "serial:/dev/ttyUSB0:38400", "tcp:host:port" or
+// "udp:host:port". A serial spec without a rate leaves Baud 0, so the caller
+// can put in a device's own default before Open.
 func ParseConfig(s string) (Config, error) {
 	kind, rest, _ := strings.Cut(s, ":")
 	switch strings.ToLower(kind) {
 	case "serial":
-		dev, baud := rest, 9600
+		dev, baud := rest, 0
 		if i := strings.LastIndexByte(rest, ':'); i > 0 {
 			if b, err := strconv.Atoi(rest[i+1:]); err == nil {
 				dev, baud = rest[:i], b
@@ -77,6 +82,9 @@ func Open(c Config) (Port, error) {
 }
 
 func openSerial(c Config) (Port, error) {
+	if c.Baud <= 0 {
+		c.Baud = DefaultBaud
+	}
 	mode := &serial.Mode{BaudRate: c.Baud, DataBits: c.DataBits, StopBits: serial.OneStopBit, Parity: serial.NoParity,
 		InitialStatusBits: &serial.ModemOutputBits{DTR: c.DTR, RTS: c.RTS}}
 	if mode.DataBits == 0 {
@@ -98,8 +106,32 @@ func openSerial(c Config) (Port, error) {
 	return &serialPort{Port: p}, nil
 }
 
-// ListSerial returns available serial device names.
-func ListSerial() ([]string, error) { return serial.GetPortsList() }
+// ListSerial returns available serial device names. On macOS each device
+// is both /dev/tty.X (dial-in: may wait for a carrier) and /dev/cu.X
+// (call-out); only the cu name, the one for radios and keyers, is listed.
+func ListSerial() ([]string, error) {
+	ports, err := serial.GetPortsList()
+	if err != nil {
+		return nil, err
+	}
+	return callOutOnly(ports), nil
+}
+
+// callOutOnly drops /dev/tty.X when /dev/cu.X is also listed.
+func callOutOnly(ports []string) []string {
+	have := make(map[string]bool, len(ports))
+	for _, p := range ports {
+		have[p] = true
+	}
+	out := ports[:0:0]
+	for _, p := range ports {
+		if rest, ok := strings.CutPrefix(p, "/dev/tty."); ok && have["/dev/cu."+rest] {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
 
 type serialPort struct{ serial.Port }
 
