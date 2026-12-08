@@ -11,14 +11,37 @@ import (
 	"github.com/muumif/openlog/internal/fsutil"
 )
 
-// Radio configures one CAT connection.
+// Radio configures one CAT connection. The serial settings apply when Port
+// is a serial port; each has a default that leaves the choice to the
+// radio model (its factory rate, the control lines it needs).
 type Radio struct {
-	Model                string  `json:"model"` // radio.Model name, "" = none
-	Port                 string  `json:"port"`  // transport spec, e.g. serial:/dev/ttyUSB0:38400, tcp:host:port, ws://host:40001
+	Model                string  `json:"model"`     // radio.Model name, "" = none
+	Port                 string  `json:"port"`      // transport spec, e.g. serial:/dev/ttyUSB0:38400, tcp:host:port, ws://host:40001
+	Baud                 int     `json:"baud"`      // 0: the rate in Port, else the model's factory rate
+	DataBits             int     `json:"data_bits"` // 7 or 8; 0 = 8
+	StopBits             int     `json:"stop_bits"` // 1 or 2; 0 = 1
+	Parity               string  `json:"parity"`    // ParityNone, ParityEven, ParityOdd
+	RTS                  string  `json:"rts"`       // LineDefault, LineOn, LineOff
+	DTR                  string  `json:"dtr"`       // LineDefault, LineOn, LineOff
 	PollMs               int     `json:"poll_ms"`
 	CIVAddr              int     `json:"civ_addr,omitempty"` // override Icom address
 	TransverterOffsetKHz float64 `json:"transverter_offset_khz,omitempty"`
 }
+
+// Radio serial parity choices.
+const (
+	ParityNone = "none"
+	ParityEven = "even"
+	ParityOdd  = "odd"
+)
+
+// Radio control line (RTS, DTR) choices. LineDefault is what the radio
+// model needs: RTS on for Yaesu radios ("CAT RTS"), otherwise off.
+const (
+	LineDefault = "default"
+	LineOn      = "on"
+	LineOff     = "off"
+)
 
 // Keyer configures CW output.
 type Keyer struct {
@@ -147,7 +170,9 @@ type Settings struct {
 func Defaults() Settings {
 	var s Settings
 	s.Keyer = Keyer{Type: "none", WPM: 28, Paddle: "Iambic B", PTTLeadMs: 30, PTTTailMs: 30}
-	s.Radios[0].PollMs, s.Radios[1].PollMs = 250, 250
+	for i := range s.Radios {
+		s.Radios[i] = Radio{PollMs: 250, Parity: ParityNone, RTS: LineDefault, DTR: LineDefault}
+	}
 	s.Cluster.SpotAgeMin = 60
 	s.LiveScore.IntervalMin = 5
 	s.AutoBackup.IntervalMin = 10

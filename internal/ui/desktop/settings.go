@@ -3,12 +3,14 @@ package desktop
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -24,6 +26,32 @@ var settingsOptions = map[string][]string{
 	"so2r.type":      {"none", "otrsp"},
 	"rotator.type":   {"none", "pstrotator", "gs232"},
 	"lookup.service": {"none", "qrz", "hamqth"},
+	"radios.parity":  {"none", "even", "odd"},
+	"radios.rts":     {"default", "on", "off"},
+	"radios.dtr":     {"default", "on", "off"},
+}
+
+// settingsIntOptions are the choices for enumerated whole-number settings;
+// 0 shows as "default".
+var settingsIntOptions = map[string][]int{
+	"radios.baud":      {0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200},
+	"radios.data_bits": {0, 7, 8},
+	"radios.stop_bits": {0, 1, 2},
+}
+
+// intOption is the text an integer choice shows.
+func intOption(n int) string {
+	if n == 0 {
+		return "default"
+	}
+	return strconv.Itoa(n)
+}
+
+// settingsHiddenFor hides settings that do not apply to a choice: by the
+// choice's JSON path and value, the paths of the settings hidden. A CAT
+// keyer sends through radio 1, so it has no port, PTT or paddle of its own.
+var settingsHiddenFor = map[string]map[string][]string{
+	"keyer.type": {"cat": {"keyer.port", "keyer.key_rts", "keyer.ptt", "keyer.paddle", "keyer.swap", "keyer.ptt_lead_ms", "keyer.ptt_tail_ms"}},
 }
 
 // Settings the log chooser maintains, and folders that get a chooser.
@@ -36,7 +64,7 @@ var (
 var settingsLabels = map[string]string{
 	"esm": "Enter sends message", "dvk": "Voice keyer", "so2r": "SO2R", "ui": "Browser UI",
 	"url": "URL", "addr": "Address", "civ_addr": "CI-V address", "wpm": "WPM", "ptt": "PTT",
-	"key_rts": "Key on RTS", "poll_ms": "Poll interval (ms)", "ptt_lead_ms": "PTT lead (ms)",
+	"key_rts": "Key on RTS", "baud": "Baud rate", "rts": "RTS", "dtr": "DTR", "poll_ms": "Poll interval (ms)", "ptt_lead_ms": "PTT lead (ms)",
 	"ptt_tail_ms": "PTT tail (ms)", "interval_min": "Interval (min)", "spot_age_min": "Spot age (min)",
 	"transverter_offset_khz": "Transverter offset (kHz)", "livescore": "Live score",
 	"qso": "QSO number", "freq": "Frequency", "period": "Period", "az": "Beam heading (Az.)", "lines": "Log lines", "data_dir": "Data folder", "log_dir": "Log folder",
@@ -54,10 +82,13 @@ func settingsLabel(name string) string {
 // settingsEditor builds form rows for config.Settings by reflection, so
 // every setting is editable without a hand-written form per option.
 type settingsEditor struct {
-	w      fyne.Window
-	models []string
-	ports  []string
-	apply  []func() error // copy the widgets back into the settings
+	w       fyne.Window
+	models  []string
+	ports   []string
+	apply   []func() error                 // copy the widgets back into the settings
+	rows    map[string][]fyne.CanvasObject // label and input of each setting, by JSON path
+	selects map[string]*widget.Select      // enumerated settings, by JSON path
+	scrolls []*container.Scroll            // the tabs, refreshed when rows hide or show
 }
 
 // showSettings is the settings window: one tab per group,
@@ -65,7 +96,7 @@ type settingsEditor struct {
 // Saving restarts the radios, keyer and services of the open log.
 func (u *UI) showSettings(open string) {
 	cfg := u.Manager.Settings()
-	ed := &settingsEditor{w: u.Window, models: []string{""}}
+	ed := &settingsEditor{w: u.Window, models: []string{""}, rows: map[string][]fyne.CanvasObject{}, selects: map[string]*widget.Select{}}
 	for _, m := range radio.Models() {
 		ed.models = append(ed.models, m.Name)
 	}
@@ -75,8 +106,8 @@ func (u *UI) showSettings(open string) {
 		}
 	}
 
-	general := widget.NewForm()
-	tabs := container.NewAppTabs(container.NewTabItem("General", container.NewVScroll(general)))
+	general := newSettingsForm()
+	tabs := container.NewAppTabs(container.NewTabItem("General", ed.scroll(general)))
 	rv := reflect.ValueOf(&cfg).Elem()
 	for i := 0; i < rv.NumField(); i++ {
 		name := jsonName(rv.Type().Field(i))
@@ -86,16 +117,17 @@ func (u *UI) showSettings(open string) {
 		f := rv.Field(i)
 		switch f.Kind() {
 		case reflect.Struct:
-			tabs.Append(container.NewTabItem(settingsLabel(name), container.NewVScroll(ed.form(f, name))))
+			tabs.Append(container.NewTabItem(settingsLabel(name), ed.scroll(ed.form(f, name))))
 		case reflect.Array:
 			for j := 0; j < f.Len(); j++ {
 				tab := fmt.Sprintf("%s %d", strings.TrimSuffix(settingsLabel(name), "s"), j+1)
-				tabs.Append(container.NewTabItem(tab, container.NewVScroll(ed.form(f.Index(j), name))))
+				tabs.Append(container.NewTabItem(tab, ed.scroll(ed.form(f.Index(j), name))))
 			}
 		default:
 			ed.add(general, f, name, name)
 		}
 	}
+	ed.wireHiding()
 	tabs.SetTabLocation(container.TabLocationLeading)
 	for _, t := range tabs.Items {
 		if t.Text == open {
@@ -135,9 +167,73 @@ func jsonName(f reflect.StructField) string {
 	return name
 }
 
+// newSettingsForm is a two-column form like widget.Form, but each row is
+// a label and an input of our own, so a row can be hidden (the form
+// layout skips rows whose label and input are both hidden).
+func newSettingsForm() *fyne.Container { return container.New(layout.NewFormLayout()) }
+
+// formLabel is a form label as widget.Form draws it: bold, right-aligned.
+func formLabel(text string) *widget.RichText {
+	l := widget.NewRichTextWithText(text)
+	seg := l.Segments[0].(*widget.TextSegment)
+	seg.Style.Alignment = fyne.TextAlignTrailing
+	seg.Style.TextStyle.Bold = true
+	return l
+}
+
+// row appends a setting's label and input to form.
+func (ed *settingsEditor) row(form *fyne.Container, path, label string, input fyne.CanvasObject) {
+	l := formLabel(label)
+	form.Add(l)
+	form.Add(input)
+	ed.rows[path] = append(ed.rows[path], l, input)
+}
+
+// scroll wraps a tab's form.
+func (ed *settingsEditor) scroll(form *fyne.Container) *container.Scroll {
+	s := container.NewVScroll(form)
+	ed.scrolls = append(ed.scrolls, s)
+	return s
+}
+
+// wireHiding hides the settings that do not apply to the current choices
+// (settingsHiddenFor) and again whenever a choice changes. Called once all
+// widgets exist: SetSelected fires OnChanged.
+func (ed *settingsEditor) wireHiding() {
+	for path, byValue := range settingsHiddenFor {
+		sel := ed.selects[path]
+		if sel == nil {
+			continue
+		}
+		update := func(value string) {
+			hide := map[string]bool{}
+			for _, p := range byValue[value] {
+				hide[p] = true
+			}
+			for _, paths := range byValue {
+				for _, p := range paths {
+					for _, o := range ed.rows[p] {
+						if hide[p] {
+							o.Hide()
+						} else {
+							o.Show()
+						}
+					}
+				}
+			}
+			for _, s := range ed.scrolls {
+				s.Content.Refresh()
+				s.Refresh()
+			}
+		}
+		sel.OnChanged = update
+		update(sel.Selected)
+	}
+}
+
 // form lays out the fields of one settings group.
-func (ed *settingsEditor) form(v reflect.Value, group string) *widget.Form {
-	form := widget.NewForm()
+func (ed *settingsEditor) form(v reflect.Value, group string) *fyne.Container {
+	form := newSettingsForm()
 	for i := 0; i < v.NumField(); i++ {
 		name := jsonName(v.Type().Field(i))
 		ed.add(form, v.Field(i), group+"."+name, name)
@@ -146,15 +242,19 @@ func (ed *settingsEditor) form(v reflect.Value, group string) *widget.Form {
 }
 
 // add appends one editable setting; path is its JSON path.
-func (ed *settingsEditor) add(form *widget.Form, v reflect.Value, path, name string) {
+func (ed *settingsEditor) add(form *fyne.Container, v reflect.Value, path, name string) {
 	label := settingsLabel(name)
 	switch v.Kind() {
 	case reflect.Bool:
 		c := widget.NewCheck("", nil)
 		c.SetChecked(v.Bool())
 		ed.apply = append(ed.apply, func() error { v.SetBool(c.Checked); return nil })
-		form.Append(label, c)
+		ed.row(form, path, label, c)
 	case reflect.Int:
+		if options := settingsIntOptions[path]; options != nil {
+			ed.row(form, path, label, ed.intSelect(v, options))
+			return
+		}
 		e := widget.NewEntry()
 		e.SetText(strconv.FormatInt(v.Int(), 10))
 		ed.apply = append(ed.apply, func() error {
@@ -165,7 +265,7 @@ func (ed *settingsEditor) add(form *widget.Form, v reflect.Value, path, name str
 			v.SetInt(int64(n))
 			return nil
 		})
-		form.Append(label, e)
+		ed.row(form, path, label, e)
 	case reflect.Float64:
 		e := widget.NewEntry()
 		e.SetText(strconv.FormatFloat(v.Float(), 'f', -1, 64))
@@ -177,10 +277,32 @@ func (ed *settingsEditor) add(form *widget.Form, v reflect.Value, path, name str
 			v.SetFloat(n)
 			return nil
 		})
-		form.Append(label, e)
+		ed.row(form, path, label, e)
 	case reflect.String:
-		form.Append(label, ed.stringInput(v, path, name))
+		ed.row(form, path, label, ed.stringInput(v, path, name))
 	}
+}
+
+// intSelect is a select of whole-number choices; a value not among them
+// (typed into settings.json) is kept as an extra choice.
+func (ed *settingsEditor) intSelect(v reflect.Value, options []int) *widget.Select {
+	cur := int(v.Int())
+	if !slices.Contains(options, cur) {
+		options = append([]int{cur}, options...)
+	}
+	texts := make([]string, len(options))
+	for i, n := range options {
+		texts[i] = intOption(n)
+	}
+	s := widget.NewSelect(texts, nil)
+	s.SetSelected(intOption(cur))
+	ed.apply = append(ed.apply, func() error {
+		if i := slices.Index(texts, s.Selected); i >= 0 {
+			v.SetInt(int64(options[i]))
+		}
+		return nil
+	})
+	return s
 }
 
 // stringInput picks a select for enumerations and radio models, a combo
@@ -194,6 +316,7 @@ func (ed *settingsEditor) stringInput(v reflect.Value, path, name string) fyne.C
 		s := widget.NewSelect(options, nil)
 		s.SetSelected(v.String())
 		ed.apply = append(ed.apply, func() error { v.SetString(s.Selected); return nil })
+		ed.selects[path] = s
 		return s
 	}
 	if name == "port" {

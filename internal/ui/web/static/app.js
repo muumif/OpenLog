@@ -15,7 +15,8 @@ const api = async (method, path, body) => {
   return data;
 };
 
-const state = { fields: [], contest: {}, running: true, radio: null, checkTimer: 0, bmBand: "" };
+// exchSent: the call and exchange went out for this QSO (ESM's first Enter).
+const state = { fields: [], contest: {}, running: true, radio: null, checkTimer: 0, bmBand: "", exchSent: false };
 
 // app is /api/app: whether a log is open, recent logs, data folder.
 const app = { open: false, recent: [] };
@@ -43,6 +44,7 @@ function entry() {
 
 function wipe() {
   $("call").value = ""; $("rst").value = ""; $("rstRcvd").value = "";
+  state.exchSent = false;
   for (const f of state.fields) $("f_" + f.name).value = "";
   $("info").textContent = ""; $("status").textContent = "";
   ["partials", "nplus", "inlog"].forEach((id) => ($(id).textContent = ""));
@@ -132,7 +134,11 @@ async function logQSO() {
   } catch (err) { setStatus(err.message); return null; }
 }
 
+// sendsExchange mirrors the desktop: Ins or F2 when running, F4 or F2 in S&P.
+const sendsExchange = (key, running) => (running ? ["INS", "2"] : ["4", "2"]).includes(key);
+
 async function sendKey(key) {
+  if ($("call").value.trim() && sendsExchange(key, state.running)) state.exchSent = true;
   try {
     const r = await api("POST", "/api/message", { key, entry: entry() });
     setStatus(r.warning ? r.warning + " — " + r.text : r.text);
@@ -140,15 +146,22 @@ async function sendKey(key) {
   } catch (err) { setStatus(err.message); }
 }
 
-// Enter Sends Message: with no call send CQ (F1); with a call but no exchange
-// send the call + exchange (Ins); with everything filled send TU (+) and log.
+// Enter Sends Message: with no call send CQ (F1); with a call whose
+// exchange has not gone out yet, fill the reports, send call + exchange
+// (Ins) or in S&P my call (F4) and move to the first empty exchange field;
+// with an exchange field still missing send that again; with everything
+// filled send TU (+) or the exchange (F2) and log.
 async function enterPressed() {
   if (qsyFromCall()) return;
   if ($("call").value.trim()) fillReports();
   const e = entry();
-  const exchFilled = state.fields.filter((f) => f.mandatory).every((f) => e[f.name.toLowerCase()]);
+  const missing = state.fields.filter((f) => f.mandatory && !e[f.name.toLowerCase()]);
   if (!e.call) return state.running ? sendKey("1") : null;
-  if (!exchFilled) return sendKey(state.running ? "INS" : "4");
+  if (!state.exchSent || missing.length) {
+    const next = missing[0] || state.fields.find((f) => !$("f_" + f.name).value.trim());
+    if (next) $("f_" + next.name).focus();
+    return sendKey(state.running ? "INS" : "4");
+  }
   if (state.running) await sendKey("PLUS"); else await sendKey("2");
   await logQSO();
 }
@@ -640,21 +653,53 @@ const settingsEnums = {
   "so2r.type": ["none", "otrsp"],
   "rotator.type": ["none", "pstrotator", "gs232"],
   "lookup.service": ["none", "qrz", "hamqth"],
+  "radios.parity": ["none", "even", "odd"],
+  "radios.rts": ["default", "on", "off"],
+  "radios.dtr": ["default", "on", "off"],
+  // numbers: 0 shows as "default"
+  "radios.baud": [0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200],
+  "radios.data_bits": [0, 7, 8],
+  "radios.stop_bits": [0, 1, 2],
 };
+// Settings that do not apply to a choice (settingsHiddenFor in the desktop
+// UI): a CAT keyer sends through radio 1, with no port, PTT or paddle.
+const settingsHiddenFor = {
+  "keyer.type": { cat: ["keyer.port", "keyer.key_rts", "keyer.ptt", "keyer.paddle", "keyer.swap", "keyer.ptt_lead_ms", "keyer.ptt_tail_ms"] },
+};
+
+// wireSettingsHiding hides those settings now and whenever the choice
+// changes; hidden ones keep their values.
+function wireSettingsHiding(form) {
+  for (const [path, byValue] of Object.entries(settingsHiddenFor)) {
+    const sel = form.elements[path];
+    if (!sel) continue;
+    const update = () => {
+      const hide = new Set(byValue[sel.value] || []);
+      for (const p of new Set(Object.values(byValue).flat())) {
+        const label = form.elements[p]?.closest("label");
+        if (label) label.hidden = hide.has(p);
+      }
+    };
+    sel.addEventListener("change", update);
+    update();
+  }
+}
 // Kept by the log chooser, not edited here.
 const settingsHidden = new Set(["last_log", "recent_logs", "last_call"]);
-const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", check_updates: "Check for updates at start", contest_calendar: "Contest calendar on the start screen" })[k] ||
+const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", baud: "Baud rate", rts: "RTS", dtr: "DTR", check_updates: "Check for updates at start", contest_calendar: "Contest calendar on the start screen" })[k] ||
   (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ").replace(/ (ms|min|khz)$/, (m) => " (" + m.trim() + ")");
 
 function settingInput(key, value, path, models) {
   const name = `name="${esc(path)}"`;
   const lbl = esc(settingsLabel(key));
   if (typeof value === "boolean") return `<label class="check"><input type="checkbox" ${name} ${value ? "checked" : ""}> ${lbl}</label>`;
-  if (typeof value === "number") return `<label>${lbl}<input type="number" step="any" ${name} value="${value}"></label>`;
-  const options = /^radios\.\d+\.model$/.test(path) ? ["", ...models] : settingsEnums[path];
+  const enumPath = path.replace(/^radios\.\d+\./, "radios.");
+  const options = enumPath === "radios.model" ? ["", ...models] : settingsEnums[enumPath];
+  if (typeof value === "number" && !options) return `<label>${lbl}<input type="number" step="any" ${name} value="${value}"></label>`;
   if (options) {
     const list = options.includes(value) ? options : [value, ...options];
-    return `<label>${lbl}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(o || "none")}</option>`).join("") + "</select></label>";
+    const text = (o) => (o === 0 ? "default" : o === "" ? "none" : String(o));
+    return `<label>${lbl}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(text(o))}</option>`).join("") + "</select></label>";
   }
   const type = key === "password" ? "password" : "text";
   const list = key === "port" ? 'list="ports" placeholder="serial:/dev/cu.usbserial:38400, tcp:host:port"' : "";
@@ -695,6 +740,7 @@ async function openSettings() {
   f.innerHTML = '<h2>Settings</h2><p class="subtle">Saved to ' + esc(app.settings) + ". Hardware and services restart when you save.</p>" +
     settingsFields(cfg, "", radios.models) +
     '<div class="buttons"><button value="save" class="primary">Save</button><button value="cancel">Cancel</button></div>';
+  wireSettingsHiding(f);
   const dlg = $("settingsDlg");
   dlg.returnValue = "";
   dlg.showModal();
@@ -914,7 +960,10 @@ async function initLog() {
   api("GET", "/api/app/bandmap").then((o) => { state.bmSort = o.sort; refreshBandmap(); }, () => {});
   $("opmode").textContent = state.running ? "RUN" : "S&P";
   $("opmode").onclick = () => setRunning(!state.running);
-  $("call").addEventListener("input", () => { clearTimeout(state.checkTimer); state.checkTimer = setTimeout(check, 150); });
+  $("call").addEventListener("input", () => {
+    if (!$("call").value) state.exchSent = false;
+    clearTimeout(state.checkTimer); state.checkTimer = setTimeout(check, 150);
+  });
   $("rescore").onclick = () => api("POST", "/api/rescore");
   $("stationBtn").onclick = openStation;
   $("msgBtn").onclick = openMessages;

@@ -103,6 +103,8 @@ func TestScreens(t *testing.T) {
 
 	u.showSettings("Keyer")
 	screenshot(t, u, "settings.png")
+	u.showSettings("Radio 1")
+	screenshot(t, u, "settings-radio.png")
 	testMessages(t, u)
 	testMenus(t, u)
 	u.closeView()
@@ -500,6 +502,8 @@ func TestLocalContestLayout(t *testing.T) {
 		u.Window.Canvas().Focus(v.entry.call)
 		v.entry.call.TypedRune(' ')
 		test.Type(v.entry.fields["RCVD"], c.nr)
+		// ESM: the first Enter sends call + exchange, the second TU and logs
+		v.entry.fields["RCVD"].TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 		v.entry.fields["RCVD"].TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 	}
 	if n := len(v.ses.QSOs()); n != 2 {
