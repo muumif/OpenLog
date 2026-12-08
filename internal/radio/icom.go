@@ -159,6 +159,17 @@ func (c *Icom) SendCW(text string) []byte {
 	return out
 }
 
+// SetCWSpeed sets the keyer speed (0x14 0x0C): level 0000–0255 in BCD
+// spans 6–48 WPM.
+func (c *Icom) SetCWSpeed(wpm int) []byte {
+	wpm = max(6, min(48, wpm))
+	lvl := ((wpm-6)*255 + 21) / 42 // rounded
+	return c.frame(0x14, 0x0C, byte(lvl/100), byte(lvl/10%10<<4|lvl%10))
+}
+
+// StopCW stops a message sent with 0x17 (0x17 0xFF).
+func (c *Icom) StopCW() []byte { return c.frame(0x17, 0xFF) }
+
 func (c *Icom) Split(buf []byte) ([][]byte, []byte) {
 	var frames [][]byte
 	for {
@@ -173,6 +184,12 @@ func (c *Icom) Split(buf []byte) ([][]byte, []byte) {
 		frames = append(frames, append([]byte(nil), buf[start:start+end+1]...))
 		buf = buf[start+end+1:]
 	}
+}
+
+// IsReply reports whether f is addressed to us (or to all), not the echo
+// of a command we sent: it makes Icom a HalfDuplex codec.
+func (c *Icom) IsReply(f []byte) bool {
+	return len(f) >= 6 && (f[2] == c.Controller || f[2] == 0x00) && f[3] == c.Address
 }
 
 func (c *Icom) Decode(f []byte, s *State) {
