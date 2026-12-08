@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muumif/openlog/internal/radio"
 	"github.com/muumif/openlog/internal/transport"
 )
 
@@ -185,9 +186,13 @@ func (k *LineKeyer) Close() error {
 	return k.port.Close()
 }
 
-// CATSender is the subset of radio.Radio used for CAT CW.
+// CATSender is the subset of radio.Radio used for CAT CW. SetCWSpeed and
+// StopCW return radio.ErrNotSupported for radios that cannot (then the
+// radio's own speed setting applies and Esc only stops waiting).
 type CATSender interface {
 	SendCW(text string) error
+	SetCWSpeed(wpm int) error
+	StopCW() error
 }
 
 // CATKeyer sends CW through the transceiver's built-in keyer.
@@ -208,7 +213,25 @@ func (c *CATKeyer) Send(text string) error {
 	c.mu.Unlock()
 	return c.radio.SendCW(plain)
 }
-func (c *CATKeyer) Abort() error { c.mu.Lock(); c.until = time.Time{}; c.mu.Unlock(); return nil }
+
+// Abort stops the message: on the radio too when it can.
+func (c *CATKeyer) Abort() error {
+	c.mu.Lock()
+	c.until = time.Time{}
+	c.mu.Unlock()
+	return supported(c.radio.StopCW())
+}
+
+// supported drops radio.ErrNotSupported: a radio without the command is
+// not a failure.
+func supported(err error) error {
+	if errors.Is(err, radio.ErrNotSupported) {
+		return nil
+	}
+	return err
+}
+
+// SetSpeed sets the speed, on the radio's keyer too when it can.
 func (c *CATKeyer) SetSpeed(wpm int) error {
 	if err := checkWPM(wpm); err != nil {
 		return err
@@ -216,7 +239,7 @@ func (c *CATKeyer) SetSpeed(wpm int) error {
 	c.mu.Lock()
 	c.wpm = wpm
 	c.mu.Unlock()
-	return nil
+	return supported(c.radio.SetCWSpeed(wpm))
 }
 func (c *CATKeyer) Speed() int   { c.mu.Lock(); defer c.mu.Unlock(); return c.wpm }
 func (c *CATKeyer) Busy() bool   { c.mu.Lock(); defer c.mu.Unlock(); return time.Now().Before(c.until) }
