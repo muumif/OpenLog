@@ -8,7 +8,7 @@ import (
 )
 
 // helperFuncs implements the Helpers.* functions available to contest file
-// expressions. Behaviour is reconstructed from how the definitions use them.
+// expressions.
 func helperFuncs() map[string]expr.Func {
 	str := func(a []expr.Value, i int) string {
 		if i < len(a) {

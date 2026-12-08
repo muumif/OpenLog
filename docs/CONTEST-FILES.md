@@ -90,7 +90,7 @@ The engine's model is a list of `KEY=value` pairs that YAML definitions
 are lowered into ([From YAML to engine keys](#from-yaml-to-engine-keys));
 there is no text form to load. This reference lists the keys the engine
 acts on; others are ignored (see
-[Keys OpenLog does not act on](#keys-openlog-does-not-act-on)).
+[Read but not acted on yet](#read-but-not-acted-on-yet)).
 
 ### Values
 
@@ -216,7 +216,7 @@ report columns), `FIELD_NR_VISIBLE` (sent serial, default off),
 
 | Key | Meaning |
 |---|---|
-| `POINTS_TYPE` | `CALC` (default): rule lines below. `QRB`: distance in km between your grid and the received grid (rounded; a type containing `GRIDP2` adds 2). `FROM_TABLE(…)` (points from a data file) is not acted on: OpenLog loads no such files |
+| `POINTS_TYPE` | `CALC` (default): rule lines below. `QRB`: distance in km between your grid and the received grid (rounded; a type containing `GRIDP2` adds 2). `FROM_TABLE(…)` (points from a data file) is not acted on |
 | `POINTS_FIELD_BAND_MODE` | `own;worked;band;mode;points[;extra]`: own- and worked-station conditions, band and mode regexes (`ALL` for any), points, optional extra condition. **The first line that matches gives the points.** No line matches: 0. No lines at all: 1 point per QSO |
 | `POINTS_CALC_F` | `condition;expression[;band][;guard]`: the first line whose condition, band regex and guard expression hold replaces the points with the expression. It can read `VALUE` (points so far), `QRB` (km), `VALUE{QRB:LOC}` (km from the worked station to locator LOC), `VALUE{*QRB:LOC}` (from your station) |
 | `POINTS_BAND_BONUS` | `band;factor`, repeated: multiplies the points on that band |
@@ -310,44 +310,19 @@ Modifiers:
 
 ### Expressions
 
-`*_FX` keys, `POINTS_CALC_F` and `FX(…)` conditions use a C#-like
-expression language (`internal/contest/expr`):
+Values of `*_FX` keys, `POINTS_CALC_F` expressions and `FX(…)` conditions
+are the names of expr-lang programs the YAML loader compiled into
+`Definition.Programs` (see [CONTEST-FORMAT.md](CONTEST-FORMAT.md#expressions)).
+`Definition.CompileExpr` looks the name up, so engine code never needs to
+know the expression language.
 
-- operators `+ - * / %`, `= == <> !=`, `< > <= >=`, `&& AND`, `|| OR`;
-- functions `If(cond, a, b)`, `Floor`, `Ceiling`, `Round`, `Truncate`,
-  `Abs`, `Sqrt`, `Pow`, `Log`, `Log10`, `Min`, `Max`;
-- string methods `.Substring`, `.Replace`, `.PadLeft`, `.PadRight`,
-  `.Trim`, `.TrimStart`, `.TrimEnd`, `.ToUpper`, `.ToLower`, `.Length`,
-  `.StartsWith`, `.EndsWith`, `.Contains`, `.Equals`, `.IndexOf`,
-  `.LastIndexOf`, `.Remove`, `.Insert`, `.ToString`;
-- helpers `Helpers.Canada13`, `PadNumber2`, `PadNumber3`,
-  `GetLastLetter`, `GetNumberLetter`, `ExtendCountyLine`, `GetBrazilUF`,
-  `GetOblast`, `GetOblastSPLO`, `GetPrefixAreaVEGeo`, `GetSARLArea`
-  (rebuilt from how the files use them; `GetOblast` returns its input);
-- a string argument `"SCOPE->FIELD"` is replaced by that field's value,
-  e.g. `Helpers.GetLastLetter("DEST->CALL")`.
+### Read but not acted on yet
 
-YAML definitions use a different language (expr-lang); see
-[CONTEST-FORMAT.md](CONTEST-FORMAT.md#expressions).
-
-### Keys OpenLog does not act on
-
-These keys change nothing in OpenLog (yet); no YAML field lowers to
-them.
-
-| Keys | Meant for |
-|---|---|
-| `DB_FILE*`, `RGX_GUESS_DB`, `WARNING_FILE`, `DB_SCP_FROM_EXCHANGE`, `DXCC_DB_FILENAME`, `POINTS_TYPE=FROM_TABLE` | Call history, guess, warning, points-table and alternative country files, which OpenLog does not load |
-| `MULTn_NO_ALERT`, `MULTn_CONT_LIST`, `FIELD_x_SLASH_ALLOWED`, `FIELD_x_CHECK_FORMAT_FX`, `SCORE_DISPLAY` | Parsed by OpenLog but not used yet |
-| `CFG_*` | Checks and choices in the contest configuration dialog |
-| `CATEGORIES`, `CATEGORY_MODES`, `CLASS`, `OVERLAY`, `STATION`, `CABRILLO_BAND`, `CABRILLO_OPERATOR`, `CABRILLO_POWER`, `CABRILLO_TRANSMITTER`, `CABRILLO_*_SPECIAL`, `CABRILLO_MODES` … | Category lists in the configuration dialog and Cabrillo header |
-| `WINDOWS_*` | Multiplier and check windows |
-| `MULTISINGLE_*`, `MULTIOP_*` | Multi-op band change rules |
-| `FIELD_x_COPY_EXC_*`, `FIELD_x_EXC_CHECK_DXCC`, `FIELD_x_MANDATORY_RGX_EXC`, `FIELD_NR_HIDDEN_*`, `FIELD_RST_3RD_LETTER`, `FIELD_CALLSIGN_*_CHECK`, `FIELD_DISPLAYED_EXCHANGE` | Finer field rules |
-| `EDI_*`, `LIVESCORE_STATE`, `LIVESCORE_SECTION` … , `CW_MESSAGE_EXCHANGE_FILTER`, `DXC_COMMENT_EXTRACT`, `CALLSIGN_EXTRACT`, `OWN_MULT_VALID`, `DB_FILE_TYPE`, `SPRINT_LOGIC_ALLOWED`, `BAND_MIN_LIMITS` | EDI export, score server details, cluster parsing and other features |
-
-`openlog validate` warns about unknown YAML fields. To check whether an
-engine key is used, search for it in `internal/`.
+The engine parses these keys but nothing uses them yet:
+`MULTn_NO_ALERT` (YAML `quiet`), `FIELD_x_SLASH_ALLOWED` (YAML `slash`),
+`MULTn_CONT_LIST`, `FIELD_x_CHECK_FORMAT_FX`, `SCORE_DISPLAY`, and
+`POINTS_TYPE=FROM_TABLE(…)` (no points table is ever loaded). Any key not
+listed on this page is ignored.
 
 ## From YAML to engine keys
 
@@ -373,7 +348,3 @@ writes these keys.
 | `messages.run`, `messages.sp` | `CW_MESSAGE_*`, `SP_CW_MESSAGE_*` |
 | `cabrillo` | `CABRILLO_CONTEST_NAME`, `CABRILLO_LOCATION_FIELD`, `CABRILLO_ASSISTED_DISABLED`, `CABRILLO_LINE` |
 | `adif`, `livescore` | `ADIF_KEYS`, `LIVESCORE_CONTEST_NAME`, `LIVESCORE_MULT` |
-
-YAML expressions become entries in `Definition.Programs`, and the key
-holds the program's name, so engine code calls `Definition.CompileExpr`
-and never needs to know which language a value is in.

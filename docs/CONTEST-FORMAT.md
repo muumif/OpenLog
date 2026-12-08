@@ -100,7 +100,7 @@ exchange:
     numeric: true
     copy: true          # prefill from an earlier QSO with the station
     hidden: false
-    slash: false        # allow "/" in the field
+    slash: false        # allow "/" in the field (not acted on yet)
     max_length: 2
     min_length: 1
     check: '[0-9]+'     # one or a list of regexes; the whole value must match one
@@ -191,7 +191,7 @@ multipliers:
     bonus: 0            # bonus points per multiplier
     band_factor: {160: 2}
     country_if_empty: false   # empty field: the country is the multiplier
-    quiet: false        # no "new multiplier" alert
+    quiet: false        # no "new multiplier" alert (not acted on yet)
 ```
 
 | `kind` | Value |
@@ -220,15 +220,10 @@ messages:
   sp:  {f1: '{mycall}', f2: '{rst} {cq_zone}'}
 ```
 
-Keys: `f1`–`f7`, `ins`, `plus`. Names in braces: `mycall`, `call`,
-`corrected`, `rst`, `rst_rcvd`, `serial` (3 digits), `serial2` (2 digits),
-`serial_nopad`, `exchange_or_serial` (your exchange if you set one, else
-the serial: for contests where the host country sends a district and
-everyone else a serial), `exchange_or_itu_zone` (the same, but the ITU
-zone instead of the serial), `cq_zone`,
-`itu_zone`, `country`, `exchange`, `state`, `grid`, `grid4`, `name`,
-`power`, `class`, `operator`, `freq`, `band`, `mode`, `time`, `log` (logs
-the QSO), `f1`–`f12` (sends that message), and exchange field ids.
+Keys: `f1`–`f7`, `ins`, `plus`. The names in braces are listed in
+[COMMANDS.md](COMMANDS.md#message-placeholders); exchange field ids work
+too. `exchange_or_serial` suits contests where the host country sends a
+district and everyone else a serial.
 
 ## Export
 
@@ -271,15 +266,12 @@ Names are checked when the file loads; a misspelt name is an error.
 ## How it runs
 
 The loader (`internal/contest/yaml.go`, `lower.go`) turns a file into the
-engine's key=value definition, which the scoring and export code reads.
-Expressions compile to programs the engine evaluates (`exprlang.go`).
-Definitions in `contests/` are built into the program. A YAML file in
-`contests/` beside the settings file replaces a built-in one with the
-same id, name or alias. `aliases:` also lets logs that name the contest
-differently (older names, earlier OpenLog versions) open.
+engine's key=value definition; expressions compile to programs
+(`exprlang.go`). Where files are found and which one wins:
+[CONTEST-FILES.md](CONTEST-FILES.md#where-openlog-finds-contest-files).
 
 ## Not in format 1
 
 Check windows, call-history (`DB_FILE`) columns, QTC, multi-single rules,
-EDI-specific settings, distance-table points and categories. Contests that
-need these keep using data-folder files.
+EDI-specific settings, points tables and categories. Contests that need
+them can't be fully described yet.

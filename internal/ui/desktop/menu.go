@@ -18,7 +18,7 @@ import (
 )
 
 // The menu bar: Log, QSO, Radio, Keyer, Spots, Team, View, Settings and
-// Help (docs/UI-DESIGN.md has the full tree). Only items this program
+// Help. Only items this program
 // implements are listed.
 
 // shortcut builds a menu key binding; menu shortcuts work wherever the

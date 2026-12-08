@@ -6,7 +6,7 @@
 # the country files and call database are downloaded on first start), an
 # icon, a .desktop entry, install.sh, LICENSE and THIRD_PARTY_LICENSES.txt
 # (scripts/mklicenses). Run it on Linux (Fyne needs cgo;
-# see README.md for the packages). The desktop app supports X11 and Wayland; set
+# see CONTRIBUTING.md for the packages). The desktop app supports X11 and Wayland; set
 # X11=1 or WAYLAND=1 to build for one only (fewer -dev packages). Set TAR=1
 # to also make a .tar.gz, DEB=1 to also make the Debian/Ubuntu package
 # build/openlog_VERSION_ARCH.deb (needs dpkg-deb). VERSION defaults to

@@ -100,7 +100,7 @@ type Settings struct {
 		Addr string `json:"addr"` // antenna server host:port
 	} `json:"antenna"`
 	Cluster struct {
-		Node        string `json:"node"` // name from dxclist.txt
+		Node        string `json:"node"` // a cluster.Nodes name or host:port
 		AutoConnect bool   `json:"auto_connect"`
 		SpotAgeMin  int    `json:"spot_age_min"`
 		// HideModes are the mode groups (cluster.Modes) the band map
