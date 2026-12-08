@@ -94,6 +94,14 @@ type State struct {
 // NewState wraps a controller (which may be nil for SO1R).
 func NewState(c Controller) *State { return &State{ctrl: c, tx: 1, rx: 1} }
 
+// Close closes the controller's port, if there is a controller.
+func (s *State) Close() error {
+	if s == nil || s.ctrl == nil {
+		return nil
+	}
+	return s.ctrl.Close()
+}
+
 // Focus returns the radio with keyboard/TX focus.
 func (s *State) Focus() (tx, rx int, stereo bool) {
 	s.mu.Lock()

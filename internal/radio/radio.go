@@ -85,16 +85,46 @@ type Codec interface {
 	Decode(frame []byte, s *State)
 }
 
+// CWController is implemented by codecs that can set the speed of the
+// radio's own keyer and stop a CAT CW message it is sending. Only Icom
+// does so far.
+//
+// TODO: check on Yaesu radios whether KS (key speed) and stopping a KM/KY
+// message work as on the FTDX101 manual, then implement CWController for
+// the Yaesu dialect (and check Kenwood KS / KY likewise).
+type CWController interface {
+	SetCWSpeed(wpm int) []byte
+	StopCW() []byte
+}
+
+// HalfDuplex is implemented by codecs whose link carries one exchange at a
+// time (Icom CI-V): the radio echoes each command, then answers it, and a
+// command sent meanwhile collides and is dropped. Radio sends such a codec
+// one frame at a time and waits for the answer (IsReply) or replyWait
+// before the next.
+type HalfDuplex interface {
+	// IsReply reports whether a frame is the radio's answer to us, not
+	// the echo of our own command.
+	IsReply(frame []byte) bool
+}
+
+// replyWait is how long a half-duplex radio has to answer one command:
+// CI-V answers in a few ms at 19200 baud and above, well under this at
+// 1200.
+var replyWait = 150 * time.Millisecond
+
 // Radio is a running CAT session.
 type Radio struct {
 	codec    Codec
 	port     transport.Port
 	interval time.Duration
 
-	mu      sync.Mutex
-	state   State
-	subs    []chan State
-	writeMu sync.Mutex
+	mu        sync.Mutex
+	state     State
+	subs      []chan State
+	writeMu   sync.Mutex
+	closeOnce sync.Once
+	replied   chan struct{} // a HalfDuplex reply arrived (buffered 1)
 }
 
 // ErrNotSupported is returned when the codec lacks a command.
@@ -105,7 +135,16 @@ func New(c Codec, p transport.Port, poll time.Duration) *Radio {
 	if poll <= 0 {
 		poll = 250 * time.Millisecond
 	}
-	return &Radio{codec: c, port: p, interval: poll}
+	return &Radio{codec: c, port: p, interval: poll, replied: make(chan struct{}, 1)}
+}
+
+// Close closes the port, which also ends Run. A serial port stays busy
+// until it is closed, so a station must close its radios before it opens
+// the same port again. Close may be called more than once.
+func (r *Radio) Close() error {
+	var err error
+	r.closeOnce.Do(func() { err = r.port.Close() })
+	return err
 }
 
 // Codec returns the radio family codec.
@@ -164,8 +203,15 @@ func (r *Radio) readLoop(ctx context.Context) error {
 		buf = append(buf, tmp[:n]...)
 		frames, rest := r.codec.Split(buf)
 		buf = append(buf[:0], rest...)
+		hd, paced := r.codec.(HalfDuplex)
 		for _, f := range frames {
 			r.apply(f)
+			if paced && hd.IsReply(f) {
+				select {
+				case r.replied <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
 	return ctx.Err()
@@ -194,14 +240,38 @@ func sameState(a, b State) bool {
 	return a == b
 }
 
+// write sends b. For a HalfDuplex codec each frame in b goes on its own,
+// after the radio has answered the one before (or replyWait passed).
 func (r *Radio) write(b []byte) error {
 	if len(b) == 0 {
 		return nil
 	}
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
-	_, err := r.port.Write(b)
-	return err
+	if _, ok := r.codec.(HalfDuplex); !ok {
+		_, err := r.port.Write(b)
+		return err
+	}
+	frames, rest := r.codec.Split(b)
+	if len(rest) > 0 {
+		frames = append(frames, rest)
+	}
+	for _, f := range frames {
+		select { // forget an answer that came after its wait ran out
+		case <-r.replied:
+		default:
+		}
+		if _, err := r.port.Write(f); err != nil {
+			return err
+		}
+		t := time.NewTimer(replyWait)
+		select {
+		case <-r.replied:
+		case <-t.C:
+		}
+		t.Stop()
+	}
+	return nil
 }
 
 func (r *Radio) send(b []byte) error {
@@ -223,8 +293,32 @@ func (r *Radio) SetPTT(on bool) error { return r.send(r.codec.SetPTT(on)) }
 // SetSplit enables or disables split.
 func (r *Radio) SetSplit(on bool) error { return r.send(r.codec.SetSplit(on)) }
 
-// SendCW sends text through the radio's keyer (CAT CW).
-func (r *Radio) SendCW(text string) error { return r.send(r.codec.SendCW(text)) }
+// SendCW sends text through the radio's keyer (CAT CW); empty text sends
+// nothing.
+func (r *Radio) SendCW(text string) error {
+	if text == "" {
+		return nil
+	}
+	return r.send(r.codec.SendCW(text))
+}
+
+// SetCWSpeed sets the speed of the radio's keyer; ErrNotSupported when
+// the codec is not a CWController.
+func (r *Radio) SetCWSpeed(wpm int) error {
+	if c, ok := r.codec.(CWController); ok {
+		return r.send(c.SetCWSpeed(wpm))
+	}
+	return ErrNotSupported
+}
+
+// StopCW stops a CAT CW message the radio is sending; ErrNotSupported
+// when the codec is not a CWController.
+func (r *Radio) StopCW() error {
+	if c, ok := r.codec.(CWController); ok {
+		return r.send(c.StopCW())
+	}
+	return ErrNotSupported
+}
 
 // splitOn is a helper for ASCII protocols terminated by a delimiter.
 func splitOn(buf []byte, delim byte) ([][]byte, []byte) {
