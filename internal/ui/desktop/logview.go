@@ -212,6 +212,9 @@ func (v *logView) start() {
 		}
 	})
 	v.u.runLoop(v.tick)
+	for _, rs := range v.st.RadioStatuses() { // a radio that answered before the view opened
+		v.onRadio(rs)
+	}
 	v.captureKeys(true)
 	v.refreshAll()
 	v.entry.focusCall()

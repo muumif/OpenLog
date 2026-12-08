@@ -553,6 +553,17 @@ func (s *Server) ws(w http.ResponseWriter, r *http.Request) {
 	ch := s.Session.Events.Subscribe()
 	defer s.Session.Events.Unsubscribe(ch)
 	ctx := c.CloseRead(r.Context())
+	// radios that answered before the page connected: events come only on a change
+	for _, rs := range s.Station.RadioStatuses() {
+		if b, err := json.Marshal(app.Event{Type: app.EventRadio, Data: rs}); err == nil {
+			wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err = c.Write(wctx, websocket.MessageText, b)
+			cancel()
+			if err != nil {
+				return
+			}
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
