@@ -7,8 +7,8 @@ import (
 	"github.com/muumif/openlog/internal/cty"
 )
 
-// helperFuncs implements the Helpers.* functions available to contest file
-// expressions.
+// helperFuncs implements the helper functions contest expressions can
+// call, by their expression names (contest.ExprNames).
 func helperFuncs() map[string]expr.Func {
 	str := func(a []expr.Value, i int) string {
 		if i < len(a) {
@@ -17,31 +17,24 @@ func helperFuncs() map[string]expr.Func {
 		return ""
 	}
 	return map[string]expr.Func{
-		"Helpers.Canada13":      func(a []expr.Value) (expr.Value, error) { return canada13(str(a, 0)), nil },
-		"Helpers.PadNumber2":    func(a []expr.Value) (expr.Value, error) { return padNumber(str(a, 0), 2), nil },
-		"Helpers.PadNumber3":    func(a []expr.Value) (expr.Value, error) { return padNumber(str(a, 0), 3), nil },
-		"Helpers.GetLastLetter": func(a []expr.Value) (expr.Value, error) { return lastLetter(str(a, 0)), nil },
-		"Helpers.GetNumberLetter": func(a []expr.Value) (expr.Value, error) {
+		"canada13":    func(a []expr.Value) (expr.Value, error) { return canada13(str(a, 0)), nil },
+		"pad2":        func(a []expr.Value) (expr.Value, error) { return padNumber(str(a, 0), 2), nil },
+		"pad3":        func(a []expr.Value) (expr.Value, error) { return padNumber(str(a, 0), 3), nil },
+		"last_letter": func(a []expr.Value) (expr.Value, error) { return lastLetter(str(a, 0)), nil },
+		"number_letter": func(a []expr.Value) (expr.Value, error) {
 			return numberLetter(str(a, 0)), nil
 		},
-		"Helpers.ExtendCountyLine": func(a []expr.Value) (expr.Value, error) {
+		"county_line": func(a []expr.Value) (expr.Value, error) {
 			n := 0
 			if len(a) > 1 {
 				n = int(expr.ToNumber(a[1]))
 			}
 			return extendCountyLine(str(a, 0), n), nil
 		},
-		"Helpers.GetBrazilUF": func(a []expr.Value) (expr.Value, error) { return brazilUF(str(a, 0), str(a, 1)), nil },
-		"Helpers.GetOblast":   func(a []expr.Value) (expr.Value, error) { return str(a, 0), nil },
-		"Helpers.GetOblastSPLO": func(a []expr.Value) (expr.Value, error) {
-			v := str(a, 0)
-			if len(v) > 2 {
-				return v[:2], nil
-			}
-			return v, nil
-		},
-		"Helpers.GetPrefixAreaVEGeo": func(a []expr.Value) (expr.Value, error) { return veArea(str(a, 0)), nil },
-		"Helpers.GetSARLArea": func(a []expr.Value) (expr.Value, error) {
+		"brazil_uf": func(a []expr.Value) (expr.Value, error) { return brazilUF(str(a, 0), str(a, 1)), nil },
+		"oblast":    func(a []expr.Value) (expr.Value, error) { return str(a, 0), nil },
+		"ve_area":   func(a []expr.Value) (expr.Value, error) { return veArea(str(a, 0)), nil },
+		"sarl_area": func(a []expr.Value) (expr.Value, error) {
 			return numberLetter(cty.EffectivePrefixSource(str(a, 0))), nil
 		},
 	}

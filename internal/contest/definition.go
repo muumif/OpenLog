@@ -38,9 +38,8 @@ type Definition struct {
 // OriginOpenLog marks definitions loaded from OpenLog's YAML format.
 const OriginOpenLog = "openlog"
 
-// CompileExpr compiles an expression from one of the definition's keys:
-// the name of one of its Programs, or source text in the key=value
-// files' expression language.
+// CompileExpr returns the expression a definition key names: one of its
+// Programs, which the YAML loader compiled.
 func (d *Definition) CompileExpr(src string) (expr.Evaluable, error) {
 	if d != nil {
 		if p, ok := d.Programs[strings.TrimSpace(src)]; ok {

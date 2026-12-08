@@ -7,7 +7,6 @@ import (
 
 	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/contest"
-	"github.com/muumif/openlog/internal/contest/expr"
 	"github.com/muumif/openlog/internal/qso"
 	"github.com/muumif/openlog/internal/scoring"
 )
@@ -20,7 +19,6 @@ import (
 //	'TEXT             literal text
 //	NAME{F=L,10,}     left aligned in 10 columns padded with spaces
 //	NAME{F=R,3,0,4}   right aligned to 3 with '0', then the column is 4 wide
-//	NAME{FX=expr}     value transformed by an expression ($FIELDVALUE)
 //	*RGX:COND>>A/B    A when COND holds, otherwise B
 //	*SP>A/B           A when the own DXCC is SP, otherwise B
 type cabTerm struct {
@@ -29,7 +27,6 @@ type cabTerm struct {
 	optional bool
 	glue     bool
 	format   *cabFormat
-	fx       *expr.Expr
 	cond     *contest.Condition
 	then     *cabTerm
 	other    *cabTerm
@@ -92,9 +89,7 @@ func parseCabTerm(s string) *cabTerm {
 	if i := strings.IndexByte(s, '{'); i >= 0 {
 		spec := strings.TrimSuffix(s[i+1:], "}")
 		s = s[:i]
-		if fx, ok := strings.CutPrefix(spec, "FX="); ok {
-			t.fx, _ = expr.Compile(fx)
-		} else if f, ok := strings.CutPrefix(spec, "F="); ok {
+		if f, ok := strings.CutPrefix(spec, "F="); ok {
 			t.format = parseCabFormat(f)
 		}
 	}
@@ -272,12 +267,6 @@ func (cv cabValues) term(t *cabTerm) (value string, keep bool, glue bool) {
 	v := t.name
 	if !t.literal {
 		v = cv.get(t.name)
-	}
-	if t.fx != nil {
-		env := &expr.Env{Vars: map[string]expr.Value{"$FIELDVALUE": v}, Funcs: cv.ctx.Engine.Env().Funcs}
-		if r, err := t.fx.EvalString(env); err == nil {
-			v = r
-		}
 	}
 	if t.optional && v == "" {
 		return "", false, false

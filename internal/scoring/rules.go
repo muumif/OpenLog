@@ -13,23 +13,22 @@ import (
 
 // Rules is a contest definition compiled for evaluation.
 type Rules struct {
-	Def          *contest.Definition
-	Bands        []string
-	Modes        []string
-	DoubleQSO    string // PER_BAND, PER_BAND_MODE, ...
-	DupeMinutes  int    // DOUBLE_QSO_MINUTE_DIFFERENCE
-	ModeCheck    bool   // DOUBLE_QSO_MODE_CHECK
-	Mults        []*MultRule
-	Points       PointsRule
-	Score        string // BY_BAND, BY_BAND_MODE, BY_PERIOD...
-	ScoreDisplay []string
-	ScoreFX      expr.Evaluable
-	MultSum      bool
-	Fields       map[string]*FieldRule // RCVD, RECINFO, RECINFO2, RECINFO3
-	Periods      PeriodRule
-	MultList     *MultList
-	modeGroups   map[string]string
-	dupe         dupeRule // DoubleQSO and its options, parsed
+	Def         *contest.Definition
+	Bands       []string
+	Modes       []string
+	DoubleQSO   string // PER_BAND, PER_BAND_MODE, ...
+	DupeMinutes int    // DOUBLE_QSO_MINUTE_DIFFERENCE
+	ModeCheck   bool   // DOUBLE_QSO_MODE_CHECK
+	Mults       []*MultRule
+	Points      PointsRule
+	Score       string // BY_BAND, BY_BAND_MODE, BY_PERIOD...
+	ScoreFX     expr.Evaluable
+	MultSum     bool
+	Fields      map[string]*FieldRule // RCVD, RECINFO, RECINFO2, RECINFO3
+	Periods     PeriodRule
+	MultList    *MultList
+	modeGroups  map[string]string
+	dupe        dupeRule // DoubleQSO and its options, parsed
 }
 
 // dupeRule is the parsed DOUBLE_QSO rule: what a dupe key is made of.
@@ -65,10 +64,8 @@ type MultRule struct {
 	BandBonus  map[string]float64
 	Weights    map[string]float64 // MULTn_MULTIPLIER
 	Bonus      float64            // MULTn_BONUS points per mult
-	NoAlert    bool
-	AddDXCC    bool // MULTn_ADD_DXCC: DXCC counts as mult when field is empty
-	ContList   []string
-	scope      scope // Count, parsed
+	AddDXCC    bool               // MULTn_ADD_DXCC: DXCC counts as mult when field is empty
+	scope      scope              // Count, parsed
 }
 
 // Name is the multiplier's caption: MULTn_DISPLAY, else its type.
@@ -91,11 +88,10 @@ type MultException struct {
 
 // PointsRule describes how QSO points are computed.
 type PointsRule struct {
-	Type      string // CALC, QRB, QRB+CALCF, FROM_TABLE(...), RAEM
+	Type      string // CALC, QRB, QRB+CALCF
 	Rules     []PointsLine
 	CalcF     []CalcFLine
 	BandBonus map[string]float64
-	Table     *PointsTable
 }
 
 // PointsLine is POINTS_FIELD_BAND_MODE=src;dest;band;mode;points[;extra].
@@ -117,20 +113,18 @@ type CalcFLine struct {
 
 // FieldRule is the FIELD_<name>_* group for one exchange field.
 type FieldRule struct {
-	Name         string // RCVD, RECINFO...
-	Label        string
-	Type         string // NR, CQZONE, ITUZONE, GRID, GRID4, MULT, NAME, CUSTOM, CONT, or DXCC-dependent spec
-	TypeSpec     []typeChoice
-	Mandatory    bool
-	Numeric      bool
-	Copy         bool
-	MaxLength    int
-	MinLength    int
-	Visible      bool
-	Check        []checkLine // *_RGX_CHECK
-	FormatFX     expr.Evaluable
-	CheckFX      []conditionalFX
-	SlashAllowed bool
+	Name      string // RCVD, RECINFO...
+	Label     string
+	Type      string // NR, CQZONE, ITUZONE, GRID, GRID4, MULT, NAME, CUSTOM, CONT, or DXCC-dependent spec
+	TypeSpec  []typeChoice
+	Mandatory bool
+	Numeric   bool
+	Copy      bool
+	MaxLength int
+	MinLength int
+	Visible   bool
+	Check     []checkLine // *_RGX_CHECK
+	FormatFX  expr.Evaluable
 }
 
 // checkLine is one *_RGX_CHECK line: the field is valid when any of its
@@ -151,11 +145,6 @@ type typeChoice struct {
 	typ  string
 }
 
-type conditionalFX struct {
-	cond contest.Condition
-	fx   expr.Evaluable
-}
-
 // PeriodRule configures contests that are divided into periods.
 type PeriodRule struct {
 	Number     int // PERIOD_NUMBER; 0 = CALC_FROM_TIME
@@ -173,17 +162,16 @@ type PeriodRule struct {
 // unusable are returned as an error; the definition otherwise loads.
 func Compile(d *contest.Definition) (*Rules, error) {
 	r := &Rules{
-		Def:          d,
-		Bands:        d.Bands(),
-		Modes:        d.Modes(),
-		DoubleQSO:    strings.ToUpper(d.GetDefault("DOUBLE_QSO", "PER_BAND")),
-		DupeMinutes:  d.Int("DOUBLE_QSO_MINUTE_DIFFERENCE", 0),
-		ModeCheck:    d.Bool("DOUBLE_QSO_MODE_CHECK", false),
-		Score:        strings.ToUpper(d.GetDefault("SCORE", "BY_BAND")),
-		ScoreDisplay: d.List("SCORE_DISPLAY"),
-		MultSum:      d.Bool("MULT_SUM", true),
-		Fields:       map[string]*FieldRule{},
-		MultList:     newMultList(d.MultList),
+		Def:         d,
+		Bands:       d.Bands(),
+		Modes:       d.Modes(),
+		DoubleQSO:   strings.ToUpper(d.GetDefault("DOUBLE_QSO", "PER_BAND")),
+		DupeMinutes: d.Int("DOUBLE_QSO_MINUTE_DIFFERENCE", 0),
+		ModeCheck:   d.Bool("DOUBLE_QSO_MODE_CHECK", false),
+		Score:       strings.ToUpper(d.GetDefault("SCORE", "BY_BAND")),
+		MultSum:     d.Bool("MULT_SUM", true),
+		Fields:      map[string]*FieldRule{},
+		MultList:    newMultList(d.MultList),
 		Periods: PeriodRule{
 			Number: d.Int("PERIOD_NUMBER", 0), LengthMin: d.Int("PERIOD_LENGTH", 0),
 			FirstHour: d.Int("CONTEST_FIRST_HOUR", 0), ContestMin: d.Int("CONTEST_LENGTH", 0),
@@ -246,9 +234,7 @@ func compileMult(d *contest.Definition, n int) (*MultRule, error) {
 		Count:     strings.ToUpper(d.GetDefault(p+"COUNT", "ALL")),
 		Field:     strings.ToUpper(d.Get(p + "FIELD")),
 		Display:   d.Get(p + "DISPLAY"),
-		NoAlert:   d.Bool(p+"NO_ALERT", false),
 		AddDXCC:   d.Bool(p+"ADD_DXCC", false),
-		ContList:  d.List(p + "CONT_LIST"),
 		Repeat:    map[string]int{},
 		BandBonus: map[string]float64{},
 		Weights:   map[string]float64{},
@@ -407,16 +393,15 @@ func compileField(d *contest.Definition, name string) (*FieldRule, error) {
 		return nil, nil
 	}
 	f := &FieldRule{
-		Name:         name,
-		Label:        d.GetDefault(p+"NAME", name),
-		Type:         strings.ToUpper(d.Get(p + "TYPE")),
-		Mandatory:    d.Bool(p+"MANDATORY", false),
-		Numeric:      d.Bool(p+"NUMERIC", false),
-		Copy:         d.Bool(p+"COPY", false),
-		MaxLength:    d.Int(p+"MAX_LENGTH", 0),
-		MinLength:    d.Int(p+"MIN_LENGTH", 0),
-		Visible:      d.Bool(p+"VISIBLE", true),
-		SlashAllowed: d.Bool(p+"SLASH_ALLOWED", false),
+		Name:      name,
+		Label:     d.GetDefault(p+"NAME", name),
+		Type:      strings.ToUpper(d.Get(p + "TYPE")),
+		Mandatory: d.Bool(p+"MANDATORY", false),
+		Numeric:   d.Bool(p+"NUMERIC", false),
+		Copy:      d.Bool(p+"COPY", false),
+		MaxLength: d.Int(p+"MAX_LENGTH", 0),
+		MinLength: d.Int(p+"MIN_LENGTH", 0),
+		Visible:   d.Bool(p+"VISIBLE", true),
 	}
 	var errs []string
 	if strings.ContainsAny(f.Type, ":=") {
@@ -454,19 +439,6 @@ func compileField(d *contest.Definition, name string) (*FieldRule, error) {
 			errs = append(errs, err.Error())
 		}
 		f.FormatFX = e
-	}
-	for _, fx := range d.All(p + "CHECK_FORMAT_FX") {
-		cond, val, err := d.ParseConditionalValue(fx)
-		if err != nil {
-			errs = append(errs, err.Error())
-			continue
-		}
-		e, err := d.CompileExpr(val)
-		if err != nil {
-			errs = append(errs, err.Error())
-			continue
-		}
-		f.CheckFX = append(f.CheckFX, conditionalFX{cond: cond, fx: e})
 	}
 	if len(errs) > 0 {
 		return f, fmt.Errorf("%s: %s", name, strings.Join(errs, ", "))

@@ -28,7 +28,7 @@ type Fields interface {
 //	ALL
 //	DEST->CONT:^NA$
 //	!DEST->CONT:SOURCE->CONT        (field comparison)
-//	FX(Helpers.GetLastLetter("CONFIG->CALL").Equals(...))
+//	FX(name)                        (a compiled expression of the definition)
 //	DXCC:^(K|VE)$                   (shorthand for DEST->DXCC)
 type Condition struct {
 	Src     string
@@ -41,10 +41,6 @@ type Condition struct {
 	CompareScope Scope
 	CompareField string
 	FX           expr.Evaluable
-	// subst is set for FX expressions that pass "SCOPE->FIELD" strings
-	// to helpers (see substitutingEnv); OpenLog programs read fields
-	// directly.
-	subst bool
 }
 
 var fieldRefRe = regexp.MustCompile(`^(SOURCE|DEST|CONFIG)->([A-Z0-9_]+)$`)
@@ -58,12 +54,10 @@ func (d *Definition) ParseCondition(s string) (Condition, error) {
 	return parseCondition(s, d.CompileExpr)
 }
 
+// compileExpr is the compiler for conditions outside a definition: they
+// have no programs, so FX(…) cannot be used there.
 func compileExpr(src string) (expr.Evaluable, error) {
-	e, err := expr.Compile(src)
-	if err != nil {
-		return nil, err
-	}
-	return e, nil
+	return nil, fmt.Errorf("unknown expression %q", src)
 }
 
 func parseCondition(s string, compile func(string) (expr.Evaluable, error)) (Condition, error) {
@@ -83,8 +77,6 @@ func parseCondition(s string, compile func(string) (expr.Evaluable, error)) (Con
 			return c, err
 		}
 		c.FX = e
-		_, isProgram := e.(*program)
-		c.subst = !isProgram && strings.Contains(s, "->")
 		return c, nil
 	}
 	head, pat, ok := strings.Cut(s, ":")
@@ -122,8 +114,7 @@ func MustCondition(s string) Condition {
 	return c
 }
 
-// Eval evaluates the condition. The FX form is given an environment in
-// which quoted "SCOPE->FIELD" strings are replaced by their values.
+// Eval evaluates the condition.
 func (c Condition) Eval(f Fields, env *expr.Env) bool {
 	if c.All {
 		return true
@@ -132,9 +123,7 @@ func (c Condition) Eval(f Fields, env *expr.Env) bool {
 	switch {
 	case c.FX != nil:
 		fenv := &expr.Env{}
-		if c.subst {
-			fenv = substitutingEnv(f, env)
-		} else if env != nil {
+		if env != nil {
 			*fenv = *env // shares Vars and Funcs, which evaluation does not change
 		}
 		fenv.Field = func(scope, name string) string { return f.Field(Scope(scope), name) }
@@ -146,54 +135,4 @@ func (c Condition) Eval(f Fields, env *expr.Env) bool {
 		res = c.Pattern.MatchString(f.Field(c.Scope, c.Field))
 	}
 	return res != c.Negate
-}
-
-// substitutingEnv exposes SCOPE->FIELD strings to FX expressions: a call
-// such as Helpers.GetLastLetter("DEST->CALL") receives the field value.
-func substitutingEnv(f Fields, env *expr.Env) *expr.Env {
-	out := &expr.Env{Vars: map[string]expr.Value{}, Funcs: map[string]expr.Func{}}
-	if env != nil {
-		for k, v := range env.Vars {
-			out.Vars[k] = v
-		}
-		for k, fn := range env.Funcs {
-			out.Funcs[k] = fn
-		}
-	}
-	for name, fn := range out.Funcs {
-		fn := fn
-		out.Funcs[name] = func(args []expr.Value) (expr.Value, error) {
-			for i, a := range args {
-				if s, ok := a.(string); ok {
-					if m := fieldRefRe.FindStringSubmatch(s); m != nil {
-						args[i] = f.Field(Scope(m[1]), m[2])
-					}
-				}
-			}
-			return fn(args)
-		}
-	}
-	return out
-}
-
-// ParseConditionalValue splits "COND>>value" (used by *_CHECK_FORMAT_FX and
-// *RGX:...>> forms). Without ">>" the whole string is the value and the
-// condition is ALL.
-func ParseConditionalValue(s string) (Condition, string, error) {
-	return parseConditionalValue(s, compileExpr)
-}
-
-// ParseConditionalValue is ParseConditionalValue for this definition's
-// conditions (see Definition.ParseCondition).
-func (d *Definition) ParseConditionalValue(s string) (Condition, string, error) {
-	return parseConditionalValue(s, d.CompileExpr)
-}
-
-func parseConditionalValue(s string, compile func(string) (expr.Evaluable, error)) (Condition, string, error) {
-	cond, val, ok := strings.Cut(s, ">>")
-	if !ok {
-		return Condition{All: true}, s, nil
-	}
-	c, err := parseCondition(cond, compile)
-	return c, val, err
 }

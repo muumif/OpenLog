@@ -90,7 +90,7 @@ The engine's model is a list of `KEY=value` pairs that YAML definitions
 are lowered into ([From YAML to engine keys](#from-yaml-to-engine-keys));
 there is no text form to load. This reference lists the keys the engine
 acts on; others are ignored (see
-[Read but not acted on yet](#read-but-not-acted-on-yet)).
+[Not acted on yet](#not-acted-on-yet)).
 
 ### Values
 
@@ -119,7 +119,7 @@ Most rule keys take a condition. Forms:
 | `SCOPE->FIELD:regex` | the field matches the regex |
 | `FIELD:regex` | short for `DEST->FIELD:regex` |
 | `SCOPE->FIELD:SCOPE2->FIELD2` | the two fields are equal |
-| `FX(expression)` | the expression is true (see [Expressions](#expressions)) |
+| `FX(name)` | the named expression is true (see [Expressions](#expressions)) |
 | `!` before any of these | negation |
 
 **Scopes**: `SOURCE` and `CONFIG` are your own station (both read the
@@ -216,9 +216,9 @@ report columns), `FIELD_NR_VISIBLE` (sent serial, default off),
 
 | Key | Meaning |
 |---|---|
-| `POINTS_TYPE` | `CALC` (default): rule lines below. `QRB`: distance in km between your grid and the received grid (rounded; a type containing `GRIDP2` adds 2). `FROM_TABLE(…)` (points from a data file) is not acted on |
+| `POINTS_TYPE` | `CALC` (default): rule lines below. `QRB`: distance in km between your grid and the received grid (rounded; a type containing `GRIDP2` adds 2) |
 | `POINTS_FIELD_BAND_MODE` | `own;worked;band;mode;points[;extra]`: own- and worked-station conditions, band and mode regexes (`ALL` for any), points, optional extra condition. **The first line that matches gives the points.** No line matches: 0. No lines at all: 1 point per QSO |
-| `POINTS_CALC_F` | `condition;expression[;band][;guard]`: the first line whose condition, band regex and guard expression hold replaces the points with the expression. It can read `VALUE` (points so far), `QRB` (km), `VALUE{QRB:LOC}` (km from the worked station to locator LOC), `VALUE{*QRB:LOC}` (from your station) |
+| `POINTS_CALC_F` | `condition;expression[;band][;guard]`: the first line whose condition, band regex and guard expression hold replaces the points with the expression. It can read `VALUE` (points so far) and `QRB` (km) |
 | `POINTS_BAND_BONUS` | `band;factor`, repeated: multiplies the points on that band |
 
 Negative points make the QSO invalid.
@@ -297,7 +297,6 @@ Modifiers:
 | `(NAME)` | left out when empty |
 | `'TEXT` | literal text |
 | `NAME{F=L,10,}` / `NAME{F=R,3,0,4}` | left / right aligned to 10 / 3 characters, padded with space / `0`; a fourth number pads the column to that width |
-| `NAME{FX=expression}` | value rewritten by an expression (`$FIELDVALUE`) |
 | `*RGX:condition>>A/B` | item A when the condition holds, else B |
 | `*SP>A/B` | item A when your own country prefix is `SP`, else B |
 
@@ -316,13 +315,11 @@ are the names of expr-lang programs the YAML loader compiled into
 `Definition.CompileExpr` looks the name up, so engine code never needs to
 know the expression language.
 
-### Read but not acted on yet
+### Not acted on yet
 
-The engine parses these keys but nothing uses them yet:
-`MULTn_NO_ALERT` (YAML `quiet`), `FIELD_x_SLASH_ALLOWED` (YAML `slash`),
-`MULTn_CONT_LIST`, `FIELD_x_CHECK_FORMAT_FX`, `SCORE_DISPLAY`, and
-`POINTS_TYPE=FROM_TABLE(…)` (no points table is ever loaded). Any key not
-listed on this page is ignored.
+`MULTn_NO_ALERT` (YAML `quiet`) and `FIELD_x_SLASH_ALLOWED` (YAML `slash`)
+are written but nothing reads them yet. Any key not listed on this page is
+ignored.
 
 ## From YAML to engine keys
 

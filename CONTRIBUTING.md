@@ -88,7 +88,7 @@ change.
 | `cmd/openlog-server`, `cmd/openlog-server-desktop` | multi-op network server: headless with a web admin page, and with a window; config `server.json` |
 | `contests` | built-in contest definitions (`*.yaml`, CC BY 4.0, `go:embed`) |
 | `internal/app` | `Session` (open log + rules), `Station` (hardware/services), `Manager` (open/create/switch logs, settings, `Join` a server), `NetLink` (a station's link to the server, `.sync.json`), `Commands`, event `Bus` |
-| `internal/contest`, `contest/expr` | contest definitions: YAML loader lowered into the key=value engine model (`yaml.go`, `lower.go`), expr-lang programs (`exprlang.go`), predicates, .NET regex fallback; `Library` (built-in + user YAML, aliases) |
+| `internal/contest`, `contest/expr` | contest definitions: YAML loader lowered into the key=value engine model (`yaml.go`, `lower.go`), expr-lang programs (`exprlang.go`; `expr` holds their value types and environment), predicates, .NET regex fallback; `Library` (built-in + user YAML, aliases) |
 | `internal/scoring` | dupes, validity, points, multipliers, summary, macro vars |
 | `internal/qso`, `internal/macro` | the QSO type; function key messages and `{name}` placeholders |
 | `internal/logstore` | log files: `.opl`, and `.dxn`/`.dxl` opened as copies; one SQLite schema (v7) |

@@ -475,10 +475,6 @@ func (e *Engine) points(q *qso.QSO, f *qsoFields) (float64, bool) {
 		if strings.Contains(pr.Type, "GRIDP2") {
 			base += 2
 		}
-	case strings.HasPrefix(pr.Type, "FROM_TABLE"):
-		if pr.Table != nil {
-			base = pr.Table.Lookup(f)
-		}
 	default:
 		matched := false
 		for _, pl := range pr.Rules {
@@ -495,15 +491,7 @@ func (e *Engine) points(q *qso.QSO, f *qsoFields) (float64, bool) {
 		return 0, false
 	}
 	if len(pr.CalcF) > 0 {
-		qrb := e.qrb(q)
-		env := e.env.With(map[string]expr.Value{"VALUE": base, "QRB": qrb})
-		outer := env.Resolve
-		env.Resolve = func(name string) (expr.Value, bool) {
-			if v, ok := e.resolveQRBVar(name, q, qrb); ok {
-				return v, true
-			}
-			return outer(name)
-		}
+		env := e.env.With(map[string]expr.Value{"VALUE": base, "QRB": e.qrb(q)})
 		env.Field = f.scoped
 		for _, cf := range pr.CalcF {
 			if !cf.Cond.Eval(f, env) {
@@ -545,35 +533,6 @@ func (pl PointsLine) matches(f *qsoFields, env *expr.Env, bandName string) bool 
 		return false
 	}
 	return pl.Extra == nil || pl.Extra.Eval(f, env)
-}
-
-// resolveQRBVar handles VALUE{QRB:LOC} (distance from the worked station to
-// LOC), VALUE{*QRB:LOC} (from the own station to LOC) and VALUE{QRB:IARU}
-// (the normal QSO distance).
-func (e *Engine) resolveQRBVar(name string, q *qso.QSO, qrb float64) (expr.Value, bool) {
-	open := strings.IndexByte(name, '{')
-	if open < 0 || !strings.HasSuffix(name, "}") {
-		return nil, false
-	}
-	arg := name[open+1 : len(name)-1]
-	own := strings.HasPrefix(arg, "*")
-	arg = strings.TrimPrefix(arg, "*")
-	kind, loc, _ := strings.Cut(arg, ":")
-	if !strings.EqualFold(kind, "QRB") {
-		return nil, false
-	}
-	if strings.EqualFold(loc, "IARU") || loc == "" {
-		return qrb, true
-	}
-	from := e.dxGrid(q)
-	if own {
-		from = e.own.st.Grid
-	}
-	km, _, err := geo.QRB(from, loc)
-	if err != nil {
-		return 0.0, true
-	}
-	return km, true
 }
 
 // qrb returns the distance between own grid and the grid in the exchange.

@@ -13,7 +13,7 @@ import (
 // Fields exposes predicate fields for q (own station, config and QSO).
 func (e *Engine) Fields(q *qso.QSO) contest.Fields { return e.fields(q) }
 
-// Env returns the expression environment with the Helpers.* functions.
+// Env returns the expression environment with the helper functions.
 func (e *Engine) Env() *expr.Env { return e.env }
 
 // EvalCondition evaluates a predicate for q.

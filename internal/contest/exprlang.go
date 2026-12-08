@@ -45,18 +45,10 @@ var numericVars = map[string]bool{
 	"mult1": true, "mult2": true, "mult3": true,
 }
 
-// exprHelpers maps helper function names to the engine's helper functions.
-var exprHelpers = map[string]string{
-	"last_letter":   "Helpers.GetLastLetter",
-	"number_letter": "Helpers.GetNumberLetter",
-	"pad2":          "Helpers.PadNumber2",
-	"pad3":          "Helpers.PadNumber3",
-	"canada13":      "Helpers.Canada13",
-	"county_line":   "Helpers.ExtendCountyLine",
-	"brazil_uf":     "Helpers.GetBrazilUF",
-	"oblast":        "Helpers.GetOblast",
-	"ve_area":       "Helpers.GetPrefixAreaVEGeo",
-	"sarl_area":     "Helpers.GetSARLArea",
+// exprHelpers are the helper functions expressions can call (Env.Funcs).
+var exprHelpers = []string{
+	"last_letter", "number_letter", "pad2", "pad3", "canada13",
+	"county_line", "brazil_uf", "oblast", "ve_area", "sarl_area",
 }
 
 // program is an expression of an OpenLog definition, in the expr language
@@ -185,13 +177,13 @@ func exprSchema(env *expr.Env, dest map[string]string, uses *names) map[string]a
 			out[name] = expr.ToString(val)
 		}
 	}
-	for name, helper := range exprHelpers {
+	for _, name := range exprHelpers {
 		if !uses.has(uses.fn, name) {
 			continue
 		}
 		var fn expr.Func
 		if env != nil {
-			fn = env.Funcs[helper]
+			fn = env.Funcs[name]
 		}
 		out[name] = func(args ...any) any {
 			if fn == nil {
@@ -262,9 +254,7 @@ func ExprNames() (vars, helpers []string) {
 	for k := range exprVars {
 		vars = append(vars, k)
 	}
-	for k := range exprHelpers {
-		helpers = append(helpers, k)
-	}
+	helpers = append(helpers, exprHelpers...)
 	sort.Strings(vars)
 	sort.Strings(helpers)
 	return vars, helpers

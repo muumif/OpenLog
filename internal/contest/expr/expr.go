@@ -1,11 +1,6 @@
-// Package expr evaluates the C#-style expressions used by contest
-// definitions in *_FX keys and POINTS_CALC_F, for example:
-//
-//	$FIELDVALUE.Substring(0,2)+$FIELDVALUE.Substring(2).TrimStart('0')
-//	Helpers.PadNumber3($FIELDVALUE)
-//	If($FIELDVALUE.Mult1<>0,1000000000,0)
-//	VALUE+Floor(VALUE/500)*0.1
-//	QRB>=100&&QRB<=800
+// Package expr holds the value types and environment that contest
+// expressions are evaluated with. The expressions themselves are expr-lang
+// programs compiled by the contest package (exprlang.go).
 package expr
 
 import (
@@ -18,20 +13,19 @@ import (
 // Value is a dynamically typed expression value: string, float64 or bool.
 type Value any
 
-// Func is a callable function such as Floor or Helpers.Canada13.
+// Func is a helper function an expression can call, such as pad3.
 type Func func(args []Value) (Value, error)
 
 // Env supplies variables and functions to an evaluation.
 type Env struct {
 	// Vars holds variables by name, e.g. "$FIELDVALUE", "VALUE", "QRB", "$FIELDVALUE.Mult1".
 	Vars map[string]Value
-	// Funcs holds extra functions by (possibly dotted) name, e.g. "Helpers.Canada13".
+	// Funcs holds the helper functions by name, e.g. "pad3".
 	Funcs map[string]Func
 	// Resolve, when set, is consulted for variables missing from Vars.
 	Resolve func(name string) (Value, bool)
 	// Field, when set, returns a QSO or own-station field by scope
-	// ("SOURCE", "DEST", "CONFIG") and name, for evaluators that read
-	// fields directly rather than through quoted "SCOPE->FIELD" strings.
+	// ("SOURCE", "DEST", "CONFIG") and name.
 	Field func(scope, name string) string
 }
 
@@ -46,8 +40,7 @@ func (e *Env) With(vars map[string]Value) *Env {
 		Resolve: func(name string) (Value, bool) { return lookupVar(e, name) }}
 }
 
-// Evaluable is a compiled expression of either language a contest file
-// can use: this package's Expr or an OpenLog definition's program.
+// Evaluable is a compiled expression: a definition's expr-lang program.
 type Evaluable interface {
 	Eval(env *Env) (Value, error)
 	EvalString(env *Env) (string, error)
@@ -56,74 +49,8 @@ type Evaluable interface {
 	String() string
 }
 
-// Expr is a compiled expression.
-type Expr struct {
-	src  string
-	root node
-}
-
-// String returns the source text.
-func (e *Expr) String() string { return e.src }
-
-// Compile parses an expression.
-func Compile(src string) (*Expr, error) {
-	p := &parser{lex: newLexer(src)}
-	p.next()
-	n, err := p.parseExpr(0)
-	if err != nil {
-		return nil, fmt.Errorf("expr %q: %w", src, err)
-	}
-	if p.tok.kind != tEOF {
-		return nil, fmt.Errorf("expr %q: unexpected %q", src, p.tok.text)
-	}
-	return &Expr{src: src, root: n}, nil
-}
-
-// MustCompile is Compile that panics on error, for constant expressions.
-func MustCompile(src string) *Expr {
-	e, err := Compile(src)
-	if err != nil {
-		panic(err)
-	}
-	return e
-}
-
-// Eval evaluates the expression in env.
-func (e *Expr) Eval(env *Env) (Value, error) {
-	if env == nil {
-		env = &Env{}
-	}
-	return e.root.eval(env)
-}
-
-// EvalString evaluates and converts the result to a string.
-func (e *Expr) EvalString(env *Env) (string, error) {
-	v, err := e.Eval(env)
-	if err != nil {
-		return "", err
-	}
-	return ToString(v), nil
-}
-
-// EvalNumber evaluates and converts the result to a number.
-func (e *Expr) EvalNumber(env *Env) (float64, error) {
-	v, err := e.Eval(env)
-	if err != nil {
-		return 0, err
-	}
-	return ToNumber(v), nil
-}
-
-// EvalBool evaluates and converts the result to a boolean.
-func (e *Expr) EvalBool(env *Env) (bool, error) {
-	v, err := e.Eval(env)
-	if err != nil {
-		return false, err
-	}
-	return ToBool(v), nil
-}
-
-// ToString converts a value the way .NET ToString() would for our types.
+// ToString converts a value to text: whole numbers without a decimal point,
+// booleans as True / False.
 func ToString(v Value) string {
 	switch x := v.(type) {
 	case nil:
@@ -175,4 +102,21 @@ func ToBool(v Value) bool {
 		return strings.EqualFold(x, "true") || (x != "" && x != "0" && !strings.EqualFold(x, "false"))
 	}
 	return false
+}
+
+// lookupVar finds a variable in env: exact name, then ignoring case, then
+// through Resolve.
+func lookupVar(env *Env, name string) (Value, bool) {
+	if v, ok := env.Vars[name]; ok {
+		return v, true
+	}
+	for k, v := range env.Vars {
+		if strings.EqualFold(k, name) {
+			return v, true
+		}
+	}
+	if env.Resolve != nil {
+		return env.Resolve(name)
+	}
+	return nil, false
 }
