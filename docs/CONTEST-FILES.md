@@ -53,6 +53,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `arrl-fd.yaml` | ARRL Field Day | CW, SSB, DIG | Class and section; digital modes count as DIG (`mode_groups`); the power multiplier and bonus points are left to the entry form |
 | `arrl-rtty-ru.yaml` | ARRL RTTY Roundup | RTTY | W/VE send state or province, others a serial |
 | `arrldx.yaml` | ARRL International DX | CW, SSB | W/VE send state/province, DX send power; DXCC country list |
+| `baltic.yaml` | Baltic Contest | CW, SSB | 80 m; QSO points only |
 | `cq160.yaml` | CQ WW 160-Meter Contest | CW, SSB | |
 | `cqwpx.yaml` | CQ WPX | CW, SSB | |
 | `cqwpx-rtty.yaml` | CQ WPX RTTY | RTTY | |

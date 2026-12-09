@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from LRSF's Baltic Contest rules
+# (61st Baltic Contest, 2026). Third full weekend of May, 21:00-02:00
+# UTC, 80 m only.
+format: 1
+id: baltic
+name: Baltic Contest
+aliases: [Baltic, BALTIC-CONTEST, LRSF Baltic Contest]
+group: DX
+web: http://www.lrsf.lt/en/
+rules: http://www.lrsf.lt/en/balticcontestrules/
+checked: 2026-12-09
+country_list: dxcc
+
+bands: [80]
+modes: [CW, SSB]
+dupes: mode                     # once on CW and once on SSB
+
+sent: [rst, serial]
+exchange:
+  - id: nr
+    label: Nr
+    kind: serial
+    required: true
+    numeric: true
+    max_length: 4
+    check: '[0-9]+'
+
+points:
+  - {when: {dest: {country: [UA, UA2, UA9, EU]}}, points: 0}   # Russia and Belarus count 0
+  # Stations in Estonia, Latvia and Lithuania
+  - {when: {my: {country: [ES, YL, LY]}, dest: {continent: EU}}, points: 1}
+  - {when: {my: {country: [ES, YL, LY]}}, points: 2}
+  # Other European stations
+  - {when: {my: {continent: EU}, dest: {country: [ES, YL, LY]}}, points: 10}
+  # Stations outside Europe
+  - {when: {my: {continent: {not: EU}}, dest: {country: [ES, YL, LY]}}, points: 20}
+  - {points: 1}
+
+score: points                   # the sum of QSO points
+
+messages:
+  run: {f1: 'CQ BC {mycall} {mycall} BC', f2: '{rst} {serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'NR?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial}', f3: 'TU'}
+
+cabrillo:
+  contest: BALTIC-CONTEST
+  qso: [freq, mode, date, time, mycall, rst, serial, call, rst_rcvd, nr]
