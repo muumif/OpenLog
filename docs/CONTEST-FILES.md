@@ -66,6 +66,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `jidx.yaml` | Japan International DX Contest (JIDX) | CW, SSB | JA send their prefecture, others their CQ zone (station exchange); phone logs export as JIDX-SSB, the sponsor's form is JIDX-PH |
 | `nrau-baltic.yaml` | NRAU-Baltic Contest | CW, SSB | DXCC country list |
 | `okom.yaml` | OK-OM DX Contest | CW, SSB | |
+| `pacc.yaml` | PACC Contest | CW, SSB | PA send their province (station exchange); PA stations count call areas of large countries |
 | `sac.yaml` | Scandinavian Activity Contest (SAC) | CW, SSB | DXCC country list |
 | `spdx.yaml` | SP DX Contest | CW, SSB | DXCC country list |
 | `stew-perry.yaml` | Stew Perry Topband Distance Challenge | CW | Distance points; the power bonus is left to the log checker |

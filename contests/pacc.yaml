@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the 72nd PACC 2027 rules
+# (VERON). Dutch stations set their province as station exchange;
+# others leave it empty (serial). Non-Dutch stations score only
+# contacts with Dutch stations.
+format: 1
+id: pacc
+name: PACC Contest
+aliases: [PACC, Dutch PACC Contest]
+group: DX
+web: https://veron.nl/vereniging/commissies-en-werkgroepen/traffic-bureau/hf-contesten/pacc-home/
+rules: https://veron.nl/vereniging/commissies-en-werkgroepen/traffic-bureau/hf-contesten/pacc-rules/
+checked: 2026-12-09
+country_list: dxcc              # DXCC entities, ARRL list (9.2)
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                # same band, same mode (8.1)
+
+sent: [rst]
+exchange:                       # PA: province; others: serial (6)
+  - id: exch
+    label: Prov/Nr
+    kind_by:
+      - {when: {dest: {country: PA}}, kind: list}
+      - {kind: serial}
+    required: true
+    copy: true
+    max_length: 4
+
+points:                         # one point (7.1)
+  - {when: {my: {country: {not: PA}}, dest: {country: {not: PA}}}, points: 0}
+  - {points: 1}
+
+multipliers:                    # each band, each mode (5.3, 9)
+  - name: Provinces             # non-Dutch stations
+    kind: list
+    field: exch
+    per: band_mode
+    skip:
+      any:
+        - {my: {country: PA}}
+        - {dest: {country: {not: PA}}}
+  - name: Countries             # Dutch stations: DXCC entities, PA included, and call areas
+    kind: country
+    per: band_mode
+    skip: {my: {country: {not: PA}}}
+    rules:
+      - {when: {dest: {country: [UA9, CE, JA, LU, PY, VE, K, VK, ZS, ZL]}}, use: call_area}
+
+score: points * mults
+
+list:
+  - {id: DR, name: Drenthe}
+  - {id: FL, name: Flevoland}
+  - {id: FR, name: Friesland}
+  - {id: GD, name: Gelderland}
+  - {id: GR, name: Groningen}
+  - {id: LB, name: Limburg}
+  - {id: NB, name: Noord-Brabant}
+  - {id: NH, name: Noord-Holland}
+  - {id: OV, name: Overijssel}
+  - {id: UT, name: Utrecht}
+  - {id: ZH, name: Zuid-Holland}
+  - {id: ZL, name: Zeeland}
+
+messages:
+  run: {f1: 'CQ PACC {mycall} {mycall} PACC', f2: '{rst} {exchange_or_serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_serial}', f3: 'TU'}
+
+cabrillo:
+  contest: PACC
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_serial, call, rst_rcvd, exch, transmitter]

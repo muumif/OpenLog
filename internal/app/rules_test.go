@@ -178,6 +178,17 @@ func TestDefinitionRules(t *testing.T) {
 			{"F5ABC", "20", "CW", "2", "", 2, "F"},
 			{"W1AW", "20", "CW", "3", "", 3, "K"},
 		}, 6 * 4},
+		{"pacc", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
+			{"PA3ABC", "20", "CW", "NH", "", 1, "NH"},
+			{"PA3ABC", "20", "SSB", "NH", "", 1, "NH"}, // per band and mode
+			{"F5ABC", "20", "CW", "1", "", 0, ""},
+		}, 2 * 2},
+		{"pacc", scoring.Station{Call: "PA3ABC", Exchange: "NH"}, []ruleQSO{
+			{"W1AW", "20", "CW", "1", "", 1, "K1"}, // call areas
+			{"K6XX", "20", "CW", "2", "", 1, "K6"},
+			{"DL1ABC", "20", "CW", "3", "", 1, "DL"},
+			{"PA3XYZ", "20", "CW", "ZH", "", 1, "PA"},
+		}, 4 * 4},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {
