@@ -200,6 +200,17 @@ func TestDefinitionRules(t *testing.T) {
 			{"F5ABC", "20", "CW", "1", "", 1, "F"},
 			{"W1AW", "20", "CW", "2", "", 3, "K"},
 		}, 14 * 4},
+		{"yodx", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
+			{"YO3ABC", "20", "CW", "BU", "", 8, "BU YO"},
+			{"DL2ABC", "20", "CW", "1", "", 1, "DL"},
+			{"F5ABC", "20", "CW", "2", "", 2, "F"},
+			{"W1AW", "20", "CW", "3", "", 4, "K"},
+		}, 15 * 5},
+		{"yodx", scoring.Station{Call: "YO3ABC", Exchange: "BU"}, []ruleQSO{
+			{"YO2XYZ", "20", "CW", "TM", "", 0, "YO"},
+			{"DL1ABC", "20", "CW", "1", "", 4, "DL"},
+			{"W1AW", "20", "CW", "2", "", 8, "K"},
+		}, 12 * 3},
 		{"aridx", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
 			{"I2ABC", "20", "CW", "MI", "", 10, "MI"},
 			{"IS0ABC", "20", "CW", "CA", "", 10, "CA"},

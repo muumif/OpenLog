@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the YO DX HF Contest rules,
+# 2020 edition (FRR), the newest published on radioamator.ro. Romanian
+# stations set their county as station exchange; others leave it empty
+# (serial).
+format: 1
+id: yodx
+name: YO DX HF Contest
+aliases: [YO DX, YODX, YO DX HF, YO-DX-HF]
+group: DX
+web: https://www.yodx.ro/en
+rules: https://www.radioamator.ro/contest/us/YODX%202020%20en.pdf
+checked: 2026-12-09
+country_list: dxcc
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                # same station, same mode and band (7.1)
+
+sent: [rst]
+exchange:                       # YO: county (5.2); others: serial (5.1)
+  - id: exch
+    label: Cty/Nr
+    kind_by:
+      - {when: {dest: {country: YO}}, kind: list}
+      - {kind: serial}
+    required: true
+    copy: true
+    max_length: 4
+
+points:
+  - {when: {dest: {call: {match: '/MM$'}}}, points: 4}   # (6.3)
+  # YO stations (6.2)
+  - {when: {my: {country: YO}, dest: {country: YO}}, points: 0}
+  - {when: {my: {country: YO}, dest: {continent: EU}}, points: 4}
+  - {when: {my: {country: YO}}, points: 8}
+  # Everyone else (6.1)
+  - {when: {dest: {country: YO}}, points: 8}
+  - {when: {dest: {country: same}}, points: 1}
+  - {when: {dest: {continent: same}}, points: 2}
+  - {points: 4}
+
+multipliers:                    # per band, regardless of mode (8)
+  - name: Counties              # non-YO stations
+    kind: list
+    field: exch
+    per: band
+    skip:
+      any:
+        - {my: {country: YO}}
+        - {dest: {country: {not: YO}}}
+  - name: Countries             # DXCC countries; /MM gives none (6.3)
+    kind: country
+    per: band
+    skip: {dest: {call: {match: '/MM$'}}}
+
+score: points * mults
+
+list:
+  - {id: AB, name: Alba}
+  - {id: AR, name: Arad}
+  - {id: AG, name: Argeș}
+  - {id: BC, name: Bacău}
+  - {id: BH, name: Bihor}
+  - {id: BN, name: Bistrița-Năsăud}
+  - {id: BT, name: Botoșani}
+  - {id: BR, name: Brăila}
+  - {id: BV, name: Brașov}
+  - {id: BU, name: București}
+  - {id: BZ, name: Buzău}
+  - {id: CL, name: Călărași}
+  - {id: CS, name: Caraș-Severin}
+  - {id: CJ, name: Cluj}
+  - {id: CT, name: Constanța}
+  - {id: CV, name: Covasna}
+  - {id: DB, name: Dâmbovița}
+  - {id: DJ, name: Dolj}
+  - {id: GL, name: Galați}
+  - {id: GR, name: Giurgiu}
+  - {id: GJ, name: Gorj}
+  - {id: HR, name: Harghita}
+  - {id: HD, name: Hunedoara}
+  - {id: IL, name: Ialomița}
+  - {id: IS, name: Iași}
+  - {id: IF, name: Ilfov}
+  - {id: MM, name: Maramureș}
+  - {id: MH, name: Mehedinți}
+  - {id: MS, name: Mureș}
+  - {id: NT, name: Neamț}
+  - {id: OT, name: Olt}
+  - {id: PH, name: Prahova}
+  - {id: SJ, name: Sălaj}
+  - {id: SM, name: Satu Mare}
+  - {id: SB, name: Sibiu}
+  - {id: SV, name: Suceava}
+  - {id: TR, name: Teleorman}
+  - {id: TM, name: Timiș}
+  - {id: TL, name: Tulcea}
+  - {id: VL, name: Vâlcea}
+  - {id: VS, name: Vaslui}
+  - {id: VN, name: Vrancea}
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} YO', f2: '{rst} {exchange_or_serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_serial}', f3: 'TU'}
+
+cabrillo:
+  contest: YODX-HF
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_serial, call, rst_rcvd, exch, transmitter]

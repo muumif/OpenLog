@@ -79,6 +79,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `wae-rtty.yaml` | Worked All Europe DX RTTY | RTTY | QSOs only: QTCs not supported yet |
 | `wag.yaml` | Worked All Germany | CW, SSB | |
 | `ww-digi.yaml` | World Wide Digi DX Contest | FT8, FT4 | Distance points |
+| `yodx.yaml` | YO DX HF Contest | CW, SSB | YO send their county (station exchange); written from the 2020 rules |
 | `yota.yaml` | YOTA Contest | CW, SSB | |
 
 A contest that is not here can be added as a YAML file in `contests/`
