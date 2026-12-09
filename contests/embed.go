@@ -5,7 +5,8 @@ package contests
 
 import "embed"
 
-// FS holds the definition files (*.yaml).
+// FS holds the definition files (*.yaml), and in legacy/ those kept only
+// so older logs still open.
 //
-//go:embed *.yaml
+//go:embed *.yaml legacy/*.yaml
 var FS embed.FS

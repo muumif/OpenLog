@@ -75,11 +75,15 @@ func TestDefinitionRules(t *testing.T) {
 			{"W1AW", "20", "CW", "1", "", 2, ""},
 			{"EI2ABC", "20", "CW", "2", "EU-115", 15, "EU-115"},
 		}, 0},
-		{"nrau-baltic", scoring.Station{Call: "ES5TV"}, []ruleQSO{
+		{"nrau-baltic-cw", scoring.Station{Call: "ES5TV"}, []ruleQSO{
 			{"SM5ABC", "80", "CW", "1", "SL", 2, "SL"},
 			{"W1AW", "80", "CW", "2", "TL", 0, ""},
-			{"SM5ABC", "80", "SSB", "3", "SL", 2, "SL"}, // per band per mode
-		}, 0},
+			{"SM5ABC", "40", "CW", "3", "SL", 2, "SL"}, // per band
+		}, 4 * 2},
+		{"nrau-baltic-ssb", scoring.Station{Call: "ES5TV"}, []ruleQSO{
+			{"SM5ABC", "80", "SSB", "1", "SL", 2, "SL"},
+			{"OH2BH", "80", "SSB", "2", "PS", 2, "PS"},
+		}, 4 * 2},
 		{"yota", scoring.Station{Call: "W1AW"}, []ruleQSO{
 			{"DL1ABC", "20", "CW", "8", "", 13, "8"},
 			{"K6XX", "20", "CW", "30", "", 1, "30"},

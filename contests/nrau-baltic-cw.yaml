@@ -1,21 +1,22 @@
 # SPDX-License-Identifier: CC-BY-4.0
 # OpenLog contest definition, written from the NRAU-Baltic Contest rules.
-# Nordic and Baltic stations only; SSB 06:00-08:00 UTC and CW 08:30-10:30
-# UTC on the second Sunday of January. Your own exchange is your region,
-# e.g. HR.
+# Nordic and Baltic stations only; the second Sunday of January. "The CW
+# and SSB parts are separate contests", each with its own score and log:
+# this is the CW part, 08:30-10:30 UTC (the SSB part is nrau-baltic-ssb).
+# Your own exchange is your region, e.g. HR.
 format: 1
-id: nrau-baltic
-name: NRAU-Baltic Contest
-aliases: [NRAU - Baltic Contest, NRAU]
+id: nrau-baltic-cw
+name: NRAU-Baltic Contest CW
+aliases: [NRAU-Baltic CW]
 group: DX
 web: https://www.nraubaltic.eu/
 rules: https://www.nraubaltic.eu/rules
-checked: 2026-10-30
+checked: 2026-12-09
 country_list: dxcc
 
 bands: [80, 40]
-modes: [CW, SSB]
-dupes: band_mode                 # "once per band, both on CW and SSB"
+modes: [CW]
+dupes: band                      # "once per band, both on CW and SSB"
 
 sent: [rst, serial]
 exchange:                        # RS(T) + serial + region
@@ -27,11 +28,11 @@ points:                          # 2 points with the participating prefixes
     points: 2
   - points: 0
 
-multipliers:                     # each region per band per mode
+multipliers:                     # each region "per band, per mode"
   - name: Regions
     kind: list
     field: region
-    per: band_mode
+    per: band
     skip: {dest: {country: {not: [ES, JW, JX, LA, LY, OH, OH0, OJ0, OX, OY, OZ, SM, TF, YL]}}}
 
 score: points * mults
@@ -174,6 +175,6 @@ messages:
   sp: {f1: '{mycall}', f2: '{rst} {serial} {exchange}', f3: 'TU'}
 
 cabrillo:
-  contest: 'NRAU-BALTIC-{mode}'  # not given by the rules
+  contest: NRAU-BALTIC-CW      # not given by the rules
   location: exchange
   qso: [freq, mode, date, time, mycall, rst, serial, exchange, call, rst_rcvd, nr, region, transmitter]

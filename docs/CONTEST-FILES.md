@@ -29,6 +29,12 @@ without extension), names (`name:`) or `aliases:` match, ignoring case.
 whose header names the contest differently (`CQWW`, `ESLLKV`,
 `WAEDC RTTY` …) still open.
 
+The built-in `contests/legacy/*.yaml` are kept only for older logs: when a
+built-in contest is split or replaced, the former definition moves there.
+`Library.Find` falls back to them, so logs made with them open and score
+as before, but they are never offered for a new log, listed or matched to
+calendar titles. `openlog validate` checks them too.
+
 A file that fails to load is reported by `openlog validate` and left out;
 it does not stop the others from loading.
 
@@ -70,7 +76,8 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `iaru-hf.yaml` | IARU HF World Championship | CW, SSB | |
 | `iota.yaml` | RSGB IOTA Contest | CW, SSB | |
 | `jidx.yaml` | Japan International DX Contest (JIDX) | CW, SSB | JA send their prefecture, others their CQ zone (station exchange); phone logs export as JIDX-SSB, the sponsor's form is JIDX-PH |
-| `nrau-baltic.yaml` | NRAU-Baltic Contest | CW, SSB | DXCC country list |
+| `nrau-baltic-cw.yaml` | NRAU-Baltic Contest CW | CW | The CW part, a contest of its own; DXCC country list; before 2.3.1 both parts were one contest, which logs made then keep (`legacy/nrau-baltic.yaml`) |
+| `nrau-baltic-ssb.yaml` | NRAU-Baltic Contest SSB | SSB | The SSB part, a contest of its own; DXCC country list |
 | `okom.yaml` | OK-OM DX Contest | CW, SSB | |
 | `pacc.yaml` | PACC Contest | CW, SSB | PA send their province (station exchange); PA stations count call areas of large countries |
 | `sac.yaml` | Scandinavian Activity Contest (SAC) | CW, SSB | DXCC country list |

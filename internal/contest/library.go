@@ -19,9 +19,13 @@ import (
 type Library struct {
 	Dir         string
 	Definitions []*Definition // offered definitions, by name
-	All         []*Definition // every definition loaded, including replaced ones
+	All         []*Definition // every definition loaded, including replaced and legacy ones
 	Errors      map[string]error
 	aliases     map[string]*Definition // other names (Aliases) -> definition
+	// legacy are built-in definitions kept only so older logs still open
+	// (legacy/ in the built-in set): Find falls back to them, nothing
+	// offers them.
+	legacy []*Definition
 }
 
 // LoadLibrary loads the YAML definitions in dir.
@@ -36,7 +40,10 @@ func LoadLibraries(builtin fs.FS, dir string) (*Library, error) {
 	lib := &Library{Dir: dir, Errors: map[string]error{}, aliases: map[string]*Definition{}}
 	var own []*Definition
 	if builtin != nil {
-		own = lib.loadYAMLFS(builtin)
+		own = lib.loadYAMLFS(builtin, ".")
+		if sub, err := fs.Sub(builtin, "legacy"); err == nil {
+			lib.legacy = lib.loadYAMLFS(sub, "legacy")
+		}
 	}
 	var entries []os.DirEntry
 	if dir != "" {
@@ -81,6 +88,7 @@ func LoadLibraries(builtin fs.FS, dir string) (*Library, error) {
 			lib.Definitions = append(lib.Definitions, d)
 		}
 	}
+	lib.All = append(lib.All, lib.legacy...)
 	// General logs come first, then the contests by name.
 	sort.Slice(lib.Definitions, func(i, j int) bool {
 		a, b := lib.Definitions[i], lib.Definitions[j]
@@ -92,12 +100,16 @@ func LoadLibraries(builtin fs.FS, dir string) (*Library, error) {
 	return lib, nil
 }
 
-// loadYAMLFS loads the YAML definitions at the top of fsys.
-func (l *Library) loadYAMLFS(fsys fs.FS) []*Definition {
+// loadYAMLFS loads the YAML definitions at the top of fsys, the built-in
+// folder dir.
+func (l *Library) loadYAMLFS(fsys fs.FS, dir string) []*Definition {
 	var out []*Definition
 	entries, err := fs.ReadDir(fsys, ".")
+	if errors.Is(err, fs.ErrNotExist) && dir != "." {
+		return nil
+	}
 	if err != nil {
-		l.Errors["builtin"] = err
+		l.Errors[path.Join("builtin", dir)] = err
 		return nil
 	}
 	for _, e := range entries {
@@ -106,16 +118,16 @@ func (l *Library) loadYAMLFS(fsys fs.FS) []*Definition {
 		}
 		f, err := fsys.Open(e.Name())
 		if err != nil {
-			l.Errors[e.Name()] = err
+			l.Errors[path.Join(dir, e.Name())] = err
 			continue
 		}
 		d, err := ParseYAML(f)
 		f.Close()
 		if err != nil {
-			l.Errors[e.Name()] = err
+			l.Errors[path.Join(dir, e.Name())] = err
 			continue
 		}
-		d.Path = path.Join("builtin", e.Name())
+		d.Path = path.Join("builtin", dir, e.Name())
 		out = append(out, d)
 	}
 	return out
@@ -123,19 +135,41 @@ func (l *Library) loadYAMLFS(fsys fs.FS) []*Definition {
 
 // Find returns the definition with the given ID or, as log headers name
 // their contest, its name; case-insensitive, the ID first, then the
-// name, then aliases (other names, such as those older logs use).
+// name, then aliases (other names, such as those older logs use). The
+// legacy definitions, kept for older logs, are looked at last.
 func (l *Library) Find(id string) *Definition {
-	for _, d := range l.Definitions {
+	if d := find(l.Definitions, id); d != nil {
+		return d
+	}
+	if d := l.aliases[strings.ToLower(strings.TrimSpace(id))]; d != nil {
+		return d
+	}
+	if d := find(l.legacy, id); d != nil {
+		return d
+	}
+	for _, d := range l.legacy {
+		for _, a := range d.Aliases {
+			if strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(id)) {
+				return d
+			}
+		}
+	}
+	return nil
+}
+
+// find is the definition in defs with the ID id, else the name id.
+func find(defs []*Definition, id string) *Definition {
+	for _, d := range defs {
 		if strings.EqualFold(d.ID, id) {
 			return d
 		}
 	}
-	for _, d := range l.Definitions {
+	for _, d := range defs {
 		if strings.EqualFold(d.Name(), id) {
 			return d
 		}
 	}
-	return l.aliases[strings.ToLower(strings.TrimSpace(id))]
+	return nil
 }
 
 // Search returns definitions whose ID or name contains q.

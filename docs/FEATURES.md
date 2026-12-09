@@ -2,13 +2,13 @@
 
 ## Logging
 
-- **38 contests built in** ([contests/](../contests/)), written from the
+- **39 contests built in** ([contests/](../contests/)), written from the
   sponsors' rules: CQ WW, CQ WPX, ARRL DX, IARU HF, EU HF, SAC,
-  NRAU-Baltic, CQ WW/WPX RTTY, CQ 160, CWT, WAG, OK-OM, SP DX, YOTA, IOTA,
-  WW Digi, Stew Perry, WAE (CW/SSB and RTTY, QSOs only), ES-LL-KV,
-  ES Käsivõtmevõistlus, 9A DX, ARRL 10 m, ARRL 160 m, ARRL RTTY Roundup,
-  ARRL Field Day, All Asian DX, JIDX, UBA DX, PACC, HA DX, ARI DX,
-  King of Spain, Helvetia, YO DX, ES Open, Baltic Contest.
+  NRAU-Baltic CW and SSB, CQ WW/WPX RTTY, CQ 160, CWT, WAG, OK-OM, SP DX,
+  YOTA, IOTA, WW Digi, Stew Perry, WAE (CW/SSB and RTTY, QSOs only),
+  ES-LL-KV, ES Käsivõtmevõistlus, 9A DX, ARRL 10 m, ARRL 160 m,
+  ARRL RTTY Roundup, ARRL Field Day, All Asian DX, JIDX, UBA DX, PACC,
+  HA DX, ARI DX, King of Spain, Helvetia, YO DX, ES Open, Baltic Contest.
 - **Your own contests** as YAML files ([CONTEST-FORMAT.md](CONTEST-FORMAT.md)):
   bands, modes, exchange fields and checks, dupe rules, points,
   multipliers, periods, score formula, function key messages, Cabrillo

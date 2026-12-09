@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the NRAU-Baltic Contest rules.
+# Nordic and Baltic stations only; the second Sunday of January. "The CW
+# and SSB parts are separate contests", each with its own score and log:
+# this is the SSB part, 06:00-08:00 UTC (the CW part is nrau-baltic-cw).
+# Your own exchange is your region, e.g. HR.
+format: 1
+id: nrau-baltic-ssb
+name: NRAU-Baltic Contest SSB
+aliases: [NRAU-Baltic SSB]
+group: DX
+web: https://www.nraubaltic.eu/
+rules: https://www.nraubaltic.eu/rules
+checked: 2026-12-09
+country_list: dxcc
+
+bands: [80, 40]
+modes: [SSB]
+dupes: band                      # "once per band, both on CW and SSB"
+
+sent: [rst, serial]
+exchange:                        # RS(T) + serial + region
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 4, check: '[0-9]+'}
+  - {id: region, label: Reg, kind: list, required: true, copy: true, max_length: 2, in_list: true}
+
+points:                          # 2 points with the participating prefixes
+  - when: {dest: {country: [ES, JW, JX, LA, LY, OH, OH0, OJ0, OX, OY, OZ, SM, TF, YL]}}
+    points: 2
+  - points: 0
+
+multipliers:                     # each region "per band, per mode"
+  - name: Regions
+    kind: list
+    field: region
+    per: band
+    skip: {dest: {country: {not: [ES, JW, JX, LA, LY, OH, OH0, OJ0, OX, OY, OZ, SM, TF, YL]}}}
+
+score: points * mults
+
+list:
+  # Denmark (with OX, OY)
+  - {id: BH, name: Bornholm}
+  - {id: FA, name: Faroe Islands}
+  - {id: GR, name: Greenland}
+  - {id: KH, name: Hovedstaden}
+  - {id: NJ, name: Nordjylland}
+  - {id: SJ, name: Syddanmark}
+  - {id: VJ, name: Midtjylland}
+  - {id: VS, name: Sjaelland}
+  # Estonia
+  - {id: HM, name: Hiiu}
+  - {id: HR, name: Harju}
+  - {id: IV, name: Ida-Viru}
+  - {id: JG, name: Jõgeva}
+  - {id: JR, name: Järva}
+  - {id: LN, name: Lääne}
+  - {id: LV, name: Lääne-Viru}
+  - {id: PL, name: Põlva}
+  - {id: PU, name: Pärnu}
+  - {id: RP, name: Rapla}
+  - {id: SR, name: Saare}
+  - {id: TA, name: Tartu}
+  - {id: TL, name: Tallinn}
+  - {id: VC, name: Valga}
+  - {id: VP, name: Viljandi}
+  - {id: VO, name: Võru}
+  # Finland (with OH0, OJ0)
+  - {id: AL, name: Ahvenanmaa}
+  - {id: EK, name: Etelä-Karjala}
+  - {id: EP, name: Etelä-Pohjanmaa}
+  - {id: ES, name: Etelä-Savo}
+  - {id: KE, name: Keski-Suomi}
+  - {id: KL, name: Kymenlaakso}
+  - {id: KP, name: Keski-Pohjanmaa}
+  - {id: KT, name: Kanta-Häme}
+  - {id: KU, name: Kainuu}
+  - {id: LA, name: Lappi}
+  - {id: PH, name: Päijät-Häme}
+  - {id: PK, name: Pohjois-Karjala}
+  - {id: PM, name: Pirkanmaa}
+  - {id: PO, name: Pohjanmaa}
+  - {id: PP, name: Pohjois-Pohjanmaa}
+  - {id: PS, name: Pohjois-Savo}
+  - {id: SA, name: Satakunta}
+  - {id: UU, name: Uusimaa}
+  - {id: VA, name: Varsinais-Suomi}
+  # Iceland
+  - {id: IS, name: Island}
+  # Latvia
+  - {id: AI, name: Aizkraukle}
+  - {id: AU, name: Aluksne}
+  - {id: BA, name: Bauska}
+  - {id: BV, name: Balvi}
+  - {id: CE, name: Cesis}
+  - {id: DG, name: Daugavpils}
+  - {id: DO, name: Dobele}
+  - {id: GU, name: Gulbene}
+  - {id: JE, name: Jelgava}
+  - {id: JP, name: Jekabpils}
+  - {id: KG, name: Kuldiga}
+  - {id: KV, name: Kraslava}
+  - {id: LI, name: Liepaja}
+  - {id: LM, name: Limbazi}
+  - {id: LU, name: Ludza}
+  - {id: MD, name: Madona}
+  - {id: OE, name: Ogre}
+  - {id: PR, name: Preili}
+  - {id: RE, name: Rezekne}
+  - {id: RR, name: Riga}
+  - {id: SD, name: Saldus}
+  - {id: TS, name: Talsi}
+  - {id: TU, name: Tukums}
+  - {id: VE, name: Ventspils}
+  - {id: VK, name: Valka}
+  - {id: VR, name: Valmiera}
+  # Lithuania
+  - {id: AT, name: Alytus}
+  - {id: KD, name: Klaipėda city}
+  - {id: KI, name: Klaipėda}
+  - {id: KM, name: Kaunas city}
+  - {id: KN, name: Kaunas}
+  - {id: MM, name: Marijampolė}
+  - {id: PA, name: Panevėžys}
+  - {id: PN, name: Panevėžys city}
+  - {id: SI, name: Šiauliai city}
+  - {id: SU, name: Šiauliai}
+  - {id: TG, name: Tauragė}
+  - {id: TI, name: Telšiai}
+  - {id: UT, name: Utena}
+  - {id: VU, name: Vilnius city}
+  - {id: VV, name: Vilnius}
+  # Norway (with JW, JX)
+  - {id: AG, name: Agder}
+  - {id: AK, name: Akershus}
+  - {id: BO, name: Bjørnøya}
+  - {id: BU, name: Buskerud}
+  - {id: FI, name: Finnmark}
+  - {id: HO, name: Vestland}
+  - {id: IN, name: Innlandet}
+  - {id: JA, name: Jan Mayen}
+  - {id: MO, name: Møre og Romsdal}
+  - {id: NO, name: Nordland}
+  - {id: OF, name: Østfold}
+  - {id: OS, name: Oslo}
+  - {id: RL, name: Rogaland}
+  - {id: SV, name: Svalbard}
+  - {id: TE, name: Vestfold og Telemark}
+  - {id: TR, name: Trøndelag}
+  - {id: XX, name: Troms}
+  # Sweden
+  - {id: BL, name: Blekinge}
+  - {id: DA, name: Dalarna}
+  - {id: GA, name: Gävleborg}
+  - {id: GO, name: Gotland}
+  - {id: HA, name: Halland}
+  - {id: JL, name: Jämtland}
+  - {id: JO, name: Jönköping}
+  - {id: KA, name: Kalmar}
+  - {id: KR, name: Kronoberg}
+  - {id: NB, name: Norrbotten}
+  - {id: OG, name: Östergötland}
+  - {id: OR, name: Örebro}
+  - {id: SE, name: Skåne}
+  - {id: SL, name: Stockholm}
+  - {id: SO, name: Södermanland}
+  - {id: UP, name: Uppsala}
+  - {id: VB, name: Västerbotten}
+  - {id: VD, name: Västra Götaland}
+  - {id: VL, name: Värmland}
+  - {id: VM, name: Västmanland}
+  - {id: VN, name: Västernorrland}
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {serial} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'NR?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial} {exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: NRAU-BALTIC-SSB      # not given by the rules
+  location: exchange
+  qso: [freq, mode, date, time, mycall, rst, serial, exchange, call, rst_rcvd, nr, region, transmitter]

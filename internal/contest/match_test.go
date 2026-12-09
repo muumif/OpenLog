@@ -38,7 +38,8 @@ func TestMatchTitle(t *testing.T) {
 		{"Helvetia Contest", "helvetia"},
 		{"YO DX HF Contest", "yodx"},
 		{"Baltic Contest", "baltic"},
-		{"NRAU-Baltic Contest, CW", "nrau-baltic"},
+		{"NRAU-Baltic Contest, CW", "nrau-baltic-cw"},
+		{"NRAU-Baltic Contest, SSB", "nrau-baltic-ssb"},
 		{"ES Open HF Championship", "es-open"},
 		{"Russian DX Contest", ""},
 		{"North American QSO Party, CW", ""},
@@ -53,5 +54,37 @@ func TestMatchTitle(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("MatchTitle(%q) = %q, want %q", tt.title, got, tt.want)
 		}
+	}
+}
+
+// TestLegacyContests opens logs of a contest that was split: the former
+// definition (contests/legacy) is found by its id, name and aliases, but
+// never offered, searched or matched to a calendar title.
+func TestLegacyContests(t *testing.T) {
+	lib, err := LoadLibraries(contests.FS, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"nrau-baltic", "NRAU-Baltic Contest", "NRAU - Baltic Contest", "NRAU"} {
+		if d := lib.Find(name); d == nil || d.ID != "nrau-baltic" || d.Path != "builtin/legacy/nrau-baltic.yaml" {
+			t.Errorf("Find(%q) = %v, want the legacy nrau-baltic", name, d)
+		}
+	}
+	for _, d := range append(lib.Search("nrau"), lib.MatchTitle("NRAU-Baltic Contest")) {
+		if d != nil && d.ID == "nrau-baltic" {
+			t.Errorf("legacy nrau-baltic offered: %s", d.Path)
+		}
+	}
+	for _, d := range lib.Definitions {
+		if d.ID == "nrau-baltic" {
+			t.Error("legacy nrau-baltic in Definitions")
+		}
+	}
+	found := false
+	for _, d := range lib.All {
+		found = found || d.ID == "nrau-baltic"
+	}
+	if !found {
+		t.Error("legacy nrau-baltic not in All (validate)")
 	}
 }
