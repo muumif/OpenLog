@@ -118,6 +118,13 @@ func TestDefinitionRules(t *testing.T) {
 		{"stew-perry", scoring.Station{Call: "SM7IUN", Grid: "JO65", Power: "QRP"}, []ruleQSO{
 			{"OH2BH", "160", "CW", "KP20", "", 2, ""}, // about 760 km
 		}, 2 * 3},
+		{"arrl-10", scoring.Station{Call: "W1AW", Exchange: "CT"}, []ruleQSO{
+			{"K1ABC", "10", "CW", "MA", "", 4, "MA"},
+			{"DL1ABC", "10", "CW", "5", "", 4, "DL"},
+			{"DL1ABC", "10", "SSB", "6", "", 2, "DL"}, // once per mode
+			{"K2XYZ/MM", "10", "CW", "2", "", 4, "2"}, // ITU region
+			{"XE1ABC", "10", "CW", "JAL", "", 4, "JAL"},
+		}, 18 * 5},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

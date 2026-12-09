@@ -24,7 +24,10 @@ func TestMatchTitle(t *testing.T) {
 		{"Scandinavian Activity Contest, SSB", "sac"},
 		{"OK/OM DX Contest, CW", "okom"},
 		{"IARU HF World Championship", "iaru-hf"},
-		{"ARRL 10-Meter Contest", ""},
+		{"ARRL 10-Meter Contest", "arrl-10"},
+		{"NRAU-Baltic Contest, CW", "nrau-baltic"},
+		{"Russian DX Contest", ""},
+		{"North American QSO Party, CW", ""},
 		{"International Naval Contest", ""},
 		{"TRC Digi Contest", ""},
 		{"General Contest", ""}, // never the general log
