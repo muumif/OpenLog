@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: CC-BY-4.0
 # OpenLog contest definition, written from the IARU HF World Championship
-# rules (ARRL, version 1.21).
+# rules (ARRL, version 1.21). HQ stations and IARU officials set their
+# society or AC, R1, R2, R3 as station exchange; others leave it empty
+# (ITU zone).
 format: 1
 id: iaru-hf
 name: IARU HF World Championship
@@ -47,9 +49,9 @@ multipliers:                     # 5.2: per band, not mode
 score: points * mults
 
 messages:
-  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {itu_zone}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
-  sp: {f1: '{mycall}', f2: '{rst} {itu_zone}', f3: 'TU'}
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {exchange_or_itu_zone}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_itu_zone}', f3: 'TU'}
 
 cabrillo:
   contest: IARU-HF
-  qso: [freq, mode, date, time, mycall, rst, itu_zone, call, rst_rcvd, zone, transmitter]
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_itu_zone, call, rst_rcvd, zone, transmitter]
