@@ -134,6 +134,11 @@ func TestDefinitionRules(t *testing.T) {
 			{"W1AW", "160", "CW", "CT", "", 5, "CT"},
 			{"OH2BH", "160", "CW", "", "", 0, ""}, // DX - DX
 		}, 0},
+		{"arrl-rtty-ru", scoring.Station{Call: "W1AW", Exchange: "CT"}, []ruleQSO{
+			{"K6XX", "40", "RTTY", "CA", "", 1, "CA"},
+			{"DL1ABC", "40", "RTTY", "1", "", 1, "DL"},
+			{"DL1ABC", "20", "RTTY", "2", "", 1, ""}, // multipliers once per contest
+		}, 3 * 2},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

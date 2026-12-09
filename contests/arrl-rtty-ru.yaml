@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the ARRL RTTY Roundup Contest
+# Rules, version 3.0b. W/VE stations set their state or province as
+# station exchange; DX stations (Alaska and Hawaii included) leave it
+# empty and send a serial number.
+format: 1
+id: arrl-rtty-ru
+name: ARRL RTTY Roundup
+aliases: [RTTY Roundup, ARRL RTTY RU, ARRL-RTTY, ARRL RTTY]
+group: DIGITAL
+web: https://www.arrl.org/rtty-roundup
+rules: https://contests.arrl.org/ContestRules/RTTY-RU-Rules.pdf
+checked: 2026-12-09
+country_list: dxcc              # DXCC entities (5.2.2)
+
+bands: [80, 40, 20, 15, 10]
+modes: [RTTY]                   # RTTY only (2.2)
+dupes: band                     # once per band (2.3)
+
+sent: [rst]
+exchange:
+  - id: exch
+    label: Exch
+    kind_by:                    # W/VE: state/province; DX: serial (4.2)
+      - {when: {dest: {country: [K, VE]}}, kind: list}
+      - {kind: serial}
+    required: true
+    copy: true
+    max_length: 4
+
+points:
+  - points: 1                   # every contact (5.1)
+
+multipliers:                    # each counts once, not once per band (5.2.1)
+  - name: States/Provinces      # US states, DC, VE provinces and territories, LB
+    kind: list
+    field: exch
+    skip: {dest: {country: {not: [K, VE]}}}
+  - name: Countries             # DXCC entities except USA and Canada; KH6 and KL7 count
+    kind: country
+    skip:
+      any:
+        - {dest: {country: [K, VE]}}
+        - {dest: {call: {match: '/[AM]M$'}}}   # contact credit only (OPRG.5.1)
+
+score: points * mults
+
+list:
+  - {id: AL, name: Alabama}
+  - {id: AZ, name: Arizona}
+  - {id: AR, name: Arkansas}
+  - {id: CA, name: California}
+  - {id: CO, name: Colorado}
+  - {id: CT, name: Connecticut}
+  - {id: DE, name: Delaware}
+  - {id: DC, name: District of Columbia}
+  - {id: FL, name: Florida}
+  - {id: GA, name: Georgia}
+  - {id: ID, name: Idaho}
+  - {id: IL, name: Illinois}
+  - {id: IN, name: Indiana}
+  - {id: IA, name: Iowa}
+  - {id: KS, name: Kansas}
+  - {id: KY, name: Kentucky}
+  - {id: LA, name: Louisiana}
+  - {id: ME, name: Maine}
+  - {id: MD, name: Maryland}
+  - {id: MA, name: Massachusetts}
+  - {id: MI, name: Michigan}
+  - {id: MN, name: Minnesota}
+  - {id: MS, name: Mississippi}
+  - {id: MO, name: Missouri}
+  - {id: MT, name: Montana}
+  - {id: NE, name: Nebraska}
+  - {id: NV, name: Nevada}
+  - {id: NH, name: New Hampshire}
+  - {id: NJ, name: New Jersey}
+  - {id: NM, name: New Mexico}
+  - {id: NY, name: New York}
+  - {id: NC, name: North Carolina}
+  - {id: ND, name: North Dakota}
+  - {id: OH, name: Ohio}
+  - {id: OK, name: Oklahoma}
+  - {id: OR, name: Oregon}
+  - {id: PA, name: Pennsylvania}
+  - {id: RI, name: Rhode Island}
+  - {id: SC, name: South Carolina}
+  - {id: SD, name: South Dakota}
+  - {id: TN, name: Tennessee}
+  - {id: TX, name: Texas}
+  - {id: UT, name: Utah}
+  - {id: VT, name: Vermont}
+  - {id: VA, name: Virginia}
+  - {id: WA, name: Washington}
+  - {id: WV, name: West Virginia}
+  - {id: WI, name: Wisconsin}
+  - {id: WY, name: Wyoming}
+  - {id: NB, name: New Brunswick}
+  - {id: NS, name: Nova Scotia}
+  - {id: QC, name: Quebec, aliases: [PQ]}
+  - {id: ON, name: Ontario}
+  - {id: MB, name: Manitoba}
+  - {id: SK, name: Saskatchewan}
+  - {id: AB, name: Alberta}
+  - {id: BC, name: British Columbia}
+  - {id: NT, name: Northwest Territories, aliases: [NWT]}
+  - {id: NL, name: Newfoundland (VO1), aliases: [NF]}
+  - {id: LB, name: Labrador (VO2)}
+  - {id: NU, name: Nunavut}
+  - {id: YT, name: Yukon}
+  - {id: PE, name: Prince Edward Island, aliases: [PEI]}
+
+messages:
+  run: {f1: 'CQ RU {mycall} {mycall} RU', f2: '{call} {rst} {exchange_or_serial} {exchange_or_serial}', f3: 'TU {mycall} RU', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall} {mycall}', f2: '{call} {rst} {exchange_or_serial} {exchange_or_serial} {mycall}', f3: 'TU'}
+
+cabrillo:
+  contest: ARRL-RTTY
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_serial, call, rst_rcvd, exch, transmitter]
