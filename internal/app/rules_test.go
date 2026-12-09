@@ -139,6 +139,11 @@ func TestDefinitionRules(t *testing.T) {
 			{"DL1ABC", "40", "RTTY", "1", "", 1, "DL"},
 			{"DL1ABC", "20", "RTTY", "2", "", 1, ""}, // multipliers once per contest
 		}, 3 * 2},
+		{"arrl-fd", scoring.Station{Call: "W1AW"}, []ruleQSO{
+			{"K1ABC", "20", "CW", "3A", "EMA", 2, ""},
+			{"K1ABC", "20", "FT8", "3A", "EMA", 2, ""}, // digital counts as DIG
+			{"K1ABC", "20", "SSB", "3A", "EMA", 1, ""},
+		}, 5},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

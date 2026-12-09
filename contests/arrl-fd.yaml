@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the ARRL Field Day 2026 Rules
+# (revised March 1, 2026). Set your class and section as station
+# exchange, e.g. "3A CT" (or "2A DX"). The score here is the QSO points;
+# the power multiplier and the bonus points (7.2, 7.3) depend on how the
+# station was powered and run, and go on the entry form.
+format: 1
+id: arrl-fd
+name: ARRL Field Day
+aliases: [Field Day, ARRL-FD, ARRL FD]
+group: DX
+web: https://www.arrl.org/field-day
+rules: https://www.arrl.org/field-day-rules
+checked: 2026-12-09
+
+bands: [160, 80, 40, 20, 15, 10, 6, 2, 222, 70, 23]
+modes: [CW, SSB, DIG]           # phone, CW and digital (6.3)
+mode_groups:                    # all non-CW digital contacts are equivalent (6.7)
+  DIG: [RTTY, FT8, FT4, PSK31, PSK63, JS8, MFSK, OLIVIA, DIGI, DG, DATA]
+dupes: band_mode                # once per band per mode (6.3)
+
+sent: [rst]
+exchange:                       # class and ARRL/RAC section (5)
+  - {id: fdclass, label: Class, kind: text, required: true, copy: true, max_length: 3, check: '[0-9]{1,2}[A-F]'}
+  - {id: sect, label: Sect, kind: list, required: true, copy: true, max_length: 3, in_list: true}
+
+points:                         # phone 1, CW 2, digital 2 (7.1)
+  - {when: {mode: [CW, DIG]}, points: 2}
+  - {points: 1}
+
+score: points
+
+list:
+  # ARRL sections, by call area
+  - {id: CT, name: Connecticut}
+  - {id: EMA, name: Eastern Massachusetts}
+  - {id: ME, name: Maine}
+  - {id: NH, name: New Hampshire}
+  - {id: RI, name: Rhode Island}
+  - {id: VT, name: Vermont}
+  - {id: WMA, name: Western Massachusetts}
+  - {id: ENY, name: Eastern New York}
+  - {id: NLI, name: New York City-Long Island}
+  - {id: NNJ, name: Northern New Jersey}
+  - {id: NNY, name: Northern New York}
+  - {id: SNJ, name: Southern New Jersey}
+  - {id: WNY, name: Western New York}
+  - {id: DE, name: Delaware}
+  - {id: EPA, name: Eastern Pennsylvania}
+  - {id: MDC, name: Maryland-DC}
+  - {id: WPA, name: Western Pennsylvania}
+  - {id: AL, name: Alabama}
+  - {id: GA, name: Georgia}
+  - {id: KY, name: Kentucky}
+  - {id: NC, name: North Carolina}
+  - {id: NFL, name: Northern Florida}
+  - {id: SC, name: South Carolina}
+  - {id: SFL, name: Southern Florida}
+  - {id: WCF, name: West Central Florida}
+  - {id: TN, name: Tennessee}
+  - {id: VA, name: Virginia}
+  - {id: PR, name: Puerto Rico}
+  - {id: VI, name: Virgin Islands}
+  - {id: AR, name: Arkansas}
+  - {id: LA, name: Louisiana}
+  - {id: MS, name: Mississippi}
+  - {id: NM, name: New Mexico}
+  - {id: NTX, name: North Texas}
+  - {id: OK, name: Oklahoma}
+  - {id: STX, name: South Texas}
+  - {id: WTX, name: West Texas}
+  - {id: EB, name: East Bay}
+  - {id: LAX, name: Los Angeles}
+  - {id: ORG, name: Orange}
+  - {id: SB, name: Santa Barbara}
+  - {id: SCV, name: Santa Clara Valley}
+  - {id: SDG, name: San Diego}
+  - {id: SF, name: San Francisco}
+  - {id: SJV, name: San Joaquin Valley}
+  - {id: SV, name: Sacramento Valley}
+  - {id: PAC, name: Pacific}
+  - {id: AZ, name: Arizona}
+  - {id: EWA, name: Eastern Washington}
+  - {id: ID, name: Idaho}
+  - {id: MT, name: Montana}
+  - {id: NV, name: Nevada}
+  - {id: OR, name: Oregon}
+  - {id: UT, name: Utah}
+  - {id: WWA, name: Western Washington}
+  - {id: WY, name: Wyoming}
+  - {id: AK, name: Alaska}
+  - {id: MI, name: Michigan}
+  - {id: OH, name: Ohio}
+  - {id: WV, name: West Virginia}
+  - {id: IL, name: Illinois}
+  - {id: IN, name: Indiana}
+  - {id: WI, name: Wisconsin}
+  - {id: CO, name: Colorado}
+  - {id: IA, name: Iowa}
+  - {id: KS, name: Kansas}
+  - {id: MN, name: Minnesota}
+  - {id: MO, name: Missouri}
+  - {id: NE, name: Nebraska}
+  - {id: ND, name: North Dakota}
+  - {id: SD, name: South Dakota}
+  # RAC sections
+  - {id: NL, name: Newfoundland/Labrador, aliases: [NF, LB]}
+  - {id: NB, name: New Brunswick}
+  - {id: NS, name: Nova Scotia}
+  - {id: PE, name: Prince Edward Island, aliases: [PEI]}
+  - {id: QC, name: Quebec, aliases: [PQ]}
+  - {id: ONE, name: Ontario East}
+  - {id: ONN, name: Ontario North}
+  - {id: ONS, name: Ontario South}
+  - {id: GH, name: Golden Horseshoe, aliases: [GTA]}
+  - {id: MB, name: Manitoba}
+  - {id: SK, name: Saskatchewan}
+  - {id: AB, name: Alberta}
+  - {id: BC, name: British Columbia}
+  - {id: TER, name: 'Territories (VY1, VE8, VY0)', aliases: [NT, NU, YT, NWT]}
+  - {id: DX, name: DX (outside the ARRL/RAC sections)}
+
+messages:
+  run: {f1: 'CQ FD {mycall} {mycall} FD', f2: '{exchange}', f3: 'TU {mycall} FD', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: ARRL-FD
+  qso: [freq, mode, date, time, mycall, exchange, call, fdclass, sect]

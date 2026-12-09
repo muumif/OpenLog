@@ -27,6 +27,7 @@ func TestMatchTitle(t *testing.T) {
 		{"ARRL 10-Meter Contest", "arrl-10"},
 		{"ARRL 160-Meter Contest", "arrl-160"},
 		{"ARRL RTTY Roundup", "arrl-rtty-ru"},
+		{"ARRL Field Day", "arrl-fd"},
 		{"NRAU-Baltic Contest, CW", "nrau-baltic"},
 		{"Russian DX Contest", ""},
 		{"North American QSO Party, CW", ""},
