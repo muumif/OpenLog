@@ -111,7 +111,7 @@ func cabrilloQSO(cols, names []string) (*qso.QSO, error) {
 			afterCall = true
 			continue
 		case "STN", "(STN)":
-			q.Stn = c
+			q.Stn = stationOf(c)
 			continue
 		}
 		if !afterCall {
@@ -169,4 +169,13 @@ func looksLikeCall(s string) bool {
 		}
 	}
 	return false
+}
+
+// stationOf is the station a Cabrillo transmitter column names:
+// transmitters count from 0, stations from STN1 (transmitterID backwards).
+func stationOf(t string) string {
+	if n, err := strconv.Atoi(t); err == nil && n >= 0 {
+		return "STN" + strconv.Itoa(n+1)
+	}
+	return t
 }
