@@ -144,6 +144,17 @@ func TestDefinitionRules(t *testing.T) {
 			{"K1ABC", "20", "FT8", "3A", "EMA", 2, ""}, // digital counts as DIG
 			{"K1ABC", "20", "SSB", "3A", "EMA", 1, ""},
 		}, 5},
+		{"aadx", scoring.Station{Call: "JA1ABC", Exchange: "55"}, []ruleQSO{
+			{"JA2XYZ", "20", "CW", "40", "", 0, ""}, // own country
+			{"BV1ABC", "20", "CW", "30", "", 1, "BV"},
+			{"BV1ABC", "80", "CW", "30", "", 2, "BV"},
+			{"DL1ABC", "20", "CW", "45", "", 3, "DL"},
+			{"DL1ABC", "160", "CW", "45", "", 9, "DL"},
+		}, 15 * 4},
+		{"aadx", scoring.Station{Call: "DL1ABC", Exchange: "45"}, []ruleQSO{
+			{"JA1ABC", "20", "CW", "55", "", 1, "JA1"},
+			{"W1AW", "20", "CW", "60", "", 0, ""}, // non-Asian stations work Asia
+		}, 0},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

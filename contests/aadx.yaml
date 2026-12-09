@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the 67th All Asian DX Contest
+# rules (JARL, 2026). CW in June, phone in September. Set your age (or
+# "01") as station exchange; multi-operator stations send the average
+# age.
+format: 1
+id: aadx
+name: All Asian DX Contest
+aliases: [All Asian DX, AADX, All Asian]
+group: DX
+web: https://www.jarl.org/English/4_Library/A-4-3_Contests/
+rules: https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_eng.html
+checked: 2026-12-09
+country_list: dxcc              # Asian stations count DXCC entities
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band                     # once on each band
+
+sent: [rst]
+exchange:                       # RS(T) + operator's age
+  - {id: age, label: Age, kind: text, required: true, copy: true, numeric: true, max_length: 2, check: '[0-9]{1,2}'}
+
+points:
+  - when: {dest: {country: same}}
+    points: 0                   # same entity: no points, no multiplier
+  # Asian stations
+  - {when: {my: {continent: AS}, dest: {continent: AS}, band: 160}, points: 3}
+  - {when: {my: {continent: AS}, dest: {continent: AS}, band: [80, 10]}, points: 2}
+  - {when: {my: {continent: AS}, dest: {continent: AS}}, points: 1}
+  - {when: {my: {continent: AS}, band: 160}, points: 9}
+  - {when: {my: {continent: AS}, band: [80, 10]}, points: 6}
+  - {when: {my: {continent: AS}}, points: 3}
+  # Non-Asian stations score only contacts with Asian stations
+  - {when: {dest: {continent: {not: AS}}}, points: 0}
+  - {when: {band: 160}, points: 3}
+  - {when: {band: [80, 10]}, points: 2}
+  - {points: 1}
+
+multipliers:                    # per band
+  - name: Countries             # Asian stations: DXCC entities
+    kind: country
+    per: band
+    skip:
+      any:
+        - {my: {continent: {not: AS}}}
+        - {dest: {country: same}}
+        - {dest: {call: {match: '/MM$'}}}
+  - name: Asian prefixes        # non-Asian stations: Asian WPX prefixes
+    kind: prefix
+    per: band
+    skip:
+      any:
+        - {my: {continent: AS}}
+        - {dest: {continent: {not: AS}}}
+        - {dest: {call: {match: '/MM$'}}}
+
+score: points * mults
+
+messages:
+  run: {f1: 'CQ AA {mycall} {mycall} AA', f2: '{rst} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: 'AADX-{mode}'
+  qso: [freq, mode, date, time, mycall, rst, exchange, call, rst_rcvd, age, transmitter]
