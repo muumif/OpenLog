@@ -132,6 +132,9 @@ A release is the tag `v<version.Number>` pushed to GitHub.
 (`scripts/windows/openlog.nsi`), the Apple silicon `.dmg` and the `.deb`,
 and publishes them as a GitHub release. A tag with a suffix
 (`v1.1.0-rc1`) is a pre-release, which the update check skips.
+The release notes are the commits since the previous release, grouped by
+their prefix (`feat:`, `docs:`, `fix:`, anything else under "Other
+changes"); `./scripts/release-notes.sh v2.3.0` previews them.
 
 ## Conventions
 

@@ -7,7 +7,8 @@
 # the program's update check then offers. A tag with a suffix (v1.1.0-rc1)
 # makes a pre-release, which the update check skips. Running the workflow
 # by hand (Actions → Release → Run workflow) only builds them; the
-# installers are kept as workflow artifacts.
+# installers are kept as workflow artifacts. The release notes list the
+# commits since the previous release by type (scripts/release-notes.sh).
 name: Release
 
 on:
@@ -140,6 +141,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # every commit and tag, for the release notes
+      - name: Release notes
+        run: ./scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md" && cat "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -154,4 +160,4 @@ jobs:
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "OpenLog ${GITHUB_REF_NAME#v}" --generate-notes $pre
+            --title "OpenLog ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" $pre
