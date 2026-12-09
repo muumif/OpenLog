@@ -73,6 +73,7 @@ cabrillo:
 | `country_list` | Country list for `country` fields and multipliers: `wae` (default: DXCC entities plus the WAE list's extra European countries, as CQ and DARC contests use) or `dxcc` (DXCC entities only). |
 | `bands` | Band names (`160` … `10`, `6`, `2`, `70CM` …). |
 | `modes` | `CW`, `SSB`, `RTTY`, `FT8` … |
+| `mode_groups` | Radio modes that count as one of the `modes`, e.g. `{DIG: [RTTY, FT8, FT4, PSK31]}`: such QSOs are duped and scored as `DIG`. Without it a radio mode maps to the contest mode of the same family (CW, phone, RTTY, other digital). |
 | `dupes` | Once per `contest`, `band` (default), `mode`, `band_mode`, `period`, `period_band`, `period_mode`, `period_band_mode`; `none`: a repeat is never a dupe. |
 | `dupe_window` | Re-working is allowed after this time, e.g. `30m`. |
 | `portable_distinct` | `true`: K1ABC and K1ABC/P are different stations. |

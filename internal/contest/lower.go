@@ -127,6 +127,15 @@ func (l *lowering) lower() {
 		l.errorf("modes: missing")
 	}
 	l.set("MODES", strings.ToUpper(strings.Join(f.Modes, ";")))
+	for _, g := range slices.Sorted(maps.Keys(f.ModeGroups)) {
+		if !slices.ContainsFunc(f.Modes, func(m string) bool { return strings.EqualFold(m, g) }) {
+			l.errorf("mode_groups: %s is not one of the modes", g)
+		}
+		if len(f.ModeGroups[g]) == 0 {
+			l.errorf("mode_groups: %s lists no radio modes", g)
+		}
+		l.set("MODE_GROUP", strings.ToUpper(g+";"+strings.Join(f.ModeGroups[g], ";")))
+	}
 
 	switch f.CountryList {
 	case "", "wae":

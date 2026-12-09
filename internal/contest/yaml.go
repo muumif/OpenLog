@@ -34,15 +34,18 @@ type File struct {
 	// the new-log form leaves out the contest category.
 	General bool `yaml:"general"`
 
-	CountryList      string   `yaml:"country_list"` // wae (default) or dxcc
-	Bands            []string `yaml:"bands"`
-	Modes            []string `yaml:"modes"`
-	Dupes            string   `yaml:"dupes"`
-	DupeWindow       Duration `yaml:"dupe_window"`
-	PortableDistinct bool     `yaml:"portable_distinct"`
-	MinOffTime       Duration `yaml:"min_off_time"`
-	FirstSerial      int      `yaml:"first_serial"`
-	Periods          *Periods `yaml:"periods"`
+	CountryList string   `yaml:"country_list"` // wae (default) or dxcc
+	Bands       []string `yaml:"bands"`
+	Modes       []string `yaml:"modes"`
+	// ModeGroups names radio modes that count as one contest mode, e.g.
+	// {DIG: [RTTY, FT8]}: those QSOs are logged, duped and scored as DIG.
+	ModeGroups       map[string][]string `yaml:"mode_groups"`
+	Dupes            string              `yaml:"dupes"`
+	DupeWindow       Duration            `yaml:"dupe_window"`
+	PortableDistinct bool                `yaml:"portable_distinct"`
+	MinOffTime       Duration            `yaml:"min_off_time"`
+	FirstSerial      int                 `yaml:"first_serial"`
+	Periods          *Periods            `yaml:"periods"`
 
 	Sent        []string           `yaml:"sent"`
 	Exchange    []Field            `yaml:"exchange"`

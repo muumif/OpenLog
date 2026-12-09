@@ -34,6 +34,9 @@ func TestYAMLLowering(t *testing.T) {
 			"CONTESTNAME": {"Test Contest"}, "BANDS": {"80;40"}, "MODES": {"CW"},
 			"DOUBLE_QSO": {"PER_BAND"}, "SCORE": {"BY_BAND"},
 		}},
+		{"mode groups", "mode_groups: {CW: [CWR, cw-r]}\n", map[string][]string{
+			"MODE_GROUP": {"CW;CWR;CW-R"},
+		}},
 		{"dupes", "dupes: band_mode\ndupe_window: 30m\nportable_distinct: true\n", map[string][]string{
 			"DOUBLE_QSO": {"PER_BAND_MODE_MINUTE_DIFFERENCE"}, "DOUBLE_QSO_MINUTE_DIFFERENCE": {"30"},
 			"SLASH_MULTIPLE_QSOS": {"YES"},
@@ -142,6 +145,7 @@ func TestYAMLErrors(t *testing.T) {
 		{minimal + "messages:\n  run: {f1: 'CQ {mycal}'}\n", "unknown name {mycal}"},
 		{minimal + "exchange: [{id: call, kind: text}]\n", `"call" is a built-in name`},
 		{minimal + "min_off_time: 60\n", "is not a duration"},
+		{minimal + "mode_groups: {DIG: [RTTY]}\n", "mode_groups: DIG is not one of the modes"},
 		{minimal + "points:\n  - {when: {dest: {continent: {match: '(EU'}}}, points: 1}\n", "missing closing )"},
 	}
 	for _, tt := range tests {
