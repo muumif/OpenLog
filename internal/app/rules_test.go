@@ -155,6 +155,18 @@ func TestDefinitionRules(t *testing.T) {
 			{"JA1ABC", "20", "CW", "55", "", 1, "JA1"},
 			{"W1AW", "20", "CW", "60", "", 0, ""}, // non-Asian stations work Asia
 		}, 0},
+		{"jidx", scoring.Station{Call: "JA1ABC", Exchange: "10"}, []ruleQSO{
+			{"DL1ABC", "20", "CW", "14", "", 1, "14 DL"},
+			{"DL1ABC", "80", "CW", "14", "", 2, "14 DL"},
+			{"JA2XYZ", "20", "CW", "20", "", 0, ""},
+			{"W1AW", "160", "CW", "05", "", 4, "5 K"},
+		}, 0},
+		{"jidx", scoring.Station{Call: "DL1ABC", Exchange: "14"}, []ruleQSO{
+			{"JA1ABC", "20", "CW", "10", "", 1, "10"},
+			{"JA1ABC", "40", "CW", "10", "", 1, "10"},
+			{"JA2XYZ", "20", "CW", "1", "", 1, "01"}, // prefecture 1 is 01
+			{"W1AW", "20", "CW", "05", "", 0, ""},
+		}, 3 * 3},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

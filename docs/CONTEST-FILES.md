@@ -63,6 +63,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `euhf.yaml` | European HF Championship | CW, SSB | |
 | `iaru-hf.yaml` | IARU HF World Championship | CW, SSB | |
 | `iota.yaml` | RSGB IOTA Contest | CW, SSB | |
+| `jidx.yaml` | Japan International DX Contest (JIDX) | CW, SSB | JA send their prefecture, others their CQ zone (station exchange); phone logs export as JIDX-SSB, the sponsor's form is JIDX-PH |
 | `nrau-baltic.yaml` | NRAU-Baltic Contest | CW, SSB | DXCC country list |
 | `okom.yaml` | OK-OM DX Contest | CW, SSB | |
 | `sac.yaml` | Scandinavian Activity Contest (SAC) | CW, SSB | DXCC country list |

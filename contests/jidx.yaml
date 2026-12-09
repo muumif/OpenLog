@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the Japan International DX
+# Contest rules (revision 2026-10) and the JIDX multiplier list. CW in
+# April, phone in November. Set your station exchange to your
+# prefecture number (01-50) in Japan, or to your CQ zone elsewhere.
+# Only JA - DX contacts count.
+format: 1
+id: jidx
+name: Japan International DX Contest
+aliases: [JIDX, Japan International DX]
+group: DX
+web: https://jidx.org/
+rules: https://jidx.org/jidxrule-e.html
+checked: 2026-12-09
+country_list: dxcc
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band                     # once per band
+
+sent: [rst]
+exchange:                       # JA: prefecture number; DX: CQ zone
+  - id: exch
+    label: Pref/Zone
+    kind_by:
+      - {when: {dest: {country: [JA, JD/o, JD/m]}}, kind: list}
+      - {kind: cq_zone}
+    required: true
+    copy: true
+    max_length: 2
+    check: '0?[1-9]|[1-4][0-9]|50'
+
+points:                         # JA - DX (or /MM) only
+  - {when: {my: {country: [JA, JD/o, JD/m]}, dest: {country: [JA, JD/o, JD/m]}}, points: 0}
+  - {when: {my: {country: {not: [JA, JD/o, JD/m]}}, dest: {country: {not: [JA, JD/o, JD/m]}}}, points: 0}
+  - {when: {band: 160}, points: 4}
+  - {when: {band: [80, 10]}, points: 2}
+  - {points: 1}
+
+multipliers:                    # per band
+  - name: Prefectures           # DX stations: prefectures, Ogasawara, Minami-Torishima, Okino-Torishima
+    kind: list
+    field: exch
+    per: band
+    skip:
+      any:
+        - {my: {country: [JA, JD/o, JD/m]}}
+        - {dest: {country: {not: [JA, JD/o, JD/m]}}}
+  - name: Countries             # JA stations: DXCC entities except JD1; /MM gives none
+    kind: country
+    per: band
+    skip:
+      any:
+        - {my: {country: {not: [JA, JD/o, JD/m]}}}
+        - {dest: {country: [JA, JD/o, JD/m]}}
+        - {dest: {call: {match: '/MM$'}}}
+  - name: CQ zones              # JA stations: CQ zones, /MM included
+    kind: cq_zone
+    field: exch
+    per: band
+    skip:
+      any:
+        - {my: {country: {not: [JA, JD/o, JD/m]}}}
+        - {dest: {country: [JA, JD/o, JD/m]}}
+
+score: points * mults
+
+list:
+  - {id: '01', name: Hokkaido, aliases: ['1']}
+  - {id: '02', name: Aomori, aliases: ['2']}
+  - {id: '03', name: Iwate, aliases: ['3']}
+  - {id: '04', name: Akita, aliases: ['4']}
+  - {id: '05', name: Yamagata, aliases: ['5']}
+  - {id: '06', name: Miyagi, aliases: ['6']}
+  - {id: '07', name: Fukushima, aliases: ['7']}
+  - {id: '08', name: Niigata, aliases: ['8']}
+  - {id: '09', name: Nagano, aliases: ['9']}
+  - {id: '10', name: Tokyo}
+  - {id: '11', name: Kanagawa}
+  - {id: '12', name: Chiba}
+  - {id: '13', name: Saitama}
+  - {id: '14', name: Ibaraki}
+  - {id: '15', name: Tochigi}
+  - {id: '16', name: Gumma}
+  - {id: '17', name: Yamanashi}
+  - {id: '18', name: Shizuoka}
+  - {id: '19', name: Gifu}
+  - {id: '20', name: Aichi}
+  - {id: '21', name: Mie}
+  - {id: '22', name: Kyoto}
+  - {id: '23', name: Shiga}
+  - {id: '24', name: Nara}
+  - {id: '25', name: Osaka}
+  - {id: '26', name: Wakayama}
+  - {id: '27', name: Hyogo}
+  - {id: '28', name: Toyama}
+  - {id: '29', name: Fukui}
+  - {id: '30', name: Ishikawa}
+  - {id: '31', name: Okayama}
+  - {id: '32', name: Shimane}
+  - {id: '33', name: Yamaguchi}
+  - {id: '34', name: Tottori}
+  - {id: '35', name: Hiroshima}
+  - {id: '36', name: Kagawa}
+  - {id: '37', name: Tokushima}
+  - {id: '38', name: Ehime}
+  - {id: '39', name: Kochi}
+  - {id: '40', name: Fukuoka}
+  - {id: '41', name: Saga}
+  - {id: '42', name: Nagasaki}
+  - {id: '43', name: Kumamoto}
+  - {id: '44', name: Oita}
+  - {id: '45', name: Miyazaki}
+  - {id: '46', name: Kagoshima}
+  - {id: '47', name: Okinawa}
+  - {id: '48', name: Ogasawara}
+  - {id: '49', name: Minamitorishima}
+  - {id: '50', name: Okinotorishima}
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: 'JIDX-{mode}'
+  qso: [freq, mode, date, time, mycall, rst, exchange, call, rst_rcvd, exch, transmitter]
