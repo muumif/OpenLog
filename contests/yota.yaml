@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: CC-BY-4.0
-# OpenLog contest definition, written from the YOTA Contest rules (MRASZ,
-# English version, which the rules make definitive). Your own exchange
-# is your age on 1 January (multi-op: the average, or 25 if lower).
+# OpenLog contest definition, written from the YOTA Contest 2026 rules
+# (MRASZ, English version, which the rules make definitive). Your own
+# exchange is your age on 1 January (multi-op: the average age).
 format: 1
 id: yota
 name: YOTA Contest
 group: DX
 web: https://yotacontest.mrasz.org/
-rules: https://www.ham-yota.com/contest/
-checked: 2026-10-30
+rules: https://yotacontest.mrasz.org/rules-2026/english
+checked: 2026-12-09
 
 bands: [80, 40, 20, 15, 10]
 modes: [CW, SSB]
@@ -27,6 +27,7 @@ exchange:
     format: 'string(int(field_value))'   # 07 and 7 are the same age
 
 points:                          # 10, by the other operator's age
+  - {when: {expr: 'int(dest.age) == 0'}, points: 0}   # 00 is no age: no points (log checker)
   - {when: {expr: 'int(dest.age) < 12'}, points: 13}
   - {when: {expr: 'int(dest.age) <= 16'}, points: 12}
   - {when: {expr: 'int(dest.age) <= 21'}, points: 11}
@@ -35,7 +36,11 @@ points:                          # 10, by the other operator's age
   - {points: 2}
 
 multipliers:                     # different ages per band, regardless of mode
-  - {name: Ages, kind: exchange, field: age, per: band}
+  - name: Ages
+    kind: exchange
+    field: age
+    per: band
+    skip: {expr: 'int(dest.age) == 0'}   # 00 is no age
 
 score: points * mults
 

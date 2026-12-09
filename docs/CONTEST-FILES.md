@@ -82,7 +82,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `wag.yaml` | Worked All Germany | CW, SSB | |
 | `ww-digi.yaml` | World Wide Digi DX Contest | FT8, FT4 | Distance points |
 | `yodx.yaml` | YO DX HF Contest | CW, SSB | YO send their county (station exchange); written from the 2020 rules |
-| `yota.yaml` | YOTA Contest | CW, SSB | |
+| `yota.yaml` | YOTA Contest | CW, SSB | Received age 00 gives no points and no multiplier |
 
 A contest that is not here can be added as a YAML file in `contests/`
 beside the settings file.

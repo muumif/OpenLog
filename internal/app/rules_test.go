@@ -84,6 +84,7 @@ func TestDefinitionRules(t *testing.T) {
 			{"DL1ABC", "20", "CW", "8", "", 13, "8"},
 			{"K6XX", "20", "CW", "30", "", 1, "30"},
 			{"DL2ABC", "20", "SSB", "30", "", 2, ""},
+			{"DL3ABC", "20", "CW", "00", "", 0, ""}, // 00 is no age: no points, no multiplier
 		}, 0},
 		{"okom", scoring.Station{Call: "SM7IUN"}, []ruleQSO{
 			{"OK1ABC", "20", "CW", "APA", "", 10, "APA OK"},
