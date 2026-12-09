@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -13,12 +14,15 @@ import (
 
 // TestCabrilloReferenceLogs compares OpenLog's Cabrillo export with logs
 // written by other loggers. Put them in testdata/cabrillo (git-ignored:
-// real logs are not committed) named <contest id>[_<station exchange>].log,
-// e.g. iaru-hf_ERAU.log or ubadx.log; the station call is the log's
-// CALLSIGN. Each log is imported, exported again and compared: every QSO
+// real logs are not committed). A file named <contest id>[_<station
+// exchange>].log (iaru-hf_ERAU.log, yota_17.log) is that contest with that
+// station exchange; any other name is the contest whose Cabrillo name is
+// the log's CONTEST line (CQ-WW-CW), with no station exchange. The station
+// call is the log's CALLSIGN. Each log is imported, exported again and compared: every QSO
 // and X-QSO line column by column, numbers without leading zeros (0001 and
-// 1 are the same serial). A different CONTEST line is only logged (-v), as
-// loggers disagree where the sponsor gives no name.
+// 1 are the same serial). A different CONTEST line or claimed score is only
+// logged (-v): loggers disagree where the sponsor gives no name, and
+// scores depend on the rules each logger had.
 func TestCabrilloReferenceLogs(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join("testdata", "cabrillo", "*.log"))
 	if len(files) == 0 {
@@ -26,7 +30,6 @@ func TestCabrilloReferenceLogs(t *testing.T) {
 	}
 	d := loadTestData(t)
 	for _, file := range files {
-		id, exchange, _ := strings.Cut(strings.TrimSuffix(filepath.Base(file), ".log"), "_")
 		t.Run(filepath.Base(file), func(t *testing.T) {
 			ref, err := os.ReadFile(file)
 			if err != nil {
@@ -35,6 +38,13 @@ func TestCabrilloReferenceLogs(t *testing.T) {
 			want := cabrilloLines(ref)
 			if len(want["CALLSIGN"]) == 0 {
 				t.Fatal("no CALLSIGN line")
+			}
+			id, exchange, _ := strings.Cut(strings.TrimSuffix(filepath.Base(file), ".log"), "_")
+			if def := d.Contests.Find(id); def == nil || def.ID != id {
+				id, exchange = cabrilloContestID(d, strings.Join(want["CONTEST"], "")), ""
+				if id == "" {
+					t.Fatalf("no contest for CONTEST %q: name the file <contest id>.log", want["CONTEST"])
+				}
 			}
 			st := scoring.Station{Call: want["CALLSIGN"][0], Exchange: exchange}
 			s, err := NewLog(d, filepath.Join(t.TempDir(), "ref.opl"), id, st)
@@ -52,6 +62,9 @@ func TestCabrilloReferenceLogs(t *testing.T) {
 			got := cabrilloLines(out.Bytes())
 			if g, w := strings.Join(got["CONTEST"], ","), strings.Join(want["CONTEST"], ","); g != w {
 				t.Logf("CONTEST: OpenLog writes %q, the reference %q", g, w)
+			}
+			if w := strings.Join(want["CLAIMED-SCORE"], ""); w != "" && s.Summary().Score != parseScore(w) {
+				t.Logf("CLAIMED-SCORE: OpenLog %.0f, the reference %s", s.Summary().Score, w)
 			}
 			bad := 0
 			for _, key := range []string{"QSO", "X-QSO"} {
@@ -73,6 +86,25 @@ func TestCabrilloReferenceLogs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// cabrilloContestID is the contest whose Cabrillo name, in one of its
+// modes, is name.
+func cabrilloContestID(d *Data, name string) string {
+	for _, def := range d.Contests.Definitions {
+		for _, mode := range []string{"CW", "SSB", "RTTY", "DIGI", "FM", "MIXED"} {
+			if n := def.Get("CABRILLO_CONTEST_NAME"); n != "" && strings.EqualFold(strings.ReplaceAll(n, "{MODE}", mode), name) {
+				return def.ID
+			}
+		}
+	}
+	return ""
+}
+
+// parseScore reads a CLAIMED-SCORE value; 0 when it is not a number.
+func parseScore(s string) float64 {
+	f, _ := strconv.ParseFloat(strings.ReplaceAll(s, ",", ""), 64)
+	return f
 }
 
 // cabrilloLines groups a Cabrillo file's lines by their key (QSO,
