@@ -15,10 +15,10 @@ import (
 // TestCabrilloReferenceLogs compares OpenLog's Cabrillo export with logs
 // written by other loggers. Put them in testdata/cabrillo (git-ignored:
 // real logs are not committed). A file named <contest id>[_<station
-// exchange>].log (iaru-hf_ERAU.log, yota_17.log) is that contest with that
-// station exchange; any other name is the contest whose Cabrillo name is
-// the log's CONTEST line (CQ-WW-CW), with no station exchange. The station
-// call is the log's CALLSIGN. Each log is imported, exported again and compared: every QSO
+// exchange>].log (iaru-hf_ERAU.log, yota_17.log) is that contest; any
+// other name is the contest whose Cabrillo name is the log's CONTEST line
+// (CQ-WW-CW). The station call is the log's CALLSIGN; the station exchange
+// the file name's, else the one the first QSO line sends (sentExchange). Each log is imported, exported again and compared: every QSO
 // and X-QSO line column by column, numbers without leading zeros (0001 and
 // 1 are the same serial). A different CONTEST line or claimed score is only
 // logged (-v): loggers disagree where the sponsor gives no name, and
@@ -45,6 +45,9 @@ func TestCabrilloReferenceLogs(t *testing.T) {
 				if id == "" {
 					t.Fatalf("no contest for CONTEST %q: name the file <contest id>.log", want["CONTEST"])
 				}
+			}
+			if exchange == "" {
+				exchange = sentExchange(d.Contests.Find(id).Get("CABRILLO_LINE"), want["QSO"])
 			}
 			st := scoring.Station{Call: want["CALLSIGN"][0], Exchange: exchange}
 			s, err := NewLog(d, filepath.Join(t.TempDir(), "ref.opl"), id, st)
@@ -86,6 +89,37 @@ func TestCabrilloReferenceLogs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// sentExchange is the station exchange a reference log sends: its first
+// QSO line's column that the line definition fills with the exchange,
+// unless the column is the exchange or a serial or zone and holds a
+// number. Only a line with the definition's columns (the transmitter may
+// be left out) is read: one that leaves a column out says nothing.
+func sentExchange(lineSpec string, qsos []string) string {
+	if len(qsos) == 0 {
+		return ""
+	}
+	cols, terms := strings.Fields(qsos[0]), strings.Split(lineSpec, ";")
+	if len(cols) != len(terms) && !(len(cols) == len(terms)-1 && strings.HasPrefix(terms[len(terms)-1], "(")) {
+		return ""
+	}
+	for i, term := range terms {
+		term, _, _ = strings.Cut(strings.Trim(term, "()"), "{")
+		number := strings.Trim(cols[i], "0123456789") == ""
+		switch strings.ToUpper(term) {
+		case "CALL":
+			return ""
+		case "EXCHANGE":
+			return cols[i]
+		case "EXCHORSERIAL", "EXCHORITUZONE":
+			if number {
+				return ""
+			}
+			return cols[i]
+		}
+	}
+	return ""
 }
 
 // cabrilloContestID is the contest whose Cabrillo name, in one of its
