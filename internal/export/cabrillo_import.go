@@ -118,6 +118,10 @@ func cabrilloQSO(cols, names []string) (*qso.QSO, error) {
 			switch name {
 			case "NR":
 				q.Nr, _ = strconv.Atoi(c)
+			case "EXCHORSERIAL": // the serial when the station sends no exchange
+				if n, err := strconv.Atoi(c); err == nil {
+					q.Nr = n
+				}
 			case "SENT":
 				q.RST = c
 			}

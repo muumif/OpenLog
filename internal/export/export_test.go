@@ -116,13 +116,24 @@ func TestReadCabrilloColumns(t *testing.T) {
 		{"3626 PH 2026-01-11 0600 ES5G 59 0004 JG F4KMI/P 59 001", "F4KMI/P", "4", "59", "001", "", ""},
 		{"14025 CW 2026-01-11 0600 ES5G 599 5 JG 4E0DT 599 7", "4E0DT", "5", "599", "7", "", ""},
 	} {
-		log, problems, err := ReadCabrillo(strings.NewReader("QSO: "+tt.line+"\n"), spec)
-		if err != nil || len(problems) > 0 || len(log.QSOs) != 1 {
-			t.Fatalf("%s: %v %v", tt.line, problems, err)
-		}
-		q := log.QSOs[0]
-		if q.Call != tt.call || strconv.Itoa(q.Nr) != tt.nr || q.RSTRcvd != tt.rst || q.Rcvd != tt.rcvd || q.RecInfo != tt.recinfo || q.Stn != tt.stn {
-			t.Errorf("%s:\n got call %s nr %d rst %s rcvd %s recinfo %s stn %s", tt.line, q.Call, q.Nr, q.RSTRcvd, q.Rcvd, q.RecInfo, q.Stn)
-		}
+		readCabrilloLine(t, spec, tt.line, tt.call, tt.nr, tt.rst, tt.rcvd, tt.recinfo, tt.stn)
+	}
+	// The sent column is the station exchange, or the serial without one.
+	const orSerial = "FREQ;MODE;DATE;TIME;MYCALL;SENT;EXCHORSERIAL;CALL;RCVD1;RCVD;(STN)"
+	readCabrilloLine(t, orSerial, "28033 CW 2025-12-13 0547 ES2MC 599 001 RM9I 599 289", "RM9I", "1", "599", "289", "", "")
+	readCabrilloLine(t, orSerial, "28033 CW 2025-12-13 0547 W1AW 599 CT RM9I 599 289", "RM9I", "0", "599", "289", "", "")
+}
+
+// readCabrilloLine reads one QSO line with the line definition spec and
+// checks its fields.
+func readCabrilloLine(t *testing.T, spec, line, call, nr, rst, rcvd, recinfo, stn string) {
+	t.Helper()
+	log, problems, err := ReadCabrillo(strings.NewReader("QSO: "+line+"\n"), spec)
+	if err != nil || len(problems) > 0 || len(log.QSOs) != 1 {
+		t.Fatalf("%s: %v %v", line, problems, err)
+	}
+	q := log.QSOs[0]
+	if q.Call != call || strconv.Itoa(q.Nr) != nr || q.RSTRcvd != rst || q.Rcvd != rcvd || q.RecInfo != recinfo || q.Stn != stn {
+		t.Errorf("%s:\n got call %s nr %d rst %s rcvd %s recinfo %s stn %s", line, q.Call, q.Nr, q.RSTRcvd, q.Rcvd, q.RecInfo, q.Stn)
 	}
 }
