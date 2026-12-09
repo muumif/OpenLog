@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -71,6 +72,28 @@ func (u *UI) checkUpdates() {
 // maxNotes bounds the release notes shown in the update dialog.
 const maxNotes = 2000
 
+// releaseNotes renders a release's Markdown notes (headings, lists,
+// links to the commits), cut at a line break after maxNotes bytes.
+func releaseNotes(notes string) *widget.RichText {
+	notes = strings.TrimSpace(notes)
+	if len(notes) > maxNotes {
+		cut := strings.LastIndexByte(notes[:maxNotes], '\n')
+		if cut <= 0 {
+			cut = maxNotes
+			for cut > 0 && !utf8.RuneStart(notes[cut]) {
+				cut--
+			}
+		}
+		notes = strings.TrimSpace(notes[:cut]) + "\n\n…"
+	}
+	if notes == "" {
+		notes = "No release notes."
+	}
+	body := widget.NewRichTextFromMarkdown(notes)
+	body.Wrapping = fyne.TextWrapWord
+	return body
+}
+
 func (u *UI) showUpdateResult(res update.Result, err error) {
 	if err != nil {
 		u.showError(err)
@@ -90,16 +113,7 @@ func (u *UI) showUpdateResult(res update.Result, err error) {
 	u.announceUpdate(res.Latest)
 	head := widget.NewLabelWithStyle(AppName+" "+res.Latest.Version+" is available. This is "+res.Current+".",
 		fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	notes := strings.TrimSpace(res.Latest.Notes)
-	if len(notes) > maxNotes {
-		notes = notes[:maxNotes] + "…"
-	}
-	if notes == "" {
-		notes = "No release notes."
-	}
-	body := widget.NewLabel(notes)
-	body.Wrapping = fyne.TextWrapWord
-	scroll := container.NewVScroll(body)
+	scroll := container.NewVScroll(releaseNotes(res.Latest.Notes))
 	scroll.SetMinSize(fyne.NewSize(520, 260))
 	dialog.ShowCustomConfirm("Check for updates", "Download…", "Later", container.NewBorder(head, nil, nil, nil, scroll),
 		func(ok bool) {

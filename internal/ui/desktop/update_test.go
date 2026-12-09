@@ -65,3 +65,45 @@ func TestUpdateNotice(t *testing.T) {
 		u.Window.Canvas().Overlays().Remove(u.Window.Canvas().Overlays().Top())
 	}
 }
+
+// TestReleaseNotes renders release notes as written by
+// scripts/release-notes.sh: headings and commit links, not raw Markdown,
+// and long notes cut at a line break.
+func TestReleaseNotes(t *testing.T) {
+	test.NewTempApp(t)
+	line := "- feat: add the Baltic Contest ([72f5f14](https://github.com/muumif/openlog/commit/72f5f14))\n"
+	notes := "## Features\n\n" + line + "\n## Other changes\n\n- ci: release notes\n"
+	r := releaseNotes(notes)
+	text := r.String()
+	if strings.Contains(text, "##") || strings.Contains(text, "](") || !strings.Contains(text, "Features") {
+		t.Errorf("raw Markdown shown: %q", text)
+	}
+	links := 0
+	var walk func([]widget.RichTextSegment)
+	walk = func(segs []widget.RichTextSegment) {
+		for _, s := range segs {
+			switch s := s.(type) {
+			case *widget.HyperlinkSegment:
+				if s.Text == "72f5f14" {
+					links++
+				}
+			case *widget.ListSegment:
+				walk(s.Items)
+			case *widget.ParagraphSegment:
+				walk(s.Texts)
+			}
+		}
+	}
+	walk(r.Segments)
+	if links != 1 {
+		t.Errorf("commit link not rendered: %#v", r.Segments)
+	}
+
+	long := releaseNotes("## Features\n\n" + strings.Repeat(line, 40)).String()
+	if !strings.HasSuffix(long, "…") || strings.Contains(long, "](") || strings.Count(long, "Baltic") >= 40 {
+		t.Errorf("long notes not cut at a line: %q", long[max(0, len(long)-200):])
+	}
+	if got := releaseNotes("  ").String(); got != "No release notes." {
+		t.Errorf("empty notes: %q", got)
+	}
+}
