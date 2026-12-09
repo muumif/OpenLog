@@ -33,6 +33,7 @@ func TestMatchTitle(t *testing.T) {
 		{"UBA DX Contest, SSB", "ubadx"},
 		{"PACC Contest", "pacc"},
 		{"HA DX Contest", "hadx"},
+		{"ARI International DX Contest", "aridx"},
 		{"NRAU-Baltic Contest, CW", "nrau-baltic"},
 		{"Russian DX Contest", ""},
 		{"North American QSO Party, CW", ""},

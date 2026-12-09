@@ -47,6 +47,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `general.yaml` | General log | any | Not a contest (`general: true`): every band, no dupes ("worked before" instead), name and comment, one point per QSO; listed first |
 | `9adx.yaml` | 9A DX Contest | CW, SSB | 9A stations send their county (station exchange), others their ITU zone (`{exchange_or_itu_zone}`); counties, ITU zones and countries per band and mode; 2 extra points per QSO 23:00–04:59 UTC |
 | `aadx.yaml` | All Asian DX Contest | CW, SSB | Exchange is the operator's age; Asian stations count countries, others Asian prefixes |
+| `aridx.yaml` | ARI International DX Contest | CW, SSB, RTTY | I/IS0 send their province (station exchange), others a serial; written from an older edition of the rules |
 | `arrl-10.yaml` | ARRL 10-Meter Contest | CW, SSB | W/VE/XE send state or province, /MM their ITU region, others a serial; multipliers per mode |
 | `arrl-160.yaml` | ARRL 160-Meter Contest | CW | W/VE send their ARRL/RAC section; DX work W/VE only |
 | `arrl-fd.yaml` | ARRL Field Day | CW, SSB, DIG | Class and section; digital modes count as DIG (`mode_groups`); the power multiplier and bonus points are left to the entry form |

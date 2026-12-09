@@ -195,6 +195,14 @@ func TestDefinitionRules(t *testing.T) {
 			{"W1AW", "20", "CW", "2", "", 5, "K"},
 			{"W1AW/MM", "40", "CW", "3", "", 2, ""},
 		}, 19 * 3},
+		{"aridx", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
+			{"I2ABC", "20", "CW", "MI", "", 10, "MI"},
+			{"IS0ABC", "20", "CW", "CA", "", 10, "CA"},
+			{"DL2ABC", "20", "CW", "1", "", 0, "DL"},
+			{"F5ABC", "20", "CW", "2", "", 1, "F"},
+			{"W1AW", "20", "CW", "3", "", 3, "K"},
+			{"I2ABC", "20", "SSB", "MI", "", 10, ""}, // multipliers once per band
+		}, 34 * 5},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

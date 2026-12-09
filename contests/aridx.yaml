@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the A.R.I. International DX
+# Contest rules on ARI's contest pages (qsl.net/contest_ari, the newest
+# English edition published; ari.it now only links the log upload).
+# Check the current rules before relying on this file. Italian stations
+# set their province as station exchange; others leave it empty
+# (serial).
+format: 1
+id: aridx
+name: ARI International DX Contest
+aliases: [ARI DX, ARI-DX, ARI International DX, A.R.I. International DX Contest]
+group: DX
+web: https://www.ari.it/contest-hf/ari-international.html
+rules: https://www.qsl.net/contest_ari/DX_rul_ing_new.html
+checked: 2026-12-09
+country_list: dxcc
+
+bands: [160, 80, 40, 20, 15, 10]   # RTTY on 80-10 m only
+modes: [CW, SSB, RTTY]
+dupes: band_mode                # once per band on each of SSB, CW and RTTY
+
+sent: [rst]
+exchange:                       # I/IS0: province; others: serial
+  - id: exch
+    label: Prov/Nr
+    kind_by:
+      - {when: {dest: {country: [I, IS]}}, kind: list}
+      - {kind: serial}
+    required: true
+    copy: true
+    max_length: 4
+
+points:
+  - {when: {band: 160, mode: RTTY}, points: -1}   # no RTTY on 160 m
+  - {when: {dest: {country: same}}, points: 0}    # own country: multiplier only
+  - {when: {dest: {country: [I, IS]}}, points: 10}
+  - {when: {dest: {continent: same}}, points: 1}
+  - {points: 3}
+
+multipliers:                    # once per band, whatever the mode
+  - name: Provinces
+    kind: list
+    field: exch
+    per: band
+    skip: {dest: {country: {not: [I, IS]}}}
+  - name: Countries             # DXCC countries; I and IS0 are not countries
+    kind: country
+    per: band
+    skip: {dest: {country: [I, IS]}}
+
+score: points * mults
+
+list:
+  # I1
+  - {id: AL, name: Alessandria}
+  - {id: AT, name: Asti}
+  - {id: BI, name: Biella}
+  - {id: CN, name: Cuneo}
+  - {id: GE, name: Genova}
+  - {id: IM, name: Imperia}
+  - {id: NO, name: Novara}
+  - {id: SP, name: La Spezia}
+  - {id: SV, name: Savona}
+  - {id: TO, name: Torino}
+  - {id: VB, name: Verbano-Cusio-Ossola}
+  - {id: VC, name: Vercelli}
+  # IX1
+  - {id: AO, name: Aosta}
+  # I2
+  - {id: BG, name: Bergamo}
+  - {id: BS, name: Brescia}
+  - {id: CO, name: Como}
+  - {id: CR, name: Cremona}
+  - {id: LC, name: Lecco}
+  - {id: LO, name: Lodi}
+  - {id: MB, name: Monza e Brianza}
+  - {id: MI, name: Milano}
+  - {id: MN, name: Mantova}
+  - {id: PV, name: Pavia}
+  - {id: SO, name: Sondrio}
+  - {id: VA, name: Varese}
+  # I3
+  - {id: BL, name: Belluno}
+  - {id: PD, name: Padova}
+  - {id: RO, name: Rovigo}
+  - {id: TV, name: Treviso}
+  - {id: VE, name: Venezia}
+  - {id: VI, name: Vicenza}
+  - {id: VR, name: Verona}
+  # IN3
+  - {id: BZ, name: Bolzano}
+  - {id: TN, name: Trento}
+  # IV3
+  - {id: GO, name: Gorizia}
+  - {id: PN, name: Pordenone}
+  - {id: TS, name: Trieste}
+  - {id: UD, name: Udine}
+  # I4
+  - {id: BO, name: Bologna}
+  - {id: FC, name: Forlì-Cesena}
+  - {id: FE, name: Ferrara}
+  - {id: MO, name: Modena}
+  - {id: PC, name: Piacenza}
+  - {id: PR, name: Parma}
+  - {id: RA, name: Ravenna}
+  - {id: RE, name: Reggio Emilia}
+  - {id: RN, name: Rimini}
+  # I5
+  - {id: AR, name: Arezzo}
+  - {id: FI, name: Firenze}
+  - {id: GR, name: Grosseto}
+  - {id: LI, name: Livorno}
+  - {id: LU, name: Lucca}
+  - {id: MS, name: Massa-Carrara}
+  - {id: PI, name: Pisa}
+  - {id: PO, name: Prato}
+  - {id: PT, name: Pistoia}
+  - {id: SI, name: Siena}
+  # I6
+  - {id: AN, name: Ancona}
+  - {id: AP, name: Ascoli Piceno}
+  - {id: AQ, name: "L'Aquila"}
+  - {id: CH, name: Chieti}
+  - {id: FM, name: Fermo}
+  - {id: MC, name: Macerata}
+  - {id: PE, name: Pescara}
+  - {id: PS, name: Pesaro e Urbino, aliases: [PU]}
+  - {id: TE, name: Teramo}
+  # I7
+  - {id: BA, name: Bari}
+  - {id: BR, name: Brindisi}
+  - {id: BT, name: Barletta-Andria-Trani}
+  - {id: FG, name: Foggia}
+  - {id: LE, name: Lecce}
+  - {id: MT, name: Matera}
+  - {id: TA, name: Taranto}
+  # I8
+  - {id: AV, name: Avellino}
+  - {id: BN, name: Benevento}
+  - {id: CB, name: Campobasso}
+  - {id: CE, name: Caserta}
+  - {id: CS, name: Cosenza}
+  - {id: CZ, name: Catanzaro}
+  - {id: IS, name: Isernia}
+  - {id: KR, name: Crotone}
+  - {id: NA, name: Napoli}
+  - {id: PZ, name: Potenza}
+  - {id: RC, name: Reggio Calabria}
+  - {id: SA, name: Salerno}
+  - {id: VV, name: Vibo Valentia}
+  # I0
+  - {id: FR, name: Frosinone}
+  - {id: LT, name: Latina}
+  - {id: PG, name: Perugia}
+  - {id: RI, name: Rieti}
+  - {id: RM, name: Roma, aliases: [ROMA]}
+  - {id: TR, name: Terni}
+  - {id: VT, name: Viterbo}
+  # IT9
+  - {id: AG, name: Agrigento}
+  - {id: CL, name: Caltanissetta}
+  - {id: CT, name: Catania}
+  - {id: EN, name: Enna}
+  - {id: ME, name: Messina}
+  - {id: PA, name: Palermo}
+  - {id: RG, name: Ragusa}
+  - {id: SR, name: Siracusa}
+  - {id: TP, name: Trapani}
+  # IS0
+  - {id: CA, name: Cagliari}
+  - {id: CI, name: Carbonia-Iglesias}
+  - {id: NU, name: Nuoro}
+  - {id: OG, name: Ogliastra}
+  - {id: OR, name: Oristano}
+  - {id: OT, name: Olbia-Tempio}
+  - {id: SS, name: Sassari}
+  - {id: VS, name: Medio Campidano}
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {exchange_or_serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_serial}', f3: 'TU'}
+
+cabrillo:
+  contest: ARI-DX
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_serial, call, rst_rcvd, exch, transmitter]
