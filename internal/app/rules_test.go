@@ -203,6 +203,16 @@ func TestDefinitionRules(t *testing.T) {
 			{"W1AW", "20", "CW", "3", "", 3, "K"},
 			{"I2ABC", "20", "SSB", "MI", "", 10, ""}, // multipliers once per band
 		}, 34 * 5},
+		{"ea-majestad", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
+			{"EA3ABC", "20", "CW", "B", "", 3, "B EA"},
+			{"EA8ABC", "20", "CW", "TF", "", 3, "EA8 TF"},
+			{"EF0F", "20", "CW", "SMR", "", 3, "SMR"},
+			{"F5ABC", "20", "CW", "1", "", 1, "F"},
+		}, 10 * 6},
+		{"ea-majestad", scoring.Station{Call: "EA3ABC", Exchange: "B"}, []ruleQSO{
+			{"EA4XYZ", "20", "CW", "M", "", 2, "EA M"},
+			{"DL1ABC", "20", "CW", "1", "", 1, "DL"},
+		}, 3 * 3},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

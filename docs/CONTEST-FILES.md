@@ -59,6 +59,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `cqww.yaml` | CQ World Wide | CW, SSB | |
 | `cqww-rtty.yaml` | CQ World Wide RTTY | RTTY | |
 | `cwt.yaml` | CWops CWT | CW | |
+| `ea-majestad.yaml` | His Majesty The King of Spain Contest | CW, SSB | EA send their province (station exchange; EF0F sends SMR); DXCC country list |
 | `es-kasivoti.yaml` | ES Käsivõtmevõistlus | CW | Periods, local start time |
 | `es-ll-kv.yaml` | ES-LL-KV | CW, SSB | Periods |
 | `euhf.yaml` | European HF Championship | CW, SSB | |
