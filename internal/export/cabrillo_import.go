@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,16 +59,29 @@ func ReadCabrillo(r io.Reader, lineSpec string) (*CabrilloLog, []string, error) 
 	return log, problems, sc.Err()
 }
 
+// cabrilloQSO maps one QSO line's columns to fields by the line
+// definition's names. Loggers leave out empty columns (a sent exchange
+// only some stations have, a missing received section), so the worked
+// call is looked for near its column: the columns before it map to the
+// definition from the left, the ones after it from the call on.
 func cabrilloQSO(cols, names []string) (*qso.QSO, error) {
 	q := &qso.QSO{}
 	var date, tm string
 	afterCall := false
 	rcvd := []*string{&q.RSTRcvd, &q.Rcvd, &q.RecInfo, &q.RecInfo2, &q.RecInfo3}
 	ri := 0
+	callName, callCol := slices.Index(names, "CALL"), -1
+	if callName >= 0 {
+		callCol = findCallColumn(cols, callName)
+	}
 	for i, c := range cols {
+		j := i
+		if callCol >= 0 && i >= callCol {
+			j = callName + i - callCol
+		}
 		name := ""
-		if i < len(names) {
-			name = names[i]
+		if j < len(names) {
+			name = names[j]
 		}
 		switch name {
 		case "FREQ":
@@ -122,4 +137,36 @@ func cabrilloQSO(cols, names []string) (*qso.QSO, error) {
 	}
 	q.Time = t.UTC()
 	return q, nil
+}
+
+// firstSentColumn is the first column after FREQ, MODE, DATE, TIME and
+// the own call: the worked call is never before it.
+const firstSentColumn = 5
+
+// findCallColumn is the column of the worked call: want, the definition's
+// column, when it looks like a callsign, else the nearest one that does
+// (within three columns), else want.
+func findCallColumn(cols []string, want int) int {
+	for d := 0; d <= 3; d++ {
+		for _, i := range []int{want - d, want + d} {
+			if i >= firstSentColumn && i < len(cols) && looksLikeCall(cols[i]) {
+				return i
+			}
+		}
+	}
+	return want
+}
+
+// callBaseRe is a callsign without its /prefix or /suffix: a prefix with
+// a digit, ending in a letter (not a report, serial, section or grid).
+var callBaseRe = regexp.MustCompile(`^[A-Z0-9]{1,3}[0-9][A-Z0-9]*[A-Z]$`)
+
+// looksLikeCall reports whether a column can be a callsign.
+func looksLikeCall(s string) bool {
+	for _, part := range strings.Split(strings.ToUpper(s), "/") {
+		if callBaseRe.MatchString(part) {
+			return true
+		}
+	}
+	return false
 }

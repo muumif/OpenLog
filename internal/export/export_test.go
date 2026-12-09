@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -96,5 +97,32 @@ func TestADIFRoundTrip(t *testing.T) {
 	}
 	if q := qs[0]; q.Call != "W1AW" || q.Band != "20" || q.Rcvd != "5" || q.Mode != "CW" {
 		t.Errorf("got %+v", q)
+	}
+}
+
+// TestReadCabrilloColumns reads QSO lines whose columns differ from the
+// line definition, as other loggers write them: a sent exchange left out,
+// a received one missing, an extra transmitter column, a portable call.
+func TestReadCabrilloColumns(t *testing.T) {
+	const spec = "FREQ;MODE;DATE;TIME;MYCALL;SENT;NR;EXCHANGE;CALL;RCVD1;RCVD;RECINFO;(STN)"
+	for _, tt := range []struct {
+		line                         string
+		call, nr, rst, rcvd, recinfo string
+		stn                          string
+	}{
+		{"21307 PH 2026-01-31 1335 ES1TP 59 0001 OR5T 59 0002 NNV", "OR5T", "1", "59", "0002", "NNV", ""},
+		{"21307 PH 2026-01-31 1336 ES1TP 59 0002 SP6DVP 59 0006", "SP6DVP", "2", "59", "0006", "", ""},
+		{"21307 PH 2026-01-31 1337 ES1TP 59 0003 ANT ON4ABC 59 0009 ARA 1", "ON4ABC", "3", "59", "0009", "ARA", "1"},
+		{"3626 PH 2026-01-11 0600 ES5G 59 0004 JG F4KMI/P 59 001", "F4KMI/P", "4", "59", "001", "", ""},
+		{"14025 CW 2026-01-11 0600 ES5G 599 5 JG 4E0DT 599 7", "4E0DT", "5", "599", "7", "", ""},
+	} {
+		log, problems, err := ReadCabrillo(strings.NewReader("QSO: "+tt.line+"\n"), spec)
+		if err != nil || len(problems) > 0 || len(log.QSOs) != 1 {
+			t.Fatalf("%s: %v %v", tt.line, problems, err)
+		}
+		q := log.QSOs[0]
+		if q.Call != tt.call || strconv.Itoa(q.Nr) != tt.nr || q.RSTRcvd != tt.rst || q.Rcvd != tt.rcvd || q.RecInfo != tt.recinfo || q.Stn != tt.stn {
+			t.Errorf("%s:\n got call %s nr %d rst %s rcvd %s recinfo %s stn %s", tt.line, q.Call, q.Nr, q.RSTRcvd, q.Rcvd, q.RecInfo, q.Stn)
+		}
 	}
 }

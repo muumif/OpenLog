@@ -245,7 +245,7 @@ func (cv cabValues) render(terms []*cabTerm) string {
 	glue := true // no leading space
 	for _, t := range terms {
 		v, keep, g := cv.term(t)
-		if !keep {
+		if !keep || v == "" { // an empty column: no double or trailing space
 			continue
 		}
 		if !glue {
