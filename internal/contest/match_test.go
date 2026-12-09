@@ -38,6 +38,7 @@ func TestMatchTitle(t *testing.T) {
 		{"Helvetia Contest", "helvetia"},
 		{"YO DX HF Contest", "yodx"},
 		{"NRAU-Baltic Contest, CW", "nrau-baltic"},
+		{"ES Open HF Championship", "es-open"},
 		{"Russian DX Contest", ""},
 		{"North American QSO Party, CW", ""},
 		{"International Naval Contest", ""},

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -283,6 +284,49 @@ func TestNineADXNightBonus(t *testing.T) {
 		if p := got.qsos[0].Calc.Points; p != tt.points {
 			t.Errorf("%s: %v points, want %v", tt.at.Format("Mon 15:04"), p, tt.points)
 		}
+	}
+}
+
+// TestESOpenPeriods logs ES Open QSOs through a session: one-hour periods
+// from 05:00 UTC, a station once per period on each band and mode, the
+// call areas once per band and mode, never your own.
+func TestESOpenPeriods(t *testing.T) {
+	d := loadTestData(t)
+	s, err := NewLog(d, filepath.Join(t.TempDir(), "open.opl"), "es-open", scoring.Station{Call: "ES5TV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := func(h, m int) time.Time { return time.Date(2026, 4, 18, h, m, 0, 0, time.UTC) }
+	for i, c := range []struct {
+		call, mode string
+		khz        float64
+		at         time.Time
+		period     int
+		points     float64
+		mults      string
+		dupe       bool
+	}{
+		{"ES1ABC", "CW", 3540, at(5, 0), 1, 2, "ES1", false},
+		{"ES5ABC", "CW", 3540, at(5, 1), 1, 2, "", false}, // own call area
+		{"ES1ABC", "SSB", 3700, at(5, 2), 1, 1, "ES1", false},
+		{"ES1ABC", "CW", 7020, at(5, 3), 1, 2, "ES1", false},
+		{"OH2BH", "CW", 3540, at(5, 4), 1, 2, "", false},
+		{"ES1ABC", "CW", 3540, at(5, 30), 1, 0, "", true}, // same period
+		{"ES1ABC", "CW", 3540, at(6, 0), 2, 2, "", false}, // next period
+	} {
+		q, err := s.Log(Entry{Call: c.call, Rcvd: "1", Mode: c.mode, FreqKHz: c.khz, Time: c.at})
+		if err != nil {
+			t.Fatalf("QSO %d: %v", i+1, err)
+		}
+		if q.Period != c.period || q.Calc.Points != c.points || newMults(q.Calc) != c.mults || q.Calc.Dupe != c.dupe || q.Calc.Invalid {
+			t.Errorf("QSO %d %s %s %s: period %d points %v mults [%s] dupe %v invalid %v (%s); want period %d points %v [%s] dupe %v",
+				i+1, c.call, c.mode, c.at.Format("15:04"), q.Period, q.Calc.Points, newMults(q.Calc), q.Calc.Dupe, q.Calc.Invalid, q.Calc.Reason,
+				c.period, c.points, c.mults, c.dupe)
+		}
+	}
+	if score := s.Summary().Score; score != 11*3 {
+		t.Errorf("score %v, want %v", score, 11*3)
 	}
 }
 

@@ -62,6 +62,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `ea-majestad.yaml` | His Majesty The King of Spain Contest | CW, SSB | EA send their province (station exchange; EF0F sends SMR); DXCC country list |
 | `es-kasivoti.yaml` | ES Käsivõtmevõistlus | CW | Periods, local start time |
 | `es-ll-kv.yaml` | ES-LL-KV | CW, SSB | Periods |
+| `es-open.yaml` | ES Open HF Championship | CW, SSB | Periods; ES call areas per band and mode |
 | `euhf.yaml` | European HF Championship | CW, SSB | |
 | `hadx.yaml` | HA DX Contest | CW, SSB | HA send their county (station exchange) |
 | `helvetia.yaml` | Helvetia Contest | CW, SSB, RTTY, PSK | HB send their canton (station exchange); written from the 2021 rules |
