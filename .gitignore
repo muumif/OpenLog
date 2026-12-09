@@ -34,3 +34,8 @@ coverage.*
 
 # Windows resource object made by scripts/build-windows.sh
 cmd/openlog-desktop/*.syso
+
+cabrillo_tests/
+
+# Other loggers' Cabrillo logs for TestCabrilloReferenceLogs (real logs, not committed)
+internal/app/testdata/cabrillo/
