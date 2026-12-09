@@ -69,6 +69,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `sac.yaml` | Scandinavian Activity Contest (SAC) | CW, SSB | DXCC country list |
 | `spdx.yaml` | SP DX Contest | CW, SSB | DXCC country list |
 | `stew-perry.yaml` | Stew Perry Topband Distance Challenge | CW | Distance points; the power bonus is left to the log checker |
+| `ubadx.yaml` | UBA DX Contest | CW, SSB | ON send their section; others count EU countries only; the bonus points are left to the log checker |
 | `wae.yaml` | Worked All Europe DX | CW, SSB | QSOs only: QTCs not supported yet |
 | `wae-rtty.yaml` | Worked All Europe DX RTTY | RTTY | QSOs only: QTCs not supported yet |
 | `wag.yaml` | Worked All Germany | CW, SSB | |

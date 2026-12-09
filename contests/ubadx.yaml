@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the UBA DX Contest 2027 rules.
+# SSB on the last weekend of January, CW on the last weekend of
+# February. Belgian stations set their UBA section as station exchange
+# (XXX for non-members) and send it after the serial. "EU" in the rules
+# is the European Union: the countries listed below. The bonus for the
+# share of QSOs with Belgium is added by the log checker.
+format: 1
+id: ubadx
+name: UBA DX Contest
+aliases: [UBA DX, UBA-DX, UBA]
+group: DX
+web: https://www.uba.be/en/hf/contest-rules/uba-dx-contest
+rules: https://www.uba.be/en/hf/contest-rules/uba-dx-contest
+checked: 2026-12-09
+country_list: dxcc
+
+bands: [80, 40, 20, 15, 10]
+modes: [CW, SSB]                # separate weekends
+dupes: band_mode
+
+sent: [rst, serial]
+exchange:                       # RS(T) + serial; Belgian stations add their section
+  - {id: nr, label: Nr, kind: serial, required: true, numeric: true, max_length: 4, check: '[0-9]+'}
+  - {id: sect, label: Sect, kind: list, copy: true, max_length: 3}
+
+points:
+  - when: {dest: {country: [UA, UA2, UA9, EU]}}
+    points: 0                   # Russia and Belarus count 0
+  # Belgian stations
+  - {when: {my: {country: ON}, dest: {country: ON}}, points: 1}
+  - {when: {my: {country: ON}, dest: {country: [5B, 9A, 9H, CT, CT3, CU, DL, EA, EA6, EA8, EI, ES, F, FG, FM, FR, FY, HA, I, IS, LX, LY, LZ, OE, OH, OH0, OJ0, OK, OM, OZ, PA, S5, SM, SP, SV, SV5, SV9, SV/a, TK, YL, YO]}}, points: 2}
+  - {when: {my: {country: ON}}, points: 3}
+  # Everyone else
+  - {when: {dest: {country: ON}}, points: 10}
+  - {when: {dest: {country: [5B, 9A, 9H, CT, CT3, CU, DL, EA, EA6, EA8, EI, ES, F, FG, FM, FR, FY, HA, I, IS, LX, LY, LZ, OE, OH, OH0, OJ0, OK, OM, OZ, PA, S5, SM, SP, SV, SV5, SV9, SV/a, TK, YL, YO]}}, points: 3}
+  - {points: 1}
+
+multipliers:                    # once on each band
+  - name: Sections              # UBA sections (XXX does not count)
+    kind: list
+    field: sect
+    per: band
+    skip: {dest: {country: {not: ON}}}
+  - name: Prefixes              # non-Belgian stations: Belgian prefixes
+    kind: prefix
+    per: band
+    skip:
+      any:
+        - {my: {country: ON}}
+        - {dest: {country: {not: ON}}}
+  - name: Countries             # Belgian stations: DXCC; others: EU countries
+    kind: country
+    per: band
+    skip:
+      any:
+        - {dest: {country: [UA, UA2, UA9, EU]}}
+        - {my: {country: {not: ON}}, dest: {country: {not: [5B, 9A, 9H, CT, CT3, CU, DL, EA, EA6, EA8, EI, ES, F, FG, FM, FR, FY, HA, I, IS, LX, LY, LZ, OE, OH, OH0, OJ0, OK, OM, OZ, PA, S5, SM, SP, SV, SV5, SV9, SV/a, TK, YL, YO]}}}
+
+score: points * mults
+
+list:
+  - {id: AAA}
+  - {id: ACC}
+  - {id: ALT}
+  - {id: ARA}
+  - {id: ARC}
+  - {id: ATH}
+  - {id: ATO}
+  - {id: BDX}
+  - {id: BLW}
+  - {id: BRC}
+  - {id: BSE}
+  - {id: BTS}
+  - {id: BXE}
+  - {id: CDZ}
+  - {id: CLR}
+  - {id: CPN}
+  - {id: CRD}
+  - {id: DNZ}
+  - {id: DRC}
+  - {id: DST}
+  - {id: EKO}
+  - {id: ERA}
+  - {id: GBN}
+  - {id: GBX}
+  - {id: GDV}
+  - {id: GNT}
+  - {id: GTM}
+  - {id: HAC}
+  - {id: HCC}
+  - {id: HOB}
+  - {id: HRT}
+  - {id: IPR}
+  - {id: KSD}
+  - {id: KTK}
+  - {id: LGE}
+  - {id: LIR}
+  - {id: LLV}
+  - {id: LUS}
+  - {id: LVN}
+  - {id: MCL}
+  - {id: MLB}
+  - {id: MNS}
+  - {id: MTT}
+  - {id: MWV}
+  - {id: NBT}
+  - {id: NLB}
+  - {id: NMR}
+  - {id: NNV}
+  - {id: NOK}
+  - {id: NOL}
+  - {id: OBR}
+  - {id: ODE}
+  - {id: ONZ}
+  - {id: ORA}
+  - {id: OSA}
+  - {id: OSB}
+  - {id: OST}
+  - {id: PHI}
+  - {id: RAC}
+  - {id: RAF}
+  - {id: RAM}
+  - {id: RAT}
+  - {id: RBO}
+  - {id: RCA}
+  - {id: RCN}
+  - {id: REM}
+  - {id: RST}
+  - {id: RSX}
+  - {id: SNW}
+  - {id: TLS}
+  - {id: TOR}
+  - {id: TRA}
+  - {id: TRC}
+  - {id: TWS}
+  - {id: UBA}
+  - {id: VHF}
+  - {id: WLD}
+  - {id: WRA}
+  - {id: WRC}
+  - {id: WTO}
+  - {id: ZLB}
+  - {id: ZLZ}
+  - {id: ZTM}
+
+messages:
+  run: {f1: 'CQ UBA {mycall} {mycall} UBA', f2: '{rst} {serial} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {serial} {exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: 'UBA-DX-{mode}'
+  qso: [freq, mode, date, time, mycall, rst, serial, exchange, call, rst_rcvd, nr, sect, transmitter]
