@@ -52,7 +52,7 @@ go build -o openlog ./cmd/openlog            # CLI + browser UI
 go run ./cmd/openlog-server                  # network server, headless (CGO off); admin page http://127.0.0.1:8074
 go run ./cmd/openlog-server-desktop          # network server with a window
 go build ./... && go vet ./...
-./openlog validate                           # "35 definitions checked, 0 with errors"
+./openlog validate                           # "36 definitions checked, 0 with errors"
 go run ./scripts/mklicenses -o THIRD_PARTY_LICENSES.txt   # licences of everything linked (the build scripts ship it)
 ./scripts/version.sh                         # prints version.Number
 ```

@@ -195,6 +195,11 @@ func TestDefinitionRules(t *testing.T) {
 			{"W1AW", "20", "CW", "2", "", 5, "K"},
 			{"W1AW/MM", "40", "CW", "3", "", 2, ""},
 		}, 19 * 3},
+		{"helvetia", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
+			{"HB9ABC", "20", "CW", "ZH", "", 10, "HB ZH"},
+			{"F5ABC", "20", "CW", "1", "", 1, "F"},
+			{"W1AW", "20", "CW", "2", "", 3, "K"},
+		}, 14 * 4},
 		{"aridx", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
 			{"I2ABC", "20", "CW", "MI", "", 10, "MI"},
 			{"IS0ABC", "20", "CW", "CA", "", 10, "CA"},
