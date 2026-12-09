@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the HA DX Contest 2026 rules
+# (MRASZ). Hungarian stations set their county as station exchange;
+# others leave it empty (serial). Everyone works everyone.
+format: 1
+id: hadx
+name: HA DX Contest
+aliases: [HA-DX, HA DX, Hungarian DX Contest]
+group: DX
+web: https://ha-dx.com/en/
+rules: https://ha-dx.com/en/contest-rules
+checked: 2026-12-09
+
+bands: [160, 80, 40, 20, 15, 10]
+modes: [CW, SSB]
+dupes: band_mode                # MIX entrants may work a station on CW and SSB (8)
+
+sent: [rst]
+exchange:                       # HA: county; others: serial (9)
+  - id: exch
+    label: Cty/Nr
+    kind_by:
+      - {when: {dest: {country: HA}}, kind: list}
+      - {kind: serial}
+    required: true
+    copy: true
+    max_length: 4
+
+points:                         # (10)
+  - {when: {dest: {call: {match: '/[AM]M$'}}}, points: 2}
+  - {when: {dest: {country: HA}}, points: 10}
+  - {when: {dest: {continent: same}}, points: 2}
+  - {points: 5}
+
+multipliers:                    # per band, regardless of mode (10)
+  - name: Countries             # DXCC and WAE lists, except HA; not /AM, /MM
+    kind: country
+    per: band
+    skip:
+      any:
+        - {dest: {country: HA}}
+        - {dest: {call: {match: '/[AM]M$'}}}
+  - name: Counties
+    kind: list
+    field: exch
+    per: band
+    skip: {dest: {country: {not: HA}}}
+
+score: points * mults
+
+list:                           # Annex 1
+  - {id: BA, name: Baranya}
+  - {id: BE, name: Békés}
+  - {id: BN, name: Bács-Kiskun}
+  - {id: BO, name: Borsod-Abaúj-Zemplén}
+  - {id: BP, name: Budapest}
+  - {id: CS, name: Csongrád}
+  - {id: FE, name: Fejér}
+  - {id: GY, name: Győr-Moson-Sopron}
+  - {id: HB, name: Hajdú-Bihar}
+  - {id: HE, name: Heves}
+  - {id: KO, name: Komárom-Esztergom}
+  - {id: NG, name: Nógrád}
+  - {id: PE, name: Pest}
+  - {id: SA, name: Szabolcs-Szatmár-Bereg}
+  - {id: SO, name: Somogy}
+  - {id: SZ, name: Jász-Nagykun-Szolnok}
+  - {id: TO, name: Tolna}
+  - {id: VA, name: Vas}
+  - {id: VE, name: Veszprém}
+  - {id: ZA, name: Zala}
+
+messages:
+  run: {f1: 'CQ HA {mycall} {mycall} TEST', f2: '{rst} {exchange_or_serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_serial}', f3: 'TU'}
+
+cabrillo:
+  contest: HA-DX
+  qso: [freq, mode, date, time, mycall, rst, exchange_or_serial, call, rst_rcvd, exch, transmitter]

@@ -61,6 +61,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `es-kasivoti.yaml` | ES Käsivõtmevõistlus | CW | Periods, local start time |
 | `es-ll-kv.yaml` | ES-LL-KV | CW, SSB | Periods |
 | `euhf.yaml` | European HF Championship | CW, SSB | |
+| `hadx.yaml` | HA DX Contest | CW, SSB | HA send their county (station exchange) |
 | `iaru-hf.yaml` | IARU HF World Championship | CW, SSB | |
 | `iota.yaml` | RSGB IOTA Contest | CW, SSB | |
 | `jidx.yaml` | Japan International DX Contest (JIDX) | CW, SSB | JA send their prefecture, others their CQ zone (station exchange); phone logs export as JIDX-SSB, the sponsor's form is JIDX-PH |
