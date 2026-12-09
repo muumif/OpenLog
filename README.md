@@ -1,6 +1,6 @@
 # OpenLog
 
-A ham radio contest logger for Windows, macOS and Linux. It supports 24
+A ham radio contest logger for Windows, macOS and Linux. It supports 25
 contests out of the box ([contests/](contests/)), plus a general log for
 everyday logging, and you can add your own contest definitions as YAML
 files ([docs/CONTEST-FORMAT.md](docs/CONTEST-FORMAT.md)). It opens `.dxn`

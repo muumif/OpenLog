@@ -125,6 +125,15 @@ func TestDefinitionRules(t *testing.T) {
 			{"K2XYZ/MM", "10", "CW", "2", "", 4, "2"}, // ITU region
 			{"XE1ABC", "10", "CW", "JAL", "", 4, "JAL"},
 		}, 18 * 5},
+		{"arrl-160", scoring.Station{Call: "W1AW", Exchange: "CT"}, []ruleQSO{
+			{"K1ABC", "160", "CW", "EMA", "", 2, "EMA"},
+			{"DL1ABC", "160", "CW", "", "", 5, "DL"},
+			{"KH6ABC", "160", "CW", "PAC", "", 2, "PAC"},
+		}, 9 * 3},
+		{"arrl-160", scoring.Station{Call: "DL1ABC"}, []ruleQSO{
+			{"W1AW", "160", "CW", "CT", "", 5, "CT"},
+			{"OH2BH", "160", "CW", "", "", 0, ""}, // DX - DX
+		}, 0},
 	}
 	start := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	for _, tt := range tests {

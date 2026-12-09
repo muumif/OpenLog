@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: CC-BY-4.0
+# OpenLog contest definition, written from the ARRL 160-Meter Contest
+# Rules, version 1.2b. W/VE stations set their ARRL/RAC section as
+# station exchange; DX stations send only a report and work only W/VE.
+# Alaska, Hawaii, the Caribbean possessions (KP1-KP5) and the Pacific
+# territories (KH0-KH9) take part as W/VE stations and count as
+# sections (2.1.1).
+format: 1
+id: arrl-160
+name: ARRL 160-Meter Contest
+aliases: [ARRL 160, ARRL-160, ARRL 160 Meter, ARRL 160-Meter]
+group: DX
+web: https://www.arrl.org/160-meter
+rules: http://contests.arrl.org/ContestRules/160M-Rules.pdf
+checked: 2026-12-09
+country_list: dxcc              # DXCC entities (5.2.1)
+
+bands: [160]
+modes: [CW]
+dupes: contest                  # one band, one mode
+
+sent: [rst]
+exchange:
+  - id: sect
+    label: Sect
+    kind_by:                    # W/VE: section (4.2); DX: report only
+      - {when: {dest: {country: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}}, kind: list}
+      - {kind: text}
+    copy: true
+    max_length: 3
+
+points:
+  - when: {my: {country: {not: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}}, dest: {country: {not: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}}}
+    points: 0                   # DX may only work W/VE (2.2)
+  - when: {my: {country: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}, dest: {country: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}}
+    points: 2                   # W/VE - W/VE (5.1.1)
+  - points: 5                   # any contact with a DX station (5.1.2)
+
+multipliers:
+  - name: Sections              # ARRL/RAC sections, for everyone (5.2.1, 5.2.2)
+    kind: list
+    field: sect
+    skip: {dest: {country: {not: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}}}
+  - name: Countries             # W/VE stations: DXCC entities (5.2.1)
+    kind: country
+    skip:
+      any:
+        - {my: {country: {not: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}}}
+        - {dest: {country: {match: '^(K|VE|KL|KH[0-9].*|KP[1-5])$'}}}
+        - {dest: {call: {match: '/[AM]M$'}}}   # contact credit only (OPRG.5.1)
+
+score: points * mults
+
+list:
+  # ARRL sections, by call area
+  - {id: CT, name: Connecticut}
+  - {id: EMA, name: Eastern Massachusetts}
+  - {id: ME, name: Maine}
+  - {id: NH, name: New Hampshire}
+  - {id: RI, name: Rhode Island}
+  - {id: VT, name: Vermont}
+  - {id: WMA, name: Western Massachusetts}
+  - {id: ENY, name: Eastern New York}
+  - {id: NLI, name: New York City-Long Island}
+  - {id: NNJ, name: Northern New Jersey}
+  - {id: NNY, name: Northern New York}
+  - {id: SNJ, name: Southern New Jersey}
+  - {id: WNY, name: Western New York}
+  - {id: DE, name: Delaware}
+  - {id: EPA, name: Eastern Pennsylvania}
+  - {id: MDC, name: Maryland-DC}
+  - {id: WPA, name: Western Pennsylvania}
+  - {id: AL, name: Alabama}
+  - {id: GA, name: Georgia}
+  - {id: KY, name: Kentucky}
+  - {id: NC, name: North Carolina}
+  - {id: NFL, name: Northern Florida}
+  - {id: SC, name: South Carolina}
+  - {id: SFL, name: Southern Florida}
+  - {id: WCF, name: West Central Florida}
+  - {id: TN, name: Tennessee}
+  - {id: VA, name: Virginia}
+  - {id: PR, name: Puerto Rico}
+  - {id: VI, name: Virgin Islands}
+  - {id: AR, name: Arkansas}
+  - {id: LA, name: Louisiana}
+  - {id: MS, name: Mississippi}
+  - {id: NM, name: New Mexico}
+  - {id: NTX, name: North Texas}
+  - {id: OK, name: Oklahoma}
+  - {id: STX, name: South Texas}
+  - {id: WTX, name: West Texas}
+  - {id: EB, name: East Bay}
+  - {id: LAX, name: Los Angeles}
+  - {id: ORG, name: Orange}
+  - {id: SB, name: Santa Barbara}
+  - {id: SCV, name: Santa Clara Valley}
+  - {id: SDG, name: San Diego}
+  - {id: SF, name: San Francisco}
+  - {id: SJV, name: San Joaquin Valley}
+  - {id: SV, name: Sacramento Valley}
+  - {id: PAC, name: Pacific}
+  - {id: AZ, name: Arizona}
+  - {id: EWA, name: Eastern Washington}
+  - {id: ID, name: Idaho}
+  - {id: MT, name: Montana}
+  - {id: NV, name: Nevada}
+  - {id: OR, name: Oregon}
+  - {id: UT, name: Utah}
+  - {id: WWA, name: Western Washington}
+  - {id: WY, name: Wyoming}
+  - {id: AK, name: Alaska}
+  - {id: MI, name: Michigan}
+  - {id: OH, name: Ohio}
+  - {id: WV, name: West Virginia}
+  - {id: IL, name: Illinois}
+  - {id: IN, name: Indiana}
+  - {id: WI, name: Wisconsin}
+  - {id: CO, name: Colorado}
+  - {id: IA, name: Iowa}
+  - {id: KS, name: Kansas}
+  - {id: MN, name: Minnesota}
+  - {id: MO, name: Missouri}
+  - {id: NE, name: Nebraska}
+  - {id: ND, name: North Dakota}
+  - {id: SD, name: South Dakota}
+  # RAC sections
+  - {id: NL, name: Newfoundland/Labrador, aliases: [NF, LB]}
+  - {id: NB, name: New Brunswick}
+  - {id: NS, name: Nova Scotia}
+  - {id: PE, name: Prince Edward Island, aliases: [PEI]}
+  - {id: QC, name: Quebec, aliases: [PQ]}
+  - {id: ONE, name: Ontario East}
+  - {id: ONN, name: Ontario North}
+  - {id: ONS, name: Ontario South}
+  - {id: GH, name: Golden Horseshoe, aliases: [GTA]}
+  - {id: MB, name: Manitoba}
+  - {id: SK, name: Saskatchewan}
+  - {id: AB, name: Alberta}
+  - {id: BC, name: British Columbia}
+  - {id: TER, name: 'Territories (VY1, VE8, VY0)', aliases: [NT, NU, YT, NWT]}
+
+messages:
+  run: {f1: 'CQ TEST {mycall} {mycall} TEST', f2: '{rst} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst} {exchange}', f3: 'TU'}
+
+cabrillo:
+  contest: ARRL-160
+  qso: [freq, mode, date, time, mycall, rst, exchange, call, rst_rcvd, sect, transmitter]
