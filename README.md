@@ -6,6 +6,12 @@ everyday logging, and you can add your own contest definitions as YAML
 files ([docs/CONTEST-FORMAT.md](docs/CONTEST-FORMAT.md)). It opens `.dxn`
 and `.dxl` logs. What it can do: [docs/FEATURES.md](docs/FEATURES.md).
 
+> **Beta software.** OpenLog is still in beta. Not every built-in contest
+> has been tested in a real contest yet: check the score and the Cabrillo
+> file against the sponsor's rules before you submit a log, and please
+> report anything that is wrong on the
+> [issues page](https://github.com/muumif/openlog/issues).
+
 ## Installing
 
 Installers for each release are on the
