@@ -118,10 +118,12 @@ it in the change that warrants it:
   flag or call-field command is removed or changes meaning; an export
   changes in a way that breaks importers.
 - **MINOR:** something new, nothing broken: a feature, window, menu item,
-  setting, command, export format, supported device, built-in contest, or
-  new contest YAML keys.
-- **PATCH:** fixes only: bugs, corrected contest rules, cluster list or
-  band plan updates, performance, docs, packaging, dependency updates.
+  setting, command, export format, supported device, or new contest YAML
+  keys.
+- **PATCH:** fixes and data, nothing new in the program: bugs, a new
+  built-in contest or corrected contest rules (using only keys that exist),
+  cluster list or band plan updates, performance, docs, packaging,
+  dependency updates.
 
 Several changes before a release take the highest level once; reset the
 lower numbers. Refactors and test-only changes need no bump.
