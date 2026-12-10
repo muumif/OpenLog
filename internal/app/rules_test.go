@@ -37,6 +37,12 @@ func TestDefinitionRules(t *testing.T) {
 			{"DL1ABC", "20", "CW", "28", "", 5, "28"},
 			{"DL1ABC", "20", "SSB", "28", "", 5, ""}, // other mode: a QSO, zone already worked on the band
 		}, 15 * 4}, // 15 points x zones 8, 4, 28 and DARC
+		{"iaru-hf", scoring.Station{Call: "ES9A", Exchange: "ERAU"}, []ruleQSO{ // an HQ station
+			{"OH2BH", "20", "CW", "29", "", 1, "29"}, // its own zone still counts 1 (5.1.1, 7.2)
+			{"DL1ABC", "20", "CW", "28", "", 3, "28"},
+			{"OH2HQ", "20", "CW", "SRAL", "", 1, "SRAL"},
+			{"W1AW", "20", "CW", "08", "", 5, "8"},
+		}, 10 * 4},
 		{"euhf", scoring.Station{Call: "ES5TV"}, []ruleQSO{
 			{"DL1ABC", "20", "CW", "82", "", 1, "82"},
 			{"W1AW", "20", "CW", "75", "", 0, ""}, // Europe only
