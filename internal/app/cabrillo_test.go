@@ -122,9 +122,15 @@ func sentExchange(lineSpec string, qsos []string) string {
 	return ""
 }
 
-// cabrilloContestID is the contest whose Cabrillo name, in one of its
-// modes, is name.
+// cabrilloContestID is the contest whose Cabrillo name is name, else the
+// one whose name is name in one of its modes: CQ-WPX-RTTY is the RTTY
+// contest, not CQ-WPX-{MODE}.
 func cabrilloContestID(d *Data, name string) string {
+	for _, def := range d.Contests.Definitions {
+		if strings.EqualFold(def.Get("CABRILLO_CONTEST_NAME"), name) {
+			return def.ID
+		}
+	}
 	for _, def := range d.Contests.Definitions {
 		for _, mode := range []string{"CW", "SSB", "RTTY", "DIGI", "FM", "MIXED"} {
 			if n := def.Get("CABRILLO_CONTEST_NAME"); n != "" && strings.EqualFold(strings.ReplaceAll(n, "{MODE}", mode), name) {
