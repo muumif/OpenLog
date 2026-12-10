@@ -241,6 +241,8 @@ func (v *logView) spotsMenu() *fyne.Menu {
 		item("Spot this station", shortcut(fyne.KeyF3, alt), v.spotEntry),
 		item("Spot myself", shortcut(fyne.KeyS, ctrl), v.selfSpot),
 		sep(),
+		item("Next spot up", shortcut(fyne.KeyUp, ctrl), func() { v.nextSpot(true) }),
+		item("Next spot down", shortcut(fyne.KeyDown, ctrl), func() { v.nextSpot(false) }),
 		fyne.NewMenuItem("Clear band map", v.clearBandmap),
 	)
 }

@@ -13,6 +13,9 @@ checked: 2026-12-09
 bands: [80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band_mode                 # the rules give points per band and mode
+band_changes:                    # 7: "The 10-minute rule applies for band changes only for RUN stations"
+  min_time: 10m
+  running_only: true
 
 sent: [rst]
 exchange:

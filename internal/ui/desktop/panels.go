@@ -384,14 +384,7 @@ func newBandmapPanel(v *logView) *bandmapPanel {
 	p.list.OnSelected = func(i widget.ListItemID) {
 		s := p.spots[i]
 		p.list.UnselectAll()
-		if rd := v.st.Radios[0]; rd != nil {
-			if err := rd.SetFreq(0, s.FreqKHz*1000); err != nil {
-				v.entry.setStatus(err.Error())
-			}
-		}
-		v.entry.freq.SetText(fmt.Sprintf("%.1f", s.FreqKHz))
-		v.entry.call.SetText(s.Call)
-		v.entry.focusCall()
+		v.tuneSpot(s)
 	}
 	p.empty = widget.NewLabel("")
 	p.empty.Wrapping = fyne.TextWrapWord
@@ -507,6 +500,36 @@ func spotColor(s cluster.Status) color.Color {
 		return theme.Color(theme.ColorNameDisabled)
 	}
 	return theme.Color(theme.ColorNameForeground)
+}
+
+// tuneSpot tunes radio 1 to a spot and puts its call in the entry line
+// (a click in the band map, Ctrl+Up / Ctrl+Down).
+func (v *logView) tuneSpot(s cluster.Entry) {
+	if rd := v.st.Radios[0]; rd != nil {
+		if err := rd.SetFreq(0, s.FreqKHz*1000); err != nil {
+			v.entry.setStatus(err.Error())
+		}
+	}
+	v.entry.freq.SetText(fmt.Sprintf("%.1f", s.FreqKHz))
+	v.entry.call.SetText(s.Call)
+	v.entry.focusCall()
+}
+
+// nextSpot tunes to the next spot above (up) or below the frequency, on
+// its band, of a station still to work: dupes are skipped (Ctrl+Up /
+// Ctrl+Down).
+func (v *logView) nextSpot(up bool) {
+	khz := v.entry.entry().FreqKHz
+	if s, ok := v.st.BandMap.Next(khz, up, true); ok {
+		v.tuneSpot(s)
+		return
+	}
+	dir := "above"
+	if !up {
+		dir = "below"
+	}
+	v.entry.setStatus(fmt.Sprintf("no spot to work %s %.1f kHz", dir, khz))
+	v.entry.focusCall()
 }
 
 // setRadioBand records radio 1's band and reports whether the shown band

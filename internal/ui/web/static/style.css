@@ -13,6 +13,9 @@ body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); c
 header { display: flex; gap: 16px; align-items: center; padding: 8px 16px; background: var(--header); color: var(--header-text); flex-wrap: wrap; }
 header .score { margin-left: auto; font-weight: 600; }
 .badge { padding: 2px 8px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 12px; }
+.bandchange { font: 12px ui-monospace, monospace; padding: 2px 8px; border-radius: 4px; }
+.bandchange.ok { color: #3fb950; }
+.bandchange.danger { background: var(--dupe); color: #fff; }
 main { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; padding: 12px 16px; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; overflow: auto; max-height: 360px; }
 .panel.wide { grid-column: 1 / -1; max-height: none; }

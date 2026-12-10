@@ -32,6 +32,9 @@
 - **Edit and delete QSOs** in the entry line or an edit window; undo a
   wiped entry; X-QSOs; rescore; lock the log read-only.
 - **Periods and serial numbers** per contest rules (per band, per mode).
+- **Band change rules** (YOTA's 10-minute rule for run stations, changes
+  per hour): a countdown in the status bar, and a warning when a QSO
+  breaks the rule.
 - **Logs** are `.opl` files (SQLite); `.dxn` and `.dxl` logs open as a copy.
   Automatic backups.
 
@@ -63,7 +66,7 @@
 - **DX cluster** over telnet with a built-in node list (RBN, VE7CC,
   W3LPL …); skimmer SNR and WPM; self-spotting where the contest allows.
 - **Band map** with dupe and multiplier colours, aging, sorting and a mode
-  filter.
+  filter; Ctrl+Up / Ctrl+Down tunes to the next spot still to work.
 - **Multi-op network** ([NETWORK.md](NETWORK.md)): a server program (with
   a window, or headless with a web admin page) keeps the master log, the
   serial numbers, the cluster feed and the chat. Stations find it on the
@@ -99,7 +102,7 @@ and solar data, for a second screen or a tablet.
 ## Not yet
 
 - Contests: QTCs (WAE), check windows, call-history files, points
-  tables, multi-single band change rules, categories in contest files.
+  tables, categories in contest files.
 - Hardware: OmniRig, LPT ports, microHAM / EZMaster / MOAS SO2R, EA4TX
   rotators, spectrum and waterfall displays, RTTY decoders, MIDI and
   extra keyboards, TCI audio, named pipes.

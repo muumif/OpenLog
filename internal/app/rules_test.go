@@ -412,3 +412,56 @@ func newMults(c qso.Calc) string {
 	sort.Strings(v)
 	return strings.Join(v, " ")
 }
+
+// TestBandChanges follows YOTA's 10-minute rule for run stations: the
+// wait counts from the first QSO on the new band, changes per hour are
+// counted, S&P is free, and another station's QSOs in a multi-op log do
+// not count.
+func TestBandChanges(t *testing.T) {
+	d := loadTestData(t)
+	s, err := NewLog(d, filepath.Join(t.TempDir(), "yota.opl"), "yota", scoring.Station{Call: "ES5TV", Exchange: "17"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := func(m, sec int) time.Time { return time.Date(2026, 12, 28, 10, m, sec, 0, time.UTC) }
+	log := func(call string, khz float64, when time.Time) {
+		t.Helper()
+		if _, err := s.Log(Entry{Call: call, Rcvd: "17", Mode: "CW", FreqKHz: khz, Time: when}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := s.BandChanges(at(0, 0), false); ok {
+		t.Error("S&P: the rule is for run stations")
+	}
+	if b, ok := s.BandChanges(at(0, 0), true); !ok || b.Band != "" || b.Warning("40") != "" {
+		t.Errorf("before the first QSO: %+v %v", b, ok)
+	}
+	log("OH2BH", 14025, at(0, 0))
+	log("DL1ABC", 14026, at(4, 0))
+	b, _ := s.BandChanges(at(5, 0), true)
+	if b.Band != "20" || b.Wait() != 5*time.Minute || b.Changes != 0 {
+		t.Errorf("on 20 m: %+v, wait %v", b, b.Wait())
+	}
+	if w := b.Warning("40"); w != "10-minute rule: stay on 20 m 5:00 more" {
+		t.Errorf("warning %q", w)
+	}
+	if b.Warning("20") != "" {
+		t.Error("warning for the same band")
+	}
+	log("SP9XYZ", 7025, at(12, 30)) // a band change after 12:30: allowed
+	b, _ = s.BandChanges(at(13, 0), true)
+	if b.Band != "40" || !b.Since.Equal(at(12, 30)) || b.Wait() != 9*time.Minute+30*time.Second || b.Changes != 1 {
+		t.Errorf("on 40 m: %+v, wait %v", b, b.Wait())
+	}
+	if b, _ := s.BandChanges(at(22, 30), true); b.Wait() != 0 || b.Warning("20") != "" {
+		t.Errorf("after 10 minutes: wait %v, warning %q", b.Wait(), b.Warning("20"))
+	}
+
+	// Another station of a multi-op log: its QSOs are not this station's.
+	s.StationID = "STN2"
+	if b, _ := s.BandChanges(at(13, 0), true); b.Band != "" {
+		t.Errorf("STN2 sees the other station's band %q", b.Band)
+	}
+	s.StationID = ""
+}

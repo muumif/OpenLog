@@ -707,11 +707,15 @@ func (v *logView) send(key string) {
 // logQSO logs the entry, taking frequency and mode from radio 1 when the
 // entry line has none.
 func (v *logView) logQSO(e app.Entry) {
+	warn := v.st.BandChangeWarning(e) // logged anyway: the radio is already there
 	if _, err := v.st.LogEntry(e); err != nil {
 		v.entry.setStatus(err.Error())
 		return
 	}
 	v.entry.wipe()
+	if warn != "" {
+		v.entry.setStatus("Logged, but against the band change rule: " + warn)
+	}
 }
 
 func (v *logView) logOnly() {

@@ -143,8 +143,50 @@ async function logQSO() {
   try {
     const q = await api("POST", "/api/log", entry());
     wipe();
+    if (q.warning) setStatus("Logged, but against the band change rule: " + q.warning);
     return q;
   } catch (err) { setStatus(err.message); return null; }
+}
+
+// Band change rule (YOTA: 10 minutes on a band for run stations), as the
+// desktop status bar shows it: the time left on the band, red while the
+// radio is on another band before then, and the changes this hour when
+// they are limited. The server says where the station stands; the page
+// counts down to "until".
+async function refreshBandChange() {
+  const freq = parseFloat($("freq").value) || 0;
+  try { state.bandChange = await api("GET", "/api/bandchange?freq=" + freq); } catch { state.bandChange = null; }
+  showBandChange();
+}
+
+function showBandChange() {
+  const b = state.bandChange, el = $("bandchange");
+  el.hidden = !b || !b.applies;
+  if (el.hidden) return;
+  const wait = b.band && b.min_time ? Math.max(0, Math.ceil((Date.parse(b.until) - Date.now()) / 1000)) : 0;
+  let text = wait > 0 ? `Stay on ${b.band} m ${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, "0")}` : "Band change OK";
+  if (b.per_hour) text += ` · ${b.changes}/${b.per_hour} changes this hour`;
+  const here = b.entry_band;
+  const breaks = b.band && here && here !== b.band && (wait > 0 || (b.per_hour && b.changes >= b.per_hour));
+  el.textContent = text;
+  el.className = "bandchange " + (breaks ? "danger" : wait > 0 ? "" : "ok");
+}
+
+// tuneSpot tunes radio 1 to a spot and puts its call in the entry line
+// (a click in the band map, Ctrl+Up / Ctrl+Down).
+function tuneSpot(s) {
+  api("POST", "/api/qsy", { radio: 1, freq: s.FreqKHz }).catch(() => {});
+  $("call").value = s.Call;
+  $("freq").value = s.FreqKHz.toFixed(1);
+  check();
+  $("call").focus();
+}
+
+// nextSpot tunes to the next spot of a station still to work above or
+// below the entry frequency.
+function nextSpot(up) {
+  const freq = parseFloat($("freq").value) || 0;
+  return api("GET", `/api/bandmap/next?freq=${freq}&up=${up ? 1 : 0}`).then(tuneSpot, (x) => setStatus(x.message));
 }
 
 // sendsExchange mirrors the desktop: Ins or F2 when running, F4 or F2 in S&P.
@@ -226,6 +268,7 @@ document.addEventListener("keydown", async (ev) => {
   if (alt("R")) { ev.preventDefault(); return setRunning(!state.running); }
   if (alt("P")) { ev.preventDefault(); const e = entry(); return api("POST", "/api/spot", { call: e.call, freq: e.freq }).then(() => setStatus("spotted " + e.call), (x) => setStatus(x.message)); }
   if (alt("L")) { ev.preventDefault(); return lookupCall(entry().call); }
+  if (ev.ctrlKey && (k === "ArrowUp" || k === "ArrowDown")) { ev.preventDefault(); return nextSpot(k === "ArrowUp"); }
   if (k === "PageUp" || k === "PageDown") { ev.preventDefault(); api("POST", "/api/speed", { delta: k === "PageUp" ? 2 : -2 }).then((r) => setStatus(r.wpm + " WPM"), (x) => setStatus(x.message)); }
 });
 
@@ -233,6 +276,7 @@ async function setRunning(on) {
   state.running = on;
   $("opmode").textContent = on ? "RUN" : "S&P";
   await api("POST", "/api/run", { running: on });
+  refreshBandChange();
   renderFKeys();
 }
 
@@ -374,7 +418,7 @@ async function refreshBandmap() {
     const d = document.createElement("div");
     d.className = "spot s" + s.Status;
     d.textContent = `${s.FreqKHz.toFixed(1)}  ${s.Call.padEnd(10)}  ${s.Time.slice(11, 16)}  ${s.Spotter}`;
-    d.onclick = () => { api("POST", "/api/qsy", { radio: 1, freq: s.FreqKHz }).catch(() => {}); $("call").value = s.Call; $("freq").value = s.FreqKHz; check(); $("call").focus(); };
+    d.onclick = () => tuneSpot(s);
     el.appendChild(d);
   }
 }
@@ -582,7 +626,7 @@ function setupWorldMap() {
   window.addEventListener("resize", worldMapLater);
 }
 
-function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshWorldMap(); }
+function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshWorldMap(); refreshBandChange(); }
 
 // ---------- dialogs ----------
 
@@ -699,7 +743,7 @@ function wireSettingsHiding(form) {
 }
 // Kept by the log chooser, not edited here.
 const settingsHidden = new Set(["last_log", "recent_logs", "last_call"]);
-const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", baud: "Baud rate", rts: "RTS", dtr: "DTR", check_updates: "Check for updates at start", contest_calendar: "Contest calendar on the start screen" })[k] ||
+const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", baud: "Baud rate", rts: "RTS", dtr: "DTR", check_updates: "Check for updates at start", update_reference_data: "Keep country files and call database up to date", contest_calendar: "Contest calendar on the start screen" })[k] ||
   (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ").replace(/ (ms|min|khz)$/, (m) => " (" + m.trim() + ")");
 
 function settingInput(key, value, path, models) {
@@ -1021,7 +1065,7 @@ async function initLog() {
     $("rulesBtn").hidden = false;
     $("rulesBtn").onclick = () => window.open(s.contest.rules || s.contest.web, "_blank", "noopener");
   }
-  setInterval(() => { $("clock").textContent = new Date().toISOString().slice(11, 19) + "Z"; }, 1000);
+  setInterval(() => { $("clock").textContent = new Date().toISOString().slice(11, 19) + "Z"; if (Date.now() % 5000 < 1000) refreshBandChange(); else showBandChange(); }, 1000);
   setInterval(() => { refreshRate(); refreshBandmap(); }, 30000);
   setInterval(refreshWorldMap, 60000); // the gray line moves
   refreshSolar();

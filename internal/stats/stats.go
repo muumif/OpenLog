@@ -131,9 +131,8 @@ func ComputeOffTime(qsos []*qso.QSO, start, end time.Time, minOff time.Duration)
 	return res
 }
 
-// BandChanges counts band changes per station (Stn), for the multi-op
-// band change rule (MULTIOP_BANDCHANGECOUNTER_ENABLED). Changes are
-// counted per clock hour as in most contest rules.
+// BandChanges counts band changes per station (Stn) and clock hour.
+// The band change rule itself is app.Session.BandChanges.
 func BandChanges(qsos []*qso.QSO) map[string]map[time.Time]int {
 	out := map[string]map[time.Time]int{}
 	last := map[string]string{}

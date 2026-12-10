@@ -184,6 +184,7 @@ func keyHelpSections() []helpSection {
 		{"Alt+F1 / Alt+F2", "next lower / higher band"},
 		{"Ctrl+F1 / Ctrl+F2", "previous / next mode"},
 		{"Alt+F3  Ctrl+S", "spot / self-spot"},
+		{"Ctrl+Up / Ctrl+Down", "next spot to work above / below (band map)"},
 		{"Alt+F9 / Alt+F10", "CW speed down / up (Alt+V set)"},
 		{"Alt+F  Ctrl+X", "edit last QSO / toggle X-QSO"},
 		{"Ctrl+G  Ctrl+Q", "go to QSO number / last QSO"},
@@ -195,6 +196,8 @@ func keyHelpSections() []helpSection {
 		{"Alt+O Alt+J Alt+I", "cluster / network / network chat"},
 	}}
 	mac := helpSection{title: "On a Mac", text: "Ctrl is the Control key and Alt the Option key.\n" +
+		"Ctrl+Up / Ctrl+Down are Mission Control's unless turned off in\n" +
+		"System Settings → Keyboard → Keyboard Shortcuts; Spots menu.\n" +
 		"F-keys need fn unless \"Use F1, F2, etc. keys as standard\n" +
 		"function keys\" is on (System Settings → Keyboard); F11 may\n" +
 		"show the desktop, so use Ctrl+W. Cmd+N/O new/open log,\n" +

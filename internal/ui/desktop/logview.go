@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/network"
 )
 
@@ -28,6 +29,7 @@ type logView struct {
 	cols []column // log and entry line columns
 
 	scoreLbl, radioLbl, opLbl, clockLbl *widget.Label
+	bandLbl                             *widget.Label   // the band change rule; nil when the contest has none
 	statusBar                           *fyne.Container // status strip, re-laid out when its texts grow
 	modeBtn                             *widget.Button
 
@@ -71,6 +73,9 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.radioLbl = widget.NewLabel("Radio 1: no CAT")
 	v.opLbl = widget.NewLabel("")
 	v.clockLbl = widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
+	if _, ok := ses.BandChangeRule(); ok {
+		v.bandLbl = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	}
 	v.modeBtn = widget.NewButton("", v.toggleRunning)
 	v.modeBtn.Importance = widget.HighImportance
 	v.updateModeButton()
@@ -150,6 +155,9 @@ func (v *logView) statusItems() []fyne.CanvasObject {
 	}
 	if p := v.ses.Rules.Periods; p.LengthMin > 0 && p.Auto {
 		add(v.entry.periodInfo)
+	}
+	if v.bandLbl != nil {
+		add(v.bandLbl)
 	}
 	for _, o := range []fyne.CanvasObject{v.radioLbl, v.modeBtn, v.opLbl, v.scoreLbl, v.clockLbl} {
 		add(o)
@@ -240,6 +248,7 @@ func (v *logView) tick() {
 		case now := <-t.C:
 			fyne.Do(func() {
 				v.clockLbl.SetText(now.UTC().Format("15:04:05Z"))
+				v.updateBandChange(now)
 				if now.Second() == 0 {
 					v.entry.refreshInfo() // time and period columns
 					v.worldMap.refresh()  // the gray line moves
@@ -319,6 +328,43 @@ func (v *logView) refreshAll() {
 	v.bandmap.refresh()
 	v.network.refresh()
 	v.stats.refresh()
+	v.updateBandChange(time.Now())
+}
+
+// updateBandChange shows where the station stands under the contest's
+// band change rule (YOTA: 10 minutes on a band for run stations): the time
+// left on its band, red while the radio is on another band before then,
+// and the changes this hour when they are limited. Hidden while the rule
+// is not for the station (S&P, another category).
+func (v *logView) updateBandChange(now time.Time) {
+	if v.bandLbl == nil {
+		return
+	}
+	b, ok := v.st.BandChanges(now)
+	if !ok {
+		v.bandLbl.Hide()
+		return
+	}
+	entryBand := ""
+	if bb, found := band.FromKHz(v.entry.entry().FreqKHz); found {
+		entryBand = bb.Name
+	}
+	text, imp := "Band change OK", widget.SuccessImportance
+	if w := b.Wait(); w > 0 {
+		sec := int((w + time.Second - 1) / time.Second)
+		text, imp = fmt.Sprintf("Stay on %s m %d:%02d", b.Band, sec/60, sec%60), widget.MediumImportance
+	}
+	if b.PerHour > 0 {
+		text += fmt.Sprintf(" · %d/%d changes this hour", b.Changes, b.PerHour)
+	}
+	if b.Warning(entryBand) != "" {
+		imp = widget.DangerImportance
+	}
+	if v.bandLbl.Text != text || v.bandLbl.Importance != imp || !v.bandLbl.Visible() {
+		v.bandLbl.Importance = imp
+		v.bandLbl.SetText(text)
+		v.bandLbl.Show()
+	}
 }
 
 func (v *logView) onRadio(rs app.RadioStatus) {
@@ -343,6 +389,7 @@ func (v *logView) onRadio(rs app.RadioStatus) {
 func (v *logView) toggleRunning() {
 	v.st.SetRunning(!v.st.Running())
 	v.updateModeButton()
+	v.updateBandChange(time.Now())
 	if v.runItem != nil {
 		v.runItem.Checked = v.st.Running()
 		v.u.Window.MainMenu().Refresh()

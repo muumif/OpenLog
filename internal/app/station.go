@@ -523,6 +523,12 @@ var (
 // LogEntry logs an entry, taking the frequency (and the mode, when the
 // entry has none) from radio 1 when the entry has no frequency.
 func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
+	return st.Session.Log(st.entryFreq(e))
+}
+
+// entryFreq fills in an entry's frequency, and its mode when it has none,
+// from radio 1 when the entry has no frequency.
+func (st *Station) entryFreq(e Entry) Entry {
 	if e.FreqKHz == 0 {
 		if rd := st.Radios[0]; rd != nil {
 			s := rd.State()
@@ -532,7 +538,7 @@ func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
 			}
 		}
 	}
-	return st.Session.Log(e)
+	return e
 }
 
 // SetSpeed sets the CW keyer speed and returns the speed now set.

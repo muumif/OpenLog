@@ -44,6 +44,7 @@ type File struct {
 	DupeWindow       Duration            `yaml:"dupe_window"`
 	PortableDistinct bool                `yaml:"portable_distinct"`
 	MinOffTime       Duration            `yaml:"min_off_time"`
+	BandChanges      *BandChanges        `yaml:"band_changes"`
 	FirstSerial      int                 `yaml:"first_serial"`
 	Periods          *Periods            `yaml:"periods"`
 
@@ -60,6 +61,15 @@ type File struct {
 	Cabrillo  Cabrillo          `yaml:"cabrillo"`
 	ADIF      map[string]string `yaml:"adif"`
 	Livescore Livescore         `yaml:"livescore"`
+}
+
+// BandChanges limits a station's band changes, as multi-operator and run
+// station rules do: the 10-minute rule and changes per clock hour.
+type BandChanges struct {
+	MinTime     Duration `yaml:"min_time"`     // stay this long on a band, from the first QSO there
+	PerHour     int      `yaml:"per_hour"`     // at most this many changes per clock hour; 0: no limit
+	RunningOnly bool     `yaml:"running_only"` // only while running (calling CQ)
+	Categories  []string `yaml:"categories"`   // the operator categories it is for; all when left out
 }
 
 // Periods divides a contest into periods, which follow the clock.

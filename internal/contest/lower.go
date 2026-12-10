@@ -85,6 +85,36 @@ func (l *lowering) errorf(format string, args ...any) {
 	l.errs = append(l.errs, fmt.Sprintf(format, args...))
 }
 
+// lowerBandChanges sets the band change rule (band_changes).
+func (l *lowering) lowerBandChanges() {
+	b := l.f.BandChanges
+	if b == nil {
+		return
+	}
+	switch {
+	case b.MinTime < 0 || b.PerHour < 0:
+		l.errorf("band_changes: min_time and per_hour cannot be negative")
+		return
+	case b.MinTime == 0 && b.PerHour == 0:
+		l.errorf("band_changes: give min_time, per_hour or both")
+		return
+	}
+	if b.MinTime != 0 {
+		l.set("BAND_CHANGE_MIN_TIME", strconv.Itoa(b.MinTime.Minutes()))
+	}
+	if b.PerHour != 0 {
+		l.set("BAND_CHANGE_PER_HOUR", strconv.Itoa(b.PerHour))
+	}
+	l.setBool("BAND_CHANGE_RUNNING_ONLY", b.RunningOnly)
+	if len(b.Categories) > 0 {
+		cats := make([]string, len(b.Categories))
+		for i, c := range b.Categories {
+			cats[i] = strings.ToUpper(strings.TrimSpace(c))
+		}
+		l.set("BAND_CHANGE_CATEGORIES", strings.Join(cats, ";"))
+	}
+}
+
 func (l *lowering) set(key, value string) {
 	if _, seen := l.d.keys[key]; !seen {
 		l.d.order = append(l.d.order, key)
@@ -152,6 +182,7 @@ func (l *lowering) lower() {
 	if f.FirstSerial != 0 {
 		l.set("INITIAL_SERIAL_NUMBER", strconv.Itoa(f.FirstSerial))
 	}
+	l.lowerBandChanges()
 	l.lowerPeriods()
 	l.lowerSent()
 	l.lowerList()

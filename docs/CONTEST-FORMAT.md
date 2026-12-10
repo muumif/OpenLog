@@ -79,6 +79,7 @@ cabrillo:
 | `portable_distinct` | `true`: K1ABC and K1ABC/P are different stations. |
 | `min_off_time` | Shortest off time, e.g. `60m`. |
 | `first_serial` | First serial number sent (default 1). |
+| `band_changes` | A band change rule, shown as a countdown in the status bar and warned about when a QSO breaks it: `{min_time, per_hour, running_only, categories}`. `min_time` (e.g. `10m`) is how long the station stays on a band, counted from its first QSO there; `per_hour` the band changes allowed per clock hour. `running_only: true` applies it only while running (CQ); `categories` limits it to those operator categories (e.g. `[MULTI-OP]`). Only the station's own QSOs count, X-QSOs don't. |
 | `periods` | `{count, length, first_hour, contest}`: `count` periods of `length` (or as many as fit in `contest`), following the clock. `first_hour` is the UTC start hour; omit it for contests that start at a local time (the contest then starts at the period boundary before the first QSO, e.g. 07:30 for a 09:30 local start with 15-minute periods). |
 | `sent` | Which sent items are log columns: `rst`, `serial`. |
 | `exchange` | Up to 4 received fields (below). |

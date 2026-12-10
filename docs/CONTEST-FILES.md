@@ -89,7 +89,7 @@ All were checked against the sponsors' rules on 2026-10-30 (`checked:`).
 | `wag.yaml` | Worked All Germany | CW, SSB | |
 | `ww-digi.yaml` | World Wide Digi DX Contest | FT8, FT4 | Distance points |
 | `yodx.yaml` | YO DX HF Contest | CW, SSB | YO send their county (station exchange); written from the 2020 rules |
-| `yota.yaml` | YOTA Contest | CW, SSB | Received age 00 gives no points and no multiplier |
+| `yota.yaml` | YOTA Contest | CW, SSB | Received age 00 gives no points and no multiplier; 10-minute band rule for run stations |
 
 A contest that is not here can be added as a YAML file in `contests/`
 beside the settings file.
@@ -194,6 +194,15 @@ Rule keys split their values at `;`, so a condition cannot contain `;`.
 | `SLASH_MULTIPLE_QSOS` | `YES`: K1ABC and K1ABC/P are different stations |
 | `QSO_NUMBER` | Sent serial counting: `ALL` (default), `PER_BAND`, `PER_MODE` |
 | `INITIAL_SERIAL_NUMBER` | First serial sent (default 1) |
+
+### Band changes
+
+| Key | Meaning |
+|---|---|
+| `BAND_CHANGE_MIN_TIME` | Minutes a station stays on a band, from its first QSO there |
+| `BAND_CHANGE_PER_HOUR` | Band changes allowed per clock hour |
+| `BAND_CHANGE_RUNNING_ONLY` | `YES`: only while running (CQ) |
+| `BAND_CHANGE_CATEGORIES` | `;`-separated operator categories the rule is for; all when absent |
 
 ### Periods
 
@@ -356,6 +365,7 @@ writes these keys.
 | `country_list: dxcc` | `DXCC_DB_USE_ARRL_LIST=YES` |
 | `dupes`, `dupe_window`, `portable_distinct` | `DOUBLE_QSO`, `DOUBLE_QSO_MINUTE_DIFFERENCE`, `SLASH_MULTIPLE_QSOS` |
 | `min_off_time`, `first_serial` | `MIN_OFF_TIME`, `INITIAL_SERIAL_NUMBER` |
+| `band_changes` | `BAND_CHANGE_MIN_TIME`, `BAND_CHANGE_PER_HOUR`, `BAND_CHANGE_RUNNING_ONLY`, `BAND_CHANGE_CATEGORIES` |
 | `periods` | `PERIOD_NUMBER`, `PERIOD_LENGTH`, `CONTEST_LENGTH`, `CONTEST_FIRST_HOUR` (`-1` and `PERIOD_ALIGN` without `first_hour`), `PERIOD_AUTOSWITCH=YES` |
 | `sent` | `FIELD_RST_VISIBLE`, `FIELD_NR_VISIBLE` |
 | `exchange[0..3]` | `FIELD_RCVD_*`, `FIELD_RECINFO_*`, `FIELD_RECINFO2_*`, `FIELD_RECINFO3_*`; `check`/`in_list` → `_RGX_CHECK`, `format` → `_FORMAT_FX` |

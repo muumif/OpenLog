@@ -56,6 +56,8 @@ func New(s *app.Session, st *app.Station) *Server {
 		"GET /api/stats":            srv.statistics,
 		"GET /api/mults":            srv.mults,
 		"GET /api/bandmap":          srv.bandmap,
+		"GET /api/bandmap/next":     srv.nextSpot,
+		"GET /api/bandchange":       srv.bandChange,
 		"POST /api/message":         srv.message,
 		"GET /api/messages":         srv.messages,
 		"PUT /api/messages":         srv.setMessages,
@@ -163,12 +165,46 @@ func (s *Server) logQSO(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &e) {
 		return
 	}
+	warn := s.Station.BandChangeWarning(e) // logged anyway: the radio is already there
 	q, err := s.Station.LogEntry(e)
 	if err != nil {
 		fail(w, 422, err)
 		return
 	}
-	writeJSON(w, q)
+	writeJSON(w, struct {
+		*qso.QSO
+		Warning string `json:"warning,omitempty"` // the band change rule broken
+	}{q, warn})
+}
+
+// nextSpot is the next spot of a station still to work above (?up=1) or
+// below ?freq= kHz on its band (Ctrl+Up / Ctrl+Down); 404 when there is
+// none.
+func (s *Server) nextSpot(w http.ResponseWriter, r *http.Request) {
+	khz, _ := strconv.ParseFloat(r.URL.Query().Get("freq"), 64)
+	e, ok := s.Station.BandMap.Next(khz, r.URL.Query().Get("up") == "1", true)
+	if !ok {
+		fail(w, 404, fmt.Errorf("no spot to work %s %.1f kHz", map[bool]string{true: "above", false: "below"}[r.URL.Query().Get("up") == "1"], khz))
+		return
+	}
+	writeJSON(w, e)
+}
+
+// bandChange is where the station stands under the contest's band change
+// rule (app.BandChangeState, "applies": false when it has none or it is
+// not for the station now), with the band of the entry frequency ?freq=.
+func (s *Server) bandChange(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.Station.BandChanges(time.Now())
+	khz, _ := strconv.ParseFloat(r.URL.Query().Get("freq"), 64)
+	entryBand := ""
+	if bb, found := band.FromKHz(khz); found {
+		entryBand = bb.Name
+	}
+	writeJSON(w, struct {
+		app.BandChangeState
+		Applies   bool   `json:"applies"`
+		EntryBand string `json:"entry_band"`
+	}{b, ok, entryBand})
 }
 
 func (s *Server) updateQSO(w http.ResponseWriter, r *http.Request) {
