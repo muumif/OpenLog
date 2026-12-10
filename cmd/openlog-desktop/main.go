@@ -51,14 +51,17 @@ func main() {
 
 // fetchReferenceData downloads the country files and call database when
 // they are missing, before the last log is reopened (first start; up to
-// 30 s, offline the log chooser says what is missing), and then refreshes
-// copies older than refdata.MaxAge in the background for the logs opened
-// next.
+// 30 s, offline the log chooser says what is missing), and then, with the
+// update_reference_data setting, asks in the background for newer copies
+// of those older than refdata.MaxAge for the logs opened next.
 func fetchReferenceData(m *app.Manager) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	done, err := m.FetchReferenceData(ctx, 0)
 	cancel()
 	report(done, err)
+	if !m.Settings().UpdateReferenceData {
+		return
+	}
 	go func() {
 		report(m.FetchReferenceData(context.Background(), refdata.MaxAge))
 	}()

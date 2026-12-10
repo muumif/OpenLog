@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGet(t *testing.T) {
@@ -47,5 +48,45 @@ func TestPostForm(t *testing.T) {
 	}
 	if _, err := (Request{}).PostForm(context.Background(), srv.URL, url.Values{}); err == nil {
 		t.Error("400 answer accepted")
+	}
+}
+
+func TestGetIfChanged(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"v1"` || r.Header.Get("If-Modified-Since") == "Wed, 09 Dec 2026 00:05:04 GMT" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		w.Header().Set("Last-Modified", "Wed, 09 Dec 2026 00:05:04 GMT")
+		w.Header().Set("Cache-Control", "public, max-age=21600, stale-while-revalidate=21600")
+		io.WriteString(w, "body")
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	f, err := Request{}.GetIfChanged(ctx, srv.URL, Validators{})
+	if err != nil || f.NotModified || string(f.Data) != "body" || f.Validators.ETag != `"v1"` || f.MaxAge != 6*time.Hour {
+		t.Fatalf("first: %+v %v", f, err)
+	}
+	for _, have := range []Validators{{ETag: `"v1"`}, {LastModified: "Wed, 09 Dec 2026 00:05:04 GMT"}} {
+		f, err = Request{}.GetIfChanged(ctx, srv.URL, have)
+		if err != nil || !f.NotModified || f.Data != nil || f.Validators != have {
+			t.Errorf("with %+v: %+v %v", have, f, err)
+		}
+	}
+}
+
+func TestMaxAge(t *testing.T) {
+	for cc, want := range map[string]time.Duration{
+		"":                            0,
+		"public, max-age=3600":        time.Hour,
+		"max-age=60, no-cache":        0,
+		`Max-Age="120"`:               2 * time.Minute,
+		"no-store":                    0,
+		"stale-while-revalidate=3600": 0,
+	} {
+		if got := MaxAge(http.Header{"Cache-Control": {cc}}); got != want {
+			t.Errorf("%q: %v, want %v", cc, got, want)
+		}
 	}
 }

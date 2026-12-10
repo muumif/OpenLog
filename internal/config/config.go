@@ -161,6 +161,10 @@ type Settings struct {
 	WorldMap      WorldMap `json:"world_map"`
 	// CheckUpdates asks GitHub at start whether a newer OpenLog is out.
 	CheckUpdates bool `json:"check_updates"`
+	// UpdateReferenceData checks in the background for newer country
+	// files and call database once they are a week old (conditional
+	// requests, see refdata). Missing files are downloaded either way.
+	UpdateReferenceData bool `json:"update_reference_data"`
 	// ContestCalendar lists the coming contests from the WA7BNM Contest
 	// Calendar on the log chooser.
 	ContestCalendar bool `json:"contest_calendar"`
@@ -181,6 +185,7 @@ func Defaults() Settings {
 	s.RepeatSeconds = 6
 	s.LogFields.Lines = 6
 	s.CheckUpdates = true
+	s.UpdateReferenceData = true
 	s.ContestCalendar = true
 	// Defaults: gray line on, nautical twilight, spotters on the
 	// station's bands, Mercator, no zoom, country prefixes shown.

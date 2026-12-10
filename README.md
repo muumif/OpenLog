@@ -36,8 +36,9 @@ and logs are kept when you install over an older version.
 On first start OpenLog downloads the country files
 ([country-files.com](https://www.country-files.com)) and the Super Check
 Partial database ([supercheckpartial.com](https://www.supercheckpartial.com))
-and refreshes them weekly. Until they arrive it still logs, but countries,
-zones and check partials are unknown.
+and asks for newer copies weekly, downloading only files that changed
+(setting "Keep country files and call database up to date"). Until they
+arrive it still logs, but countries, zones and check partials are unknown.
 
 ## Getting started
 
@@ -61,7 +62,7 @@ openlog contests wpx                 # list contests matching "wpx"
 openlog new -contest cqww -call SM7IUN -grid JO65 -log cqww.opl
 openlog run                          # browser UI at http://127.0.0.1:8073
 openlog export -log cqww.opl -format cabrillo -o cqww.log
-openlog update                       # download the country files and call database now
+openlog update                       # get newer country files and call database now, if any
 openlog version -check               # print the version, check for a newer one
 ```
 

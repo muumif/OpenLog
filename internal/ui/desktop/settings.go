@@ -68,7 +68,7 @@ var settingsLabels = map[string]string{
 	"ptt_tail_ms": "PTT tail (ms)", "interval_min": "Interval (min)", "spot_age_min": "Spot age (min)",
 	"transverter_offset_khz": "Transverter offset (kHz)", "livescore": "Live score",
 	"qso": "QSO number", "freq": "Frequency", "period": "Period", "az": "Beam heading (Az.)", "lines": "Log lines", "data_dir": "Data folder", "log_dir": "Log folder",
-	"check_updates": "Check for updates at start", "contest_calendar": "Contest calendar on the start screen", "station_id": "Station ID", "last_server": "Last server",
+	"check_updates": "Check for updates at start", "update_reference_data": "Keep country files and call database up to date", "contest_calendar": "Contest calendar on the start screen", "station_id": "Station ID", "last_server": "Last server",
 }
 
 func settingsLabel(name string) string {

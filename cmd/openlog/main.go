@@ -143,7 +143,9 @@ func (c *common) load() (config.Settings, *app.Data, error) {
 // report logs the reference files downloaded and why others were not.
 func report(done []string, err error) { refdata.LogResult("openlog: ", done, err) }
 
-// cmdUpdate downloads every reference file now, however recent.
+// cmdUpdate asks for newer copies of every reference file now (with the
+// setting update_reference_data off too), except those the server said
+// are still fresh and a call database checked in the last day.
 func cmdUpdate(args []string) error {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
 	var c common
@@ -157,6 +159,9 @@ func cmdUpdate(args []string) error {
 	done, err := app.FetchReferenceData(context.Background(), dir, time.Nanosecond)
 	for _, name := range done {
 		fmt.Printf("downloaded %s\n", filepath.Join(dir, name))
+	}
+	if len(done) == 0 && err == nil {
+		fmt.Println("the reference files are up to date")
 	}
 	return err
 }
@@ -271,7 +276,9 @@ func cmdRun(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	report(m.FetchReferenceData(ctx, 0))
 	cancel()
-	go func() { report(m.FetchReferenceData(context.Background(), refdata.MaxAge)) }()
+	if m.Settings().UpdateReferenceData {
+		go func() { report(m.FetchReferenceData(context.Background(), refdata.MaxAge)) }()
+	}
 	if *path == "" {
 		*path = m.Settings().LastLog
 	}
