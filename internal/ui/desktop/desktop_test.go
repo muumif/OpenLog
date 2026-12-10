@@ -408,13 +408,23 @@ func testMenus(t *testing.T, u *UI) {
 	}))
 	defer photos.Close()
 	v.lookup.show("OH2BH", lookup.Result{Call: "OH2BH", Name: "Martti", Image: photos.URL + "/oh2bh.png", Source: "QRZ.com"}, nil, "")
-	if !v.lookup.photo.Visible() || v.lookup.photo.Image == nil || !v.lookup.page.Visible() ||
-		v.lookup.pageURL != "https://www.qrz.com/db/OH2BH" || v.lookup.page.Text != "Open QRZ.com page" {
-		t.Errorf("photo shown %v, page %q %q", v.lookup.photo.Visible(), v.lookup.pageURL, v.lookup.page.Text)
+	st := v.lookup.status
+	if !v.lookup.photo.Visible() || v.lookup.photo.Image == nil || st.Text != "from QRZ.com" ||
+		st.link != "https://www.qrz.com/db/OH2BH" || st.Cursor() != desktop.PointerCursor {
+		t.Errorf("photo shown %v, status %q links %q", v.lookup.photo.Visible(), st.Text, st.link)
 	}
+	// "from QRZ.com" reads as text; the mouse over it underlines it.
+	if st.TextStyle.Underline {
+		t.Error("the page link is underlined without the mouse over it")
+	}
+	st.MouseIn(nil)
+	if !st.TextStyle.Underline {
+		t.Error("the page link is not underlined under the mouse")
+	}
+	st.MouseOut()
 	v.lookup.show("K1ABC", lookup.Result{Call: "K1ABC", Image: photos.URL + "/missing.png", Source: "fake"}, nil, "")
-	if v.lookup.photo.Visible() || v.lookup.page.Visible() {
-		t.Error("a photo or page button left from the call before")
+	if v.lookup.photo.Visible() || st.link != "" || st.Cursor() != desktop.DefaultCursor {
+		t.Errorf("left from the call before: photo %v, link %q", v.lookup.photo.Visible(), st.link)
 	}
 	e.call.SetText("")
 	v.st.Lookup = nil

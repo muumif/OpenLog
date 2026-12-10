@@ -20,7 +20,7 @@
 - **Check windows**: check partials (Super Check Partial database and the
   log), N+1, check callsign (where the call is already in the log),
   check multipliers, station info from QRZ.com / HamQTH with the
-  operator's photo and a button that opens the call's page.
+  operator's photo; clicking the source opens the call's page.
 - **Call rating**: a coloured border on the entry line shows whether the
   check partials list and QRZ.com / HamQTH know the call.
 - **Prefill** of the exchange from earlier QSOs with the station.

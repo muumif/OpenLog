@@ -102,19 +102,22 @@ function rateCall(call) {
   rateTimer = setTimeout(() => api("POST", "/api/rate-call", { call }).then(show, () => {}), 500);
 }
 
-// lookupCall shows QRZ.com / HamQTH data for a call in the status line,
-// with a link to the call's page there: the saved answer first, then the
-// service's.
+// lookupCall shows QRZ.com / HamQTH data for a call in the status line;
+// the service's name links to the call's page there. The saved answer
+// first, then the service's.
 async function lookupCall(call) {
   const show = (r, note) => {
-    setStatus(`${r.call}: ${r.name} ${r.qth} ${r.grid} (${r.source})` + (note || ""));
-    if (!r.page) return;
-    const a = document.createElement("a");
-    a.href = r.page;
-    a.target = "_blank";
-    a.rel = "noopener";
-    a.textContent = `${r.source} page`;
-    $("status").append(" ", a);
+    setStatus(`${r.call}: ${r.name} ${r.qth} ${r.grid} (`);
+    let source = document.createTextNode(r.source);
+    if (r.page) {
+      source = document.createElement("a");
+      source.href = r.page;
+      source.target = "_blank";
+      source.rel = "noopener";
+      source.className = "quiet";
+      source.textContent = r.source;
+    }
+    $("status").append(source, ")" + (note || ""));
   };
   const saved = await api("POST", "/api/lookup", { call, cached: true }).catch(() => null);
   if (saved) show(saved, ` (saved ${saved.saved.slice(0, 10)}, checking…)`);

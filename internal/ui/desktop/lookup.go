@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -27,15 +28,14 @@ import (
 
 // lookupPanel is the "Station info" window: QRZ.com or HamQTH
 // data for the call in the entry line, looked up as the call is typed,
-// with the operator's photo and a button to open the call's page.
+// with the operator's photo. Clicking "from QRZ.com" opens the call's
+// page there.
 type lookupPanel struct {
 	v         *logView
 	table     *fyne.Container
 	photo     *canvas.Image
-	status    *widget.Label
+	status    *linkLabel // links to the call's page when there is one
 	configure *widget.Button
-	page      *widget.Button // opens pageURL in the browser
-	pageURL   string
 	content   fyne.CanvasObject
 	shown     string // call whose data is on show or being fetched
 	seq       int    // drops answers for calls typed over meanwhile
@@ -53,18 +53,18 @@ var (
 )
 
 func newLookupPanel(v *logView) *lookupPanel {
-	p := &lookupPanel{v: v, table: container.New(textTable{cols: 2}), status: widget.NewLabel(""), photos: map[string]image.Image{}}
-	p.status.Truncation = fyne.TextTruncateEllipsis
-	p.configure = widget.NewButton("Configure QRZ.com / HamQTH…", func() { v.u.showSettings("Lookup") })
-	p.page = widget.NewButton("", func() {
-		v.u.openURL(p.pageURL)
+	p := &lookupPanel{v: v, table: container.New(textTable{cols: 2}), photos: map[string]image.Image{}}
+	p.status = newLinkLabel(func(link string) {
+		v.u.openURL(link)
 		v.entry.focusCall()
 	})
+	p.status.Truncation = fyne.TextTruncateEllipsis
+	p.configure = widget.NewButton("Configure QRZ.com / HamQTH…", func() { v.u.showSettings("Lookup") })
 	p.photo = canvas.NewImageFromImage(nil)
 	p.photo.FillMode = canvas.ImageFillContain
 	p.photo.SetMinSize(photoSize)
 	top := container.NewBorder(nil, nil, nil, container.NewVBox(p.photo), p.table)
-	p.content = container.NewVScroll(container.NewVBox(top, p.status, container.NewHBox(p.configure, p.page)))
+	p.content = container.NewVScroll(container.NewVBox(top, p.status, container.NewHBox(p.configure)))
 	p.idle()
 	return p
 }
@@ -75,11 +75,11 @@ func (p *lookupPanel) idle() {
 	p.table.Refresh()
 	p.clearExtras()
 	if p.v.st.Lookup == nil {
-		p.status.SetText("No lookup service set up.")
+		p.status.setText("No lookup service set up.", "")
 		p.configure.Show()
 		return
 	}
-	p.status.SetText("Type a callsign to look it up.")
+	p.status.setText("Type a callsign to look it up.", "")
 	p.configure.Hide()
 }
 
@@ -132,7 +132,7 @@ func (p *lookupPanel) lookup(call string, delay time.Duration) {
 		// the saved answer at once, then the service's
 		p.show(call, e.Result, entryErr(e), " (saved "+e.Fetched.Local().Format("2006-01-02")+", checking…)")
 	} else {
-		p.status.SetText("Looking up " + call + "…")
+		p.status.setText("Looking up "+call+"…", "")
 	}
 	p.v.u.runAfter(delay, func() {
 		fyne.Do(func() {
@@ -169,7 +169,7 @@ func (p *lookupPanel) show(call string, r lookup.Result, err error, note string)
 		p.table.Objects = nil
 		p.table.Refresh()
 		p.clearExtras()
-		p.status.SetText(call + ": " + err.Error() + note)
+		p.status.setText(call+": "+err.Error()+note, "")
 		return
 	}
 	fg := theme.Color(theme.ColorNameForeground)
@@ -191,22 +191,13 @@ func (p *lookupPanel) show(call string, r lookup.Result, err error, note string)
 	}
 	p.table.Objects = cells
 	p.table.Refresh()
-	p.status.SetText("from " + r.Source + note)
-	p.pageURL = r.Page()
-	if p.pageURL != "" {
-		p.page.SetText("Open " + r.Source + " page")
-		p.page.Show()
-	} else {
-		p.page.Hide()
-	}
+	p.status.setText("from "+r.Source+note, r.Page())
 	p.showPhoto(r.Image)
 	p.content.Refresh()
 }
 
-// clearExtras hides the photo and the page button.
+// clearExtras hides the photo.
 func (p *lookupPanel) clearExtras() {
-	p.pageURL = ""
-	p.page.Hide()
 	p.photo.Image = nil
 	p.photo.Hide()
 }
@@ -268,4 +259,53 @@ func fetchPhoto(link string) (image.Image, error) {
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	return img, err
+}
+
+// linkLabel is a status text that opens a web page when clicked, if it
+// has one. It reads as plain text; with the mouse over it, it is
+// underlined and the pointer is a hand.
+type linkLabel struct {
+	widget.Label
+	link string
+	open func(link string)
+}
+
+func newLinkLabel(open func(link string)) *linkLabel {
+	l := &linkLabel{open: open}
+	l.ExtendBaseWidget(l)
+	return l
+}
+
+// setText shows text, a link to link ("" for none).
+func (l *linkLabel) setText(text, link string) {
+	l.link = link
+	l.TextStyle.Underline = false
+	l.SetText(text)
+}
+
+// Tapped opens the link.
+func (l *linkLabel) Tapped(*fyne.PointEvent) {
+	if l.link != "" {
+		l.open(l.link)
+	}
+}
+
+// Cursor is a hand over a link.
+func (l *linkLabel) Cursor() desktop.Cursor {
+	if l.link != "" {
+		return desktop.PointerCursor
+	}
+	return desktop.DefaultCursor
+}
+
+func (l *linkLabel) MouseIn(*desktop.MouseEvent)    { l.hover(true) }
+func (l *linkLabel) MouseMoved(*desktop.MouseEvent) {}
+func (l *linkLabel) MouseOut()                      { l.hover(false) }
+
+// hover underlines a link while the mouse is over it.
+func (l *linkLabel) hover(on bool) {
+	if on = on && l.link != ""; l.TextStyle.Underline != on {
+		l.TextStyle.Underline = on
+		l.Refresh()
+	}
 }
