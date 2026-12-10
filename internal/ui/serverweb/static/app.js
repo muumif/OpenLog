@@ -37,7 +37,9 @@ function render() {
     $("cfgDiscovery").checked = c.discovery; $("cfgAutoStart").checked = c.auto_start;
     $("cfgSpotAge").value = c.spot_age_min;
     $("cfgLiveScore").checked = c.livescore.enabled; $("cfgBackup").checked = c.auto_backup.enabled;
+    $("cfgCheckUpdates").checked = c.check_updates;
   }
+  if (state.update) showUpdate(state.update);
   renderStations(state.stations);
   renderClusters();
   renderSpotModes();
@@ -45,6 +47,28 @@ function render() {
   $("clusterOut").textContent = (state.cluster_lines || []).map((l) => `${l.node}: ${l.text}`).join("\n");
   $("clusterOut").scrollTop = 1e9;
   $("nodeList").innerHTML = (state.nodes || []).map((n) => `<option value="${esc(n)}">`).join("");
+}
+
+// showUpdate tells about an update check's answer under the header: a
+// newer release with a download link, or (after Check for updates) that
+// this is the latest or that the check failed.
+function showUpdate(u) {
+  const note = $("updateNote");
+  if (u.newer) {
+    note.innerHTML = `OpenLog ${esc(u.latest)} is available (this is ${esc(u.current)}). ` +
+      `<a href="${esc(u.url)}" target="_blank" rel="noopener">Download…</a>`;
+  } else if (u.error) {
+    note.textContent = "Could not check for updates: " + u.error;
+  } else {
+    note.textContent = `OpenLog ${u.current} is the latest version.`;
+  }
+  note.hidden = false;
+}
+
+async function checkUpdates() {
+  $("checkUpdates").disabled = true;
+  try { showUpdate(await api("GET", "/api/update")); } catch (e) { showUpdate({ error: e.message }); }
+  $("checkUpdates").disabled = false;
 }
 
 function renderStations(list) {
@@ -122,6 +146,7 @@ function setup() {
     } catch (x) { $("newStatus").textContent = x.message; }
     refresh();
   };
+  $("checkUpdates").onclick = checkUpdates;
   $("netForm").onsubmit = (e) => {
     e.preventDefault();
     saveConfig((c) => {
@@ -129,6 +154,7 @@ function setup() {
       c.discovery = $("cfgDiscovery").checked; c.auto_start = $("cfgAutoStart").checked;
       c.spot_age_min = +$("cfgSpotAge").value || 60;
       c.livescore.enabled = $("cfgLiveScore").checked; c.auto_backup.enabled = $("cfgBackup").checked;
+      c.check_updates = $("cfgCheckUpdates").checked;
       if ($("cfgNoPassword").checked) c.new_password = "";
       else if ($("cfgPassword").value) c.new_password = $("cfgPassword").value;
       document.activeElement?.blur();

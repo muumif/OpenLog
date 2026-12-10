@@ -47,6 +47,7 @@ func New(srv *server.Server) *Handler {
 		"POST /api/chat":        h.chat,
 		"POST /api/cluster/cmd": h.clusterCmd,
 		"GET /api/default-path": h.defaultPath,
+		"GET /api/update":       h.updateCheck,
 		"GET /ws":               h.ws,
 	} {
 		h.mux.HandleFunc(pattern, f)
@@ -103,7 +104,41 @@ func (h *Handler) state(w http.ResponseWriter, r *http.Request) {
 		"nodes":         server.KnownNodes(),
 		"spot_modes":    spotModes(),
 		"version":       export.ProgramVersion,
+		"update":        h.newerRelease(),
 	})
+}
+
+// updateAnswer is an update check for the page.
+type updateAnswer struct {
+	Current string `json:"current"`
+	Latest  string `json:"latest,omitempty"`
+	Newer   bool   `json:"newer"`
+	URL     string `json:"url,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// newerRelease is the newer release the update check found, or nil.
+func (h *Handler) newerRelease() *updateAnswer {
+	rel, ok := h.srv.NewerRelease()
+	if !ok {
+		return nil
+	}
+	return &updateAnswer{Current: export.ProgramVersion, Latest: rel.Version, Newer: true, URL: rel.URL}
+}
+
+// updateCheck is the Check for updates button: it asks GitHub again
+// (Server.CheckUpdate) and tells whether a newer release is out.
+func (h *Handler) updateCheck(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	a := updateAnswer{Current: export.ProgramVersion}
+	res, err := h.srv.CheckUpdate(ctx, true)
+	if err != nil {
+		a.Error = err.Error()
+	} else {
+		a.Latest, a.Newer, a.URL = res.Latest.Version, res.Newer, res.Latest.URL
+	}
+	writeJSON(w, a)
 }
 
 // spotModes are the choices of the spot filter, in order.

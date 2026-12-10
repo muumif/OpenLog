@@ -72,9 +72,9 @@ func (u *UI) checkUpdates() {
 // maxNotes bounds the release notes shown in the update dialog.
 const maxNotes = 2000
 
-// releaseNotes renders a release's Markdown notes (headings, lists,
+// ReleaseNotes renders a release's Markdown notes (headings, lists,
 // links to the commits), cut at a line break after maxNotes bytes.
-func releaseNotes(notes string) *widget.RichText {
+func ReleaseNotes(notes string) *widget.RichText {
 	notes = strings.TrimSpace(notes)
 	if len(notes) > maxNotes {
 		cut := strings.LastIndexByte(notes[:maxNotes], '\n')
@@ -108,7 +108,7 @@ func (u *UI) showUpdateResult(res update.Result, err error) {
 	u.announceUpdate(res.Latest)
 	head := widget.NewLabelWithStyle(AppName+" "+res.Latest.Version+" is available. This is "+res.Current+".",
 		fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	scroll := container.NewVScroll(releaseNotes(res.Latest.Notes))
+	scroll := container.NewVScroll(ReleaseNotes(res.Latest.Notes))
 	scroll.SetMinSize(fyne.NewSize(520, 260))
 	showDialog(dialog.NewCustomConfirm("Check for updates", "Download…", "Later", container.NewBorder(head, nil, nil, nil, scroll),
 		func(ok bool) {

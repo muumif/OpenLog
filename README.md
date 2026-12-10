@@ -29,7 +29,8 @@ Every installer also carries the multi-op network server (below). To
 build from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 OpenLog checks at start whether a newer release is out (setting "Check
-for updates at start"; Help → Check for updates asks at once). Settings
+for updates at start"; Help → Check for updates asks at once). OpenLog
+Server does the same, set in its Network tab. Settings
 and logs are kept when you install over an older version.
 
 On first start OpenLog downloads the country files

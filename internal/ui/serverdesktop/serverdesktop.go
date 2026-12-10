@@ -6,7 +6,9 @@
 package serverdesktop
 
 import (
+	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,11 +24,13 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/cluster"
+	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/scoring"
 	"github.com/muumif/openlog/internal/server"
 	"github.com/muumif/openlog/internal/ui/desktop"
 	"github.com/muumif/openlog/internal/ui/icon"
+	"github.com/muumif/openlog/internal/update"
 )
 
 // AppName is the window title.
@@ -40,32 +44,35 @@ type UI struct {
 	Window fyne.Window
 	srv    *server.Server
 
-	status     *widget.Label
-	startStop  *widget.Button
-	logPath    *widget.Label // the master log's file, on one line
-	logInfo    *widget.Label
-	stations   *widget.Label
-	clusters   *fyne.Container
-	clusterOut *widget.Label
-	clusterBox *container.Scroll
-	cmdNode    *widget.Select
-	spotModes  *widget.Button // the Clusters tab's settings menu: the modes passed on
-	chat       *widget.Label
-	chatBox    *container.Scroll
-	net        netForm
-	newLog     *desktop.NewLogCard
+	status      *widget.Label
+	updateNote  *fyne.Container // the newer release, when one is out
+	shownUpdate string          // the version updateNote shows
+	startStop   *widget.Button
+	logPath     *widget.Label // the master log's file, on one line
+	logInfo     *widget.Label
+	stations    *widget.Label
+	clusters    *fyne.Container
+	clusterOut  *widget.Label
+	clusterBox  *container.Scroll
+	cmdNode     *widget.Select
+	spotModes   *widget.Button // the Clusters tab's settings menu: the modes passed on
+	chat        *widget.Label
+	chatBox     *container.Scroll
+	net         netForm
+	newLog      *desktop.NewLogCard
 
 	pendingMu sync.Mutex
 	pending   bool
 
-	// runLoop starts the event pump (tests replace it).
-	runLoop func(func())
+	// runLoop starts the event pump, runTask a background job such as
+	// the update check (tests replace them).
+	runLoop, runTask func(func())
 }
 
 type netForm struct {
 	name, listen, password, spotAge *widget.Entry
 	discovery, autoStart, liveScore *widget.Check
-	backup                          *widget.Check
+	backup, checkUpdates            *widget.Check
 }
 
 // New makes the server window.
@@ -77,7 +84,7 @@ func New(srv *server.Server) *UI {
 }
 
 func newUI(a fyne.App, srv *server.Server) *UI {
-	u := &UI{App: a, Window: a.NewWindow(AppName), srv: srv, runLoop: func(f func()) { go f() }}
+	u := &UI{App: a, Window: a.NewWindow(AppName), srv: srv, runLoop: func(f func()) { go f() }, runTask: func(f func()) { go f() }}
 	u.Window.SetMaster()
 	u.Window.Resize(fyne.NewSize(1100, 760))
 	u.build()
@@ -138,6 +145,7 @@ func (u *UI) build() {
 	u.startStop = widget.NewButtonWithIcon("Start server", theme.MediaPlayIcon(), u.toggle)
 	u.startStop.Importance = widget.HighImportance
 	header := container.NewBorder(nil, nil, title, u.startStop, u.status)
+	u.updateNote = container.NewVBox()
 	tabs := container.NewAppTabs(
 		container.NewTabItem("Log", u.logTab()),
 		container.NewTabItem("Network", u.networkTab()),
@@ -145,7 +153,7 @@ func (u *UI) build() {
 		container.NewTabItem("Stations", u.stationsTab()),
 		container.NewTabItem("Chat", u.chatTab()),
 	)
-	u.Window.SetContent(container.NewBorder(container.NewVBox(header, widget.NewSeparator()), nil, nil, nil, tabs))
+	u.Window.SetContent(container.NewBorder(container.NewVBox(header, u.updateNote, widget.NewSeparator()), nil, nil, nil, tabs))
 }
 
 func (u *UI) toggle() {
@@ -230,6 +238,7 @@ func (u *UI) networkTab() fyne.CanvasObject {
 	n.autoStart = widget.NewCheck("Serve as soon as the program starts", nil)
 	n.liveScore = widget.NewCheck("Post the score to contestonlinescore.com", nil)
 	n.backup = widget.NewCheck("Back up the log every 10 minutes", nil)
+	n.checkUpdates = widget.NewCheck("Check for updates at start", nil)
 	cfg := u.srv.Config()
 	n.name.SetText(cfg.Name)
 	n.listen.SetText(cfg.Listen)
@@ -239,7 +248,9 @@ func (u *UI) networkTab() fyne.CanvasObject {
 	n.autoStart.SetChecked(cfg.AutoStart)
 	n.liveScore.SetChecked(cfg.LiveScore.Enabled)
 	n.backup.SetChecked(cfg.AutoBackup.Enabled)
+	n.checkUpdates.SetChecked(cfg.CheckUpdates)
 	save := widget.NewButtonWithIcon("Save", theme.DocumentSaveIcon(), u.saveNetwork)
+	check := widget.NewButtonWithIcon("Check for updates", theme.DownloadIcon(), u.checkUpdates)
 	form := widget.NewForm(
 		widget.NewFormItem("Server name", n.name),
 		widget.NewFormItem("Listen address", n.listen),
@@ -249,11 +260,12 @@ func (u *UI) networkTab() fyne.CanvasObject {
 		widget.NewFormItem("Spot age (minutes)", n.spotAge),
 		widget.NewFormItem("", n.liveScore),
 		widget.NewFormItem("", n.backup),
+		widget.NewFormItem("", n.checkUpdates),
 	)
 	note := widget.NewLabel("The password keeps casual visitors out of a contest LAN; it does not encrypt the traffic. Do not open the port to the internet.")
 	note.Wrapping = fyne.TextWrapWord
 	note.Importance = widget.LowImportance
-	return container.NewVScroll(container.NewVBox(form, note, container.NewHBox(layout.NewSpacer(), save)))
+	return container.NewVScroll(container.NewVBox(form, note, container.NewHBox(check, layout.NewSpacer(), save)))
 }
 
 func (u *UI) saveNetwork() {
@@ -270,6 +282,7 @@ func (u *UI) saveNetwork() {
 	}
 	cfg.Discovery, cfg.AutoStart = n.discovery.Checked, n.autoStart.Checked
 	cfg.LiveScore.Enabled, cfg.AutoBackup.Enabled = n.liveScore.Checked, n.backup.Checked
+	cfg.CheckUpdates = n.checkUpdates.Checked
 	if err := u.srv.SetConfig(cfg); err != nil {
 		u.showError(err)
 	}
@@ -551,8 +564,70 @@ func (u *UI) refresh() {
 	u.chatBox.Refresh()
 	u.chatBox.ScrollToBottom()
 
+	u.refreshUpdate()
 	u.refreshClusters()
 	if u.clusterOut.Text == "" {
 		u.setClusterLines(u.srv.ClusterLines())
+	}
+}
+
+// ---- Update check ----
+
+// refreshUpdate shows the newer release the update check found, with a
+// download button, under the header.
+func (u *UI) refreshUpdate() {
+	rel, ok := u.srv.NewerRelease()
+	if !ok || rel.Version == u.shownUpdate {
+		return
+	}
+	u.shownUpdate = rel.Version
+	get := widget.NewButton("Download…", func() { u.openURL(rel.URL) })
+	get.Importance = widget.HighImportance
+	u.updateNote.Objects = []fyne.CanvasObject{container.NewHBox(widget.NewLabel(updateText(rel)), get)}
+	u.updateNote.Refresh()
+}
+
+// updateText announces a newer release.
+func updateText(rel update.Release) string {
+	return export.ProgramName + " " + rel.Version + " is available (this is " + export.ProgramVersion + ")."
+}
+
+// checkUpdates is the Network tab's Check for updates: asks GitHub now
+// and says whether a newer release is out, with its notes.
+func (u *UI) checkUpdates() {
+	u.runTask(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		res, err := u.srv.CheckUpdate(ctx, true)
+		fyne.Do(func() { u.showUpdateResult(res, err) })
+	})
+}
+
+func (u *UI) showUpdateResult(res update.Result, err error) {
+	if err != nil {
+		u.showError(err)
+		return
+	}
+	u.refreshUpdate()
+	if !res.Newer {
+		dialog.ShowInformation("Check for updates", export.ProgramName+" "+res.Current+" is the latest version.", u.Window)
+		return
+	}
+	head := widget.NewLabelWithStyle(updateText(res.Latest), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	scroll := container.NewVScroll(desktop.ReleaseNotes(res.Latest.Notes))
+	scroll.SetMinSize(fyne.NewSize(520, 260))
+	dialog.ShowCustomConfirm("Check for updates", "Download…", "Later", container.NewBorder(head, nil, nil, nil, scroll),
+		func(ok bool) {
+			if ok {
+				u.openURL(res.Latest.URL)
+			}
+		}, u.Window)
+}
+
+func (u *UI) openURL(link string) {
+	if l, err := url.Parse(link); err == nil && link != "" {
+		if err := u.App.OpenURL(l); err != nil {
+			u.showError(err)
+		}
 	}
 }

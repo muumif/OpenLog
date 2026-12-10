@@ -41,6 +41,7 @@ The configuration is `server.json` in the user config directory
 | `livescore`, `auto_backup` | live score reporting and backups of the master log. While a station is connected it doesn't report a live score of its own. |
 | `admin_addr` | the web admin page (headless server) |
 | `data_dir`, `log_dir` | the downloaded reference files, and where new logs go (default `Documents/OpenLog Server`) |
+| `check_updates` | ask GitHub at start whether a newer OpenLog is out, shown under the header and in the program's log (default on; Network tab) |
 
 The password is never written to `server.json`. It is kept in the system
 credential store (service "OpenLog", account `server-password`).

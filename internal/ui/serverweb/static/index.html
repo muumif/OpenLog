@@ -13,6 +13,7 @@
   <span class="badge" id="runState">stopped</span>
   <button id="startStop">Start server</button>
 </header>
+<div id="updateNote" class="note" hidden></div>
 <div id="error" class="status"></div>
 <main>
   <section class="panel">
@@ -52,6 +53,8 @@
       <label>Spot age (min)<input id="cfgSpotAge" type="number" min="1"></label>
       <label class="check"><input id="cfgLiveScore" type="checkbox"> post live score</label>
       <label class="check"><input id="cfgBackup" type="checkbox"> automatic backup</label>
+      <label class="check"><input id="cfgCheckUpdates" type="checkbox"> check for updates at start</label>
+      <button type="button" id="checkUpdates">Check for updates</button>
       <button>Save</button>
     </form>
   </section>

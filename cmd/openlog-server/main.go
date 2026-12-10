@@ -120,6 +120,7 @@ func cmdServe(args []string) error {
 	} else if st.Log == "" {
 		log.Print("no log open: create or open one on the admin page")
 	}
+	go s.CheckUpdateAtStart()
 	if *admin == "" {
 		*admin = s.Config().AdminAddr
 	}

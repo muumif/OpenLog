@@ -54,11 +54,13 @@ type Config struct {
 	AdminAddr string `json:"admin_addr"` // web admin page (headless server)
 	DataDir   string `json:"data_dir"`   // reference data; "" is data/ beside the config
 	LogDir    string `json:"log_dir"`    // where new logs go; "" is Documents/OpenLog Server
+	// CheckUpdates asks GitHub at start whether a newer OpenLog is out.
+	CheckUpdates bool `json:"check_updates"`
 }
 
 // DefaultConfig is the configuration of a new server.
 func DefaultConfig() Config {
-	c := Config{Listen: ":9888", Discovery: true, SpotAgeMin: 60, AdminAddr: "127.0.0.1:8074"}
+	c := Config{Listen: ":9888", Discovery: true, SpotAgeMin: 60, AdminAddr: "127.0.0.1:8074", CheckUpdates: true}
 	if h, err := os.Hostname(); err == nil {
 		c.Name = h
 	}

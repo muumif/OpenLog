@@ -80,6 +80,9 @@ type Server struct {
 	numbers  map[string]int // serial numbers handed out, by Session.SerialKey
 	digests  int            // full digests answered (repairs; tests check resume avoids them)
 
+	// updates is the update check (its own lock).
+	updates updates
+
 	// discoveryAddr is where discovery probes are answered (tests
 	// change it from the standard UDP port).
 	discoveryAddr string

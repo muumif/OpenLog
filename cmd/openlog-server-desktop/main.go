@@ -34,6 +34,7 @@ func main() {
 			log.Printf("serving: %v", err)
 		}
 	}
+	go s.CheckUpdateAtStart()
 	serverdesktop.New(s).Run()
 }
 

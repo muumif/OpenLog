@@ -41,6 +41,8 @@ th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--bord
 tr.off td { color: var(--muted); }
 pre.out { font-family: ui-monospace, monospace; font-size: 12px; height: 220px; overflow: auto; margin: 6px 0; padding: 6px; border: 1px solid var(--border); border-radius: 4px; white-space: pre-wrap; }
 .status { color: var(--bad); padding: 0 16px; min-height: 1.2em; }
+.note { padding: 6px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.note a { color: var(--accent); }
 .connected { color: var(--good); }
 .reconnecting, .connecting { color: var(--bad); }
 details.menu { position: relative; }

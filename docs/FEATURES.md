@@ -72,7 +72,8 @@
 - **N1MM-compatible UDP broadcasts** (radio info, contacts, spots, rotor).
 - **Live score** reporting to score servers.
 - **QRZ.com and HamQTH lookups**, cached on disk and used offline.
-- **Update check** against the latest GitHub release.
+- **Update check** against the latest GitHub release, at start and on
+  request, in the logger and in the network server.
 
 ## Windows
 
