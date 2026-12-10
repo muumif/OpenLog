@@ -102,13 +102,23 @@ function rateCall(call) {
   rateTimer = setTimeout(() => api("POST", "/api/rate-call", { call }).then(show, () => {}), 500);
 }
 
-// lookupCall shows QRZ.com / HamQTH data for a call in the status line:
-// the saved answer first, then the service's.
+// lookupCall shows QRZ.com / HamQTH data for a call in the status line,
+// with a link to the call's page there: the saved answer first, then the
+// service's.
 async function lookupCall(call) {
-  const line = (r) => `${r.call}: ${r.name} ${r.qth} ${r.grid} (${r.source})`;
+  const show = (r, note) => {
+    setStatus(`${r.call}: ${r.name} ${r.qth} ${r.grid} (${r.source})` + (note || ""));
+    if (!r.page) return;
+    const a = document.createElement("a");
+    a.href = r.page;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = `${r.source} page`;
+    $("status").append(" ", a);
+  };
   const saved = await api("POST", "/api/lookup", { call, cached: true }).catch(() => null);
-  if (saved) setStatus(line(saved) + ` (saved ${saved.saved.slice(0, 10)}, checking…)`);
-  return api("POST", "/api/lookup", { call }).then((r) => setStatus(line(r)), (x) => setStatus(x.message));
+  if (saved) show(saved, ` (saved ${saved.saved.slice(0, 10)}, checking…)`);
+  return api("POST", "/api/lookup", { call }).then((r) => show(r), (x) => setStatus(x.message));
 }
 
 // callClass maps app.CallStatus to the check window colours.
@@ -699,11 +709,30 @@ function settingInput(key, value, path, models) {
   if (options) {
     const list = options.includes(value) ? options : [value, ...options];
     const text = (o) => (o === 0 ? "default" : o === "" ? "none" : String(o));
-    return `<label>${lbl}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(text(o))}</option>`).join("") + "</select></label>";
+    // The radio models are a long list: a search narrows it (wireOptionSearch).
+    const search = enumPath === "radios.model" ? `<input type="search" class="optsearch" data-for="${esc(path)}" placeholder="Search, e.g. 7300, FTDX101, Kenwood">` : "";
+    return `<label>${lbl}${search}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(text(o))}</option>`).join("") + "</select></label>";
   }
   const type = key === "password" ? "password" : "text";
   const list = key === "port" ? 'list="ports" placeholder="serial:/dev/cu.usbserial:38400, tcp:host:port"' : "";
   return `<label>${lbl}<input type="${type}" ${name} value="${esc(value)}" ${list}></label>`;
+}
+
+// wireOptionSearch makes each search box above a select list only the
+// options containing every word typed; the chosen one stays listed so a
+// search never changes the setting by itself.
+function wireOptionSearch(form) {
+  for (const inp of form.querySelectorAll("input.optsearch")) {
+    const sel = form.elements[inp.dataset.for];
+    const all = [...sel.options].map((o) => [o.value, o.textContent]);
+    inp.oninput = () => {
+      const words = inp.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const cur = sel.value;
+      sel.innerHTML = all.filter(([v, t]) => v === cur || words.every((w) => t.toLowerCase().includes(w)))
+        .map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(t)}</option>`).join("");
+    };
+    inp.onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); }; // Enter would submit the settings
+  }
 }
 
 // settingsFields renders a settings object as nested fieldsets.
@@ -741,6 +770,7 @@ async function openSettings() {
     settingsFields(cfg, "", radios.models) +
     '<div class="buttons"><button value="save" class="primary">Save</button><button value="cancel">Cancel</button></div>';
   wireSettingsHiding(f);
+  wireOptionSearch(f);
   const dlg = $("settingsDlg");
   dlg.returnValue = "";
   dlg.showModal();

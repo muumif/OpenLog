@@ -23,11 +23,11 @@ func (v *logView) runCommand(c app.Command) {
 	case app.CmdOpenLog:
 		u.openLogDialog()
 	case app.CmdCloseLog:
-		dialog.ShowConfirm("Close log", "Close this log?", func(yes bool) {
+		showDialog(dialog.NewConfirm("Close log", "Close this log?", func(yes bool) {
 			if yes {
 				u.closeLog()
 			}
-		}, u.Window)
+		}, u.Window), u.Window)
 	case app.CmdReopenLog:
 		u.openLog(v.ses.Store.Path())
 	case app.CmdReload:
@@ -47,11 +47,11 @@ func (v *logView) runCommand(c app.Command) {
 	case app.CmdRescore:
 		v.rescore()
 	case app.CmdQuit:
-		dialog.ShowConfirm("Quit", "Quit OpenLog?", func(yes bool) {
+		showDialog(dialog.NewConfirm("Quit", "Quit OpenLog?", func(yes bool) {
 			if yes {
 				u.App.Quit()
 			}
-		}, u.Window)
+		}, u.Window), u.Window)
 	case app.CmdOperator:
 		v.operatorDialog()
 	case app.CmdOperatorOut:

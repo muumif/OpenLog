@@ -407,7 +407,7 @@ func (v *logView) captureKeys(on bool) {
 	v.chords = nil
 	if !on {
 		c.SetOnTypedRune(nil)
-		c.SetOnTypedKey(nil)
+		escapeKeys(c)
 		return
 	}
 	c.SetOnTypedRune(func(r rune) {
@@ -418,7 +418,13 @@ func (v *logView) captureKeys(on bool) {
 		v.entry.call.TypedRune(r)
 	})
 	c.SetOnTypedKey(func(k *fyne.KeyEvent) {
-		if v.dialogOpen() || k.Name == fyne.KeyTab {
+		if v.dialogOpen() {
+			if k.Name == fyne.KeyEscape {
+				escape(c) // nothing in the dialog has the keyboard
+			}
+			return
+		}
+		if k.Name == fyne.KeyTab {
 			return
 		}
 		v.entry.focusCall()

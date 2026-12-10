@@ -4,7 +4,7 @@
 
 Type a command in the call field and press Enter. Commands are not case
 sensitive. **Help → Keyboard and commands** (or `HELP`) shows this list in
-the program. The table is `app.Commands`; `TestCommandsDocumented` checks
+the program, with a search box. The table is `app.Commands`; `TestCommandsDocumented` checks
 that every command is listed here.
 
 | Command | What it does |
@@ -23,7 +23,7 @@ that every command is listed here.
 | `OP` | change the operator |
 | `OPOUT` | log the operator out |
 | `RUN` | running: calling CQ |
-| `SP` | search and pounce |
+| `SP` | search and pounce (Ctrl+Tab switches between run and S&P) |
 | `ESM` | turn Enter sends messages on or off |
 | `REPEAT` | turn the repeating CQ on or off |
 | `SELFSPOT` | spot myself on the cluster |

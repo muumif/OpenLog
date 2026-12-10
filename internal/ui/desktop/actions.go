@@ -53,7 +53,7 @@ func (v *logView) toggleXQSO() {
 
 // gotoQSODialog opens a QSO by its number (Ctrl+G).
 func (v *logView) gotoQSODialog() {
-	e := widget.NewEntry()
+	e := newTextEntry()
 	formDialog(v.u.Window, "Go to QSO number", "Go", []*widget.FormItem{widget.NewFormItem("QSO number", e)}, fyne.NewSize(320, 160), func() {
 		id, _ := strconv.Atoi(strings.TrimSpace(e.Text))
 		q, ok := v.ses.QSO(id)
@@ -74,13 +74,13 @@ func (v *logView) gotoLastQSO() {
 
 func (v *logView) deleteAllDialog() {
 	n := len(v.ses.QSOs())
-	dialog.ShowConfirm("Delete all QSO", fmt.Sprintf("Delete all %d QSOs from this log? This cannot be undone.", n), func(yes bool) {
+	showDialog(dialog.NewConfirm("Delete all QSO", fmt.Sprintf("Delete all %d QSOs from this log? This cannot be undone.", n), func(yes bool) {
 		if yes {
 			if err := v.ses.DeleteAll(); err != nil {
 				v.u.showError(err)
 			}
 		}
-	}, v.u.Window)
+	}, v.u.Window), v.u.Window)
 }
 
 // contestBands returns the contest's bands from low to high.
@@ -186,7 +186,7 @@ func (v *logView) gabDialog() {
 		v.u.showError(errors.New("this log is not on a network server: join one from the log chooser"))
 		return
 	}
-	to, text := widget.NewEntry(), widget.NewEntry()
+	to, text := newTextEntry(), newTextEntry()
 	to.SetPlaceHolder("all stations")
 	formDialog(v.u.Window, "Message to chat", "Send", []*widget.FormItem{
 		widget.NewFormItem("To station", to), widget.NewFormItem("Message", text),
@@ -205,7 +205,7 @@ func (v *logView) speedDialog() {
 		v.u.showError(errors.New("no CW keyer configured (Settings → Keyer…)"))
 		return
 	}
-	e := widget.NewEntry()
+	e := newTextEntry()
 	e.SetText(strconv.Itoa(k.Speed()))
 	formDialog(v.u.Window, "Set speed", "OK", []*widget.FormItem{widget.NewFormItem("WPM", e)}, fyne.NewSize(300, 160), func() {
 		wpm, err := strconv.Atoi(strings.TrimSpace(e.Text))
@@ -253,7 +253,7 @@ func (v *logView) contestInfo() {
 	text.Wrapping = fyne.TextWrapWord
 	d2 := dialog.NewCustom("Contest information", "Close", text, v.u.Window)
 	d2.Resize(fyne.NewSize(560, 0))
-	d2.Show()
+	showDialog(d2, v.u.Window)
 }
 
 // addToBandmap puts the entry call on the band map at the entry frequency
@@ -281,7 +281,7 @@ func (v *logView) editMessage(key string) {
 	if !v.st.Running() {
 		name = "SP_" + name
 	}
-	text := widget.NewEntry()
+	text := newTextEntry()
 	text.SetText(v.ses.Messages()[name])
 	formDialog(v.u.Window, messageLabel(name), "Save", []*widget.FormItem{widget.NewFormItem("Message", text)}, fyne.NewSize(520, 160), func() {
 		msgs := v.ses.Messages() // the store keeps the whole set

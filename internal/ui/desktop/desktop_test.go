@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"image"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,6 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/cluster"
@@ -354,6 +354,34 @@ func testMenus(t *testing.T, u *UI) {
 	sortItem("Frequency").Action()
 	bm.band.SetSelected(currentBand)
 
+	// Ctrl+Tab switches between running and S&P.
+	runItem := findMenuItem(u.Window.MainMenu(), "Running (CQ)")
+	if sc, ok := runItem.Shortcut.(*desktop.CustomShortcut); !ok || sc.KeyName != fyne.KeyTab || sc.Modifier != fyne.KeyModifierControl {
+		t.Errorf("Running (CQ) shortcut %v", runItem.Shortcut)
+	}
+	was := v.st.Running()
+	runItem.Action()
+	if v.st.Running() == was || runItem.Checked == was {
+		t.Errorf("Ctrl+Tab: running %v, checked %v, was %v", v.st.Running(), runItem.Checked, was)
+	}
+	runItem.Action()
+
+	// Help → Keyboard and commands: the search narrows the list; Esc
+	// closes it and typing goes to the call field again.
+	u.showKeyHelp()
+	search, text := keyHelpDialog(t, c)
+	if c.Focused() != search {
+		t.Error("the help search does not have the keyboard")
+	}
+	test.Type(search, "self-spot")
+	if !strings.Contains(text.Text, "spot / self-spot") || strings.Contains(text.Text, "Entry line") {
+		t.Errorf("help search self-spot:\n%s", text.Text)
+	}
+	search.TypedKey(escKey)
+	if c.Overlays().Top() != nil || c.Focused() != e.call {
+		t.Errorf("Esc in help: dialog open %v, call focused %v", c.Overlays().Top() != nil, c.Focused() == e.call)
+	}
+
 	// Station info: the call being typed is looked up once it is a
 	// complete callsign.
 	if v.lookup.configure.Hidden {
@@ -369,6 +397,24 @@ func testMenus(t *testing.T, u *UI) {
 	}
 	if len(v.lookup.table.Objects) < 4 {
 		t.Errorf("lookup table has %d cells", len(v.lookup.table.Objects))
+	}
+	// The operator's photo and the call's page on the service.
+	photos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/missing.png" {
+			http.NotFound(w, r)
+			return
+		}
+		png.Encode(w, image.NewRGBA(image.Rect(0, 0, 4, 5)))
+	}))
+	defer photos.Close()
+	v.lookup.show("OH2BH", lookup.Result{Call: "OH2BH", Name: "Martti", Image: photos.URL + "/oh2bh.png", Source: "QRZ.com"}, nil, "")
+	if !v.lookup.photo.Visible() || v.lookup.photo.Image == nil || !v.lookup.page.Visible() ||
+		v.lookup.pageURL != "https://www.qrz.com/db/OH2BH" || v.lookup.page.Text != "Open QRZ.com page" {
+		t.Errorf("photo shown %v, page %q %q", v.lookup.photo.Visible(), v.lookup.pageURL, v.lookup.page.Text)
+	}
+	v.lookup.show("K1ABC", lookup.Result{Call: "K1ABC", Image: photos.URL + "/missing.png", Source: "fake"}, nil, "")
+	if v.lookup.photo.Visible() || v.lookup.page.Visible() {
+		t.Error("a photo or page button left from the call before")
 	}
 	e.call.SetText("")
 	v.st.Lookup = nil
@@ -831,7 +877,7 @@ func testMessages(t *testing.T, u *UI) {
 	}
 	for i, mk := range app.MessageKeys {
 		cols := rows.Objects[i+1].(*fyne.Container).Objects[0].(*fyne.Container).Objects // the two entry columns
-		run, sp := cols[0].(*widget.Entry), cols[1].(*widget.Entry)
+		run, sp := cols[0].(*fieldEntry), cols[1].(*fieldEntry)
 		if run != entries[mk.RunID()] || sp != entries[mk.SPID()] {
 			t.Errorf("%s: columns are not CQ, S&P", mk.Name)
 		}

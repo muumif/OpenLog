@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -171,7 +172,7 @@ func (v *logView) qsoMenu() *fyne.Menu {
 // radioMenu is the Radio menu: running or S&P, band, mode, rotator and
 // the hardware connections.
 func (v *logView) radioMenu() *fyne.Menu {
-	run := fyne.NewMenuItem("Running (CQ)", nil)
+	run := item("Running (CQ)", shortcut(fyne.KeyTab, ctrl), nil) // Ctrl+Tab: run ↔ S&P
 	run.Checked = v.st.Running()
 	run.Action = func() {
 		v.toggleRunning()
@@ -355,11 +356,25 @@ func (u *UI) helpMenu(v *logView) *fyne.Menu {
 
 // showKeyHelp shows the keys, call-field commands and message
 // placeholders (Help → Keyboard and commands, HELP).
+// The search above them narrows the list as it is typed.
 func (u *UI) showKeyHelp() {
-	text := widget.NewLabelWithStyle(keyHelp(), fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	text := widget.NewLabelWithStyle(keyHelp(""), fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
 	scroll := container.NewVScroll(text)
 	scroll.SetMinSize(fyne.NewSize(600, 460))
-	dialog.ShowCustom("Keyboard and commands", "Close", scroll, u.Window)
+	search := newTextEntry()
+	search.SetPlaceHolder("Search keys, commands and placeholders, e.g. band, spot, {call}")
+	search.OnChanged = func(q string) {
+		if t := keyHelp(q); t != "" {
+			text.SetText(t)
+		} else {
+			text.SetText("Nothing matches \u201c" + strings.TrimSpace(q) + "\u201d.")
+		}
+		scroll.ScrollToTop()
+	}
+	d := dialog.NewCustom("Keyboard and commands", "Close", container.NewBorder(search, nil, nil, nil, scroll), u.Window)
+	d.SetOnClosed(u.focusCall)
+	showDialog(d, u.Window)
+	u.Window.Canvas().Focus(search)
 }
 
 // showAbout shows the version, copyright and licence notice, and where
@@ -372,7 +387,7 @@ func (u *UI) showAbout() {
 	body.Wrapping = fyne.TextWrapWord
 	width := canvas.NewRectangle(color.Transparent)
 	width.SetMinSize(fyne.NewSize(440, 0))
-	dialog.ShowCustom(AppName, "Close", container.NewVBox(title, body, width), u.Window)
+	showDialog(dialog.NewCustom(AppName, "Close", container.NewVBox(title, body, width), u.Window), u.Window)
 }
 
 func (u *UI) openURL(link string) {

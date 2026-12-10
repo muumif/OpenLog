@@ -113,6 +113,7 @@ input.upper { text-transform: uppercase; }
 .ctxmenu hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 2px 0; }
 .ctxmenu .note { color: var(--muted); font-size: 13px; }
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+input.optsearch { margin-bottom: 4px; }
 .buttons { display: flex; gap: 8px; }
 dialog.settings form { display: block; max-height: 80vh; overflow: auto; min-width: min(640px, 85vw); }
 dialog.settings fieldset { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 8px; border: 1px solid var(--border); border-radius: 6px; margin: 0 0 10px; }

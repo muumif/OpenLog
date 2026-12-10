@@ -1,8 +1,15 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"image"
 	"image/color"
+	_ "image/gif" // photo formats of the lookup services
+	_ "image/jpeg"
+	_ "image/png"
+	"net/url"
 	"strings"
 	"time"
 
@@ -13,26 +20,51 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/cty"
+	"github.com/muumif/openlog/internal/export"
+	"github.com/muumif/openlog/internal/httpx"
 	"github.com/muumif/openlog/internal/lookup"
 )
 
 // lookupPanel is the "Station info" window: QRZ.com or HamQTH
-// data for the call in the entry line, looked up as the call is typed.
+// data for the call in the entry line, looked up as the call is typed,
+// with the operator's photo and a button to open the call's page.
 type lookupPanel struct {
 	v         *logView
 	table     *fyne.Container
+	photo     *canvas.Image
 	status    *widget.Label
 	configure *widget.Button
+	page      *widget.Button // opens pageURL in the browser
+	pageURL   string
 	content   fyne.CanvasObject
 	shown     string // call whose data is on show or being fetched
 	seq       int    // drops answers for calls typed over meanwhile
+
+	photos   map[string]image.Image // photos fetched this run, by URL
+	fetching string                 // URL of the photo being fetched
 }
 
+// Photo sizes: drawn in photoSize; larger files or pictures are not
+// shown.
+var (
+	photoSize      = fyne.NewSize(120, 150)
+	maxPhotoBytes  = int64(4 << 20)
+	maxPhotoPixels = 16_000_000
+)
+
 func newLookupPanel(v *logView) *lookupPanel {
-	p := &lookupPanel{v: v, table: container.New(textTable{cols: 2}), status: widget.NewLabel("")}
+	p := &lookupPanel{v: v, table: container.New(textTable{cols: 2}), status: widget.NewLabel(""), photos: map[string]image.Image{}}
 	p.status.Truncation = fyne.TextTruncateEllipsis
 	p.configure = widget.NewButton("Configure QRZ.com / HamQTH…", func() { v.u.showSettings("Lookup") })
-	p.content = container.NewVScroll(container.NewVBox(p.table, p.status, container.NewHBox(p.configure)))
+	p.page = widget.NewButton("", func() {
+		v.u.openURL(p.pageURL)
+		v.entry.focusCall()
+	})
+	p.photo = canvas.NewImageFromImage(nil)
+	p.photo.FillMode = canvas.ImageFillContain
+	p.photo.SetMinSize(photoSize)
+	top := container.NewBorder(nil, nil, nil, container.NewVBox(p.photo), p.table)
+	p.content = container.NewVScroll(container.NewVBox(top, p.status, container.NewHBox(p.configure, p.page)))
 	p.idle()
 	return p
 }
@@ -41,6 +73,7 @@ func newLookupPanel(v *logView) *lookupPanel {
 func (p *lookupPanel) idle() {
 	p.table.Objects = nil
 	p.table.Refresh()
+	p.clearExtras()
 	if p.v.st.Lookup == nil {
 		p.status.SetText("No lookup service set up.")
 		p.configure.Show()
@@ -135,6 +168,7 @@ func (p *lookupPanel) show(call string, r lookup.Result, err error, note string)
 	if err != nil {
 		p.table.Objects = nil
 		p.table.Refresh()
+		p.clearExtras()
 		p.status.SetText(call + ": " + err.Error() + note)
 		return
 	}
@@ -158,5 +192,80 @@ func (p *lookupPanel) show(call string, r lookup.Result, err error, note string)
 	p.table.Objects = cells
 	p.table.Refresh()
 	p.status.SetText("from " + r.Source + note)
+	p.pageURL = r.Page()
+	if p.pageURL != "" {
+		p.page.SetText("Open " + r.Source + " page")
+		p.page.Show()
+	} else {
+		p.page.Hide()
+	}
+	p.showPhoto(r.Image)
 	p.content.Refresh()
+}
+
+// clearExtras hides the photo and the page button.
+func (p *lookupPanel) clearExtras() {
+	p.pageURL = ""
+	p.page.Hide()
+	p.photo.Image = nil
+	p.photo.Hide()
+}
+
+// showPhoto shows the photo at link, fetching it the first time; none
+// when there is no photo or it cannot be had.
+func (p *lookupPanel) showPhoto(link string) {
+	if img, ok := p.photos[link]; ok && img != nil {
+		p.photo.Image = img
+		p.photo.Show()
+		p.photo.Refresh()
+		return
+	}
+	p.photo.Image = nil
+	p.photo.Hide()
+	if link == "" || link == p.fetching {
+		return
+	}
+	if _, tried := p.photos[link]; tried {
+		return // could not be had earlier this run
+	}
+	p.fetching = link
+	seq := p.seq
+	p.v.u.runTask(func() {
+		img, err := fetchPhoto(link)
+		fyne.Do(func() {
+			p.fetching = ""
+			if len(p.photos) > 200 {
+				clear(p.photos)
+			}
+			if err != nil {
+				img = nil
+			}
+			p.photos[link] = img
+			if seq == p.seq && img != nil {
+				p.showPhoto(link)
+			}
+		})
+	})
+}
+
+// fetchPhoto downloads and decodes a lookup service's photo.
+func fetchPhoto(link string) (image.Image, error) {
+	if u, err := url.Parse(link); err != nil || u.Scheme != "https" && u.Scheme != "http" {
+		return nil, errors.New("not a web address")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	data, err := httpx.Request{UserAgent: export.UserAgent, Limit: maxPhotoBytes}.Get(ctx, link)
+	if err != nil {
+		return nil, err
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width*cfg.Height > maxPhotoPixels {
+		return nil, errors.New("photo too large")
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
 }

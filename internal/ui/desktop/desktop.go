@@ -106,6 +106,7 @@ func (u *UI) showChooser() {
 	u.closeView()
 	c := newChooser(u)
 	u.Window.SetContent(c.content)
+	escapeKeys(u.Window.Canvas())
 	u.chooser = c
 	u.Window.SetMainMenu(u.chooserMenu())
 	u.Window.SetTitle(AppName)
@@ -150,4 +151,11 @@ func (u *UI) closeLog() {
 	u.showChooser()
 }
 
-func (u *UI) showError(err error) { dialog.ShowError(err, u.Window) }
+// focusCall gives the keyboard back to the call field when a log is open.
+func (u *UI) focusCall() {
+	if u.view != nil {
+		u.view.entry.focusCall()
+	}
+}
+
+func (u *UI) showError(err error) { showDialog(dialog.NewError(err, u.Window), u.Window) }

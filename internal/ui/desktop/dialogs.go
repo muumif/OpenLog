@@ -30,7 +30,7 @@ func formDialog(w fyne.Window, title, confirm string, items []*widget.FormItem, 
 		}
 	}, w)
 	d.Resize(size)
-	d.Show()
+	showDialog(d, w)
 }
 
 // listerFor returns a dialog start location for dir, or nil if it does
@@ -46,7 +46,7 @@ func listerFor(dir string) fyne.ListableURI {
 // showFileDialog shows a file or folder dialog at the size every file
 // dialog uses, starting in dir when it exists and listing only files with
 // one of exts (all files for none).
-func showFileDialog(d *dialog.FileDialog, dir string, exts []string) {
+func showFileDialog(d *dialog.FileDialog, w fyne.Window, dir string, exts []string) {
 	if len(exts) > 0 {
 		d.SetFilter(storage.NewExtensionFileFilter(exts))
 	}
@@ -54,7 +54,7 @@ func showFileDialog(d *dialog.FileDialog, dir string, exts []string) {
 		d.SetLocation(l)
 	}
 	d.Resize(fyne.NewSize(900, 600))
-	d.Show()
+	showDialog(d, w)
 }
 
 // openLogDialog asks for a log, an .opl or a .dxn/.dxl (opened as an
@@ -72,7 +72,7 @@ func (u *UI) openLogDialog() {
 		r.Close()
 		u.openLog(path)
 	}, u.Window)
-	showFileDialog(d, u.Manager.LogDir(), append([]string{app.LogExt}, app.ForeignExts...))
+	showFileDialog(d, u.Window, u.Manager.LogDir(), append([]string{app.LogExt}, app.ForeignExts...))
 }
 
 // stationDialog edits the contest configuration: callsign, exchange and
@@ -87,7 +87,7 @@ func (v *logView) stationDialog() {
 		if f.Kind() != reflect.String {
 			continue
 		}
-		e := widget.NewEntry()
+		e := newTextEntry()
 		e.SetText(f.String())
 		items = append(items, widget.NewFormItem(rv.Type().Field(i).Name, e))
 		apply = append(apply, func() { f.SetString(strings.TrimSpace(e.Text)) })
@@ -124,15 +124,15 @@ func (v *logView) messagesDialog() {
 		}
 	}, v.u.Window)
 	d.Resize(fyne.NewSize(960, 560))
-	d.Show()
+	showDialog(d, v.u.Window)
 }
 
 // messageRows lays out the message entries: a header row, then per key
 // its name, the CQ entry and the S&P entry. entries is by message key.
-func messageRows(msgs map[string]string) (rows *fyne.Container, entries map[string]*widget.Entry) {
-	entries = map[string]*widget.Entry{}
-	entry := func(k string) *widget.Entry {
-		e := widget.NewEntry()
+func messageRows(msgs map[string]string) (rows *fyne.Container, entries map[string]*fieldEntry) {
+	entries = map[string]*fieldEntry{}
+	entry := func(k string) *fieldEntry {
+		e := newTextEntry()
 		e.SetText(msgs[k])
 		entries[k] = e
 		return e
@@ -175,7 +175,7 @@ func messageLabel(key string) string {
 
 // operatorDialog changes the current operator (OP).
 func (v *logView) operatorDialog() {
-	e := widget.NewEntry()
+	e := newTextEntry()
 	e.SetText(v.ses.Operator())
 	formDialog(v.u.Window, "Operator", "OK", []*widget.FormItem{widget.NewFormItem("Callsign", e)}, fyne.NewSize(360, 160), func() {
 		v.ses.SetOperator(e.Text)
@@ -192,18 +192,18 @@ func (v *logView) rescore() {
 // editQSO is the QSO edit window.
 func (v *logView) editQSO(q *qso.QSO) {
 	edit := *q
-	text := func(s string) *widget.Entry { e := widget.NewEntry(); e.SetText(s); return e }
+	text := func(s string) *fieldEntry { e := newTextEntry(); e.SetText(s); return e }
 	call, tm := text(q.Call), text(q.Time.UTC().Format("2006-01-02 15:04:05"))
 	freq, mode := text(strconv.FormatFloat(q.FreqKHz, 'f', -1, 64)), text(q.Mode)
 	rst, rstRcvd, nr, op := text(q.RST), text(q.RSTRcvd), text(strconv.Itoa(q.Nr)), text(q.Operator)
-	xqso := widget.NewCheck("not counted (X-QSO)", nil)
+	xqso := newEscCheck("not counted (X-QSO)", nil)
 	xqso.SetChecked(q.XQSO)
 	items := []*widget.FormItem{
 		widget.NewFormItem("Call", call), widget.NewFormItem("Time (UTC)", tm),
 		widget.NewFormItem("Freq kHz", freq), widget.NewFormItem("Mode", mode),
 		widget.NewFormItem("RST sent", rst), widget.NewFormItem("RST rcvd", rstRcvd), widget.NewFormItem("Nr sent", nr),
 	}
-	exchEntries := map[string]*widget.Entry{}
+	exchEntries := map[string]*fieldEntry{}
 	for _, name := range exchangeFields {
 		label := name
 		if f := v.ses.Rules.Fields[name]; f != nil && f.Visible {
@@ -240,7 +240,7 @@ func (v *logView) editQSO(q *qso.QSO) {
 	})
 	save.Importance = widget.HighImportance
 	del := widget.NewButton("Delete", func() {
-		dialog.ShowConfirm("Delete QSO", fmt.Sprintf("Delete QSO %d with %s?", q.ID, q.Call), func(yes bool) {
+		showDialog(dialog.NewConfirm("Delete QSO", fmt.Sprintf("Delete QSO %d with %s?", q.ID, q.Call), func(yes bool) {
 			if !yes {
 				return
 			}
@@ -249,14 +249,15 @@ func (v *logView) editQSO(q *qso.QSO) {
 				return
 			}
 			d.Hide()
-		}, v.u.Window)
+		}, v.u.Window), v.u.Window)
 	})
 	del.Importance = widget.DangerImportance
 	cancel := widget.NewButton("Cancel", func() { d.Hide(); v.entry.focusCall() })
 	d = dialog.NewCustomWithoutButtons(fmt.Sprintf("QSO %d", q.ID), widget.NewForm(items...), v.u.Window)
 	d.SetButtons([]fyne.CanvasObject{del, cancel, save})
 	d.Resize(fyne.NewSize(480, 0))
-	d.Show()
+	d.SetOnClosed(v.entry.focusCall) // Esc
+	showDialog(d, v.u.Window)
 }
 
 // exportDialog writes the log in a format to a file the operator picks.
@@ -280,7 +281,7 @@ func (v *logView) exportDialog(format string) {
 		v.entry.setStatus("exported " + w.URI().Path())
 	}, v.u.Window)
 	d.SetFileName(export.FileName(v.ses.Def.ID, format))
-	showFileDialog(d, filepath.Dir(v.ses.Store.Path()), nil)
+	showFileDialog(d, v.u.Window, filepath.Dir(v.ses.Store.Path()), nil)
 }
 
 // importDialog merges QSOs from a Cabrillo or ADIF file (Log → Import);
@@ -308,10 +309,10 @@ func (v *logView) importDialog(format string) {
 		if len(problems) > 0 {
 			msg += fmt.Sprintf("\n\n%d problems:\n%s", len(problems), strings.Join(first(problems, 15), "\n"))
 		}
-		dialog.ShowInformation("Import", msg, v.u.Window)
+		showDialog(dialog.NewInformation("Import", msg, v.u.Window), v.u.Window)
 	}, v.u.Window)
 	home, _ := os.UserHomeDir()
-	showFileDialog(d, home, export.ImportExts(format))
+	showFileDialog(d, v.u.Window, home, export.ImportExts(format))
 }
 
 func first(list []string, n int) []string {

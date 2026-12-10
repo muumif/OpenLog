@@ -63,8 +63,8 @@ type NewLogCard struct {
 	form        *fyne.Container
 
 	call, operators, grid, exchange *fieldEntry
-	category, power, assisted, band *widget.Select
-	path                            *widget.Entry
+	category, power, assisted, band *escSelect
+	path                            *fieldEntry
 	pathEdited, settingPath         bool
 }
 
@@ -100,8 +100,8 @@ func NewNewLogCard(o NewLogOptions) *NewLogCard {
 		return e
 	}
 	n.call, n.operators, n.grid, n.exchange = upper("e.g. SM7IUN"), upper("optional"), upper("e.g. JO65"), upper("zone, state, power…")
-	sel := func(options ...string) *widget.Select {
-		s := widget.NewSelect(options, nil)
+	sel := func(options ...string) *escSelect {
+		s := newEscSelect(options, nil)
 		s.SetSelectedIndex(0)
 		return s
 	}
@@ -112,7 +112,7 @@ func NewNewLogCard(o NewLogOptions) *NewLogCard {
 	n.power = sel("HIGH", "LOW", "QRP")
 	n.assisted = sel("NON-ASSISTED", "ASSISTED")
 	n.band = sel("ALL", "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M")
-	n.path = widget.NewEntry()
+	n.path = newTextEntry()
 	n.path.OnChanged = func(string) {
 		if !n.settingPath {
 			n.pathEdited = true
@@ -184,7 +184,7 @@ func (n *NewLogCard) Start(id string) {
 	})
 	n.dialog = d
 	d.Resize(fyne.NewSize(620, n.form.MinSize().Height+120))
-	d.Show()
+	showDialog(d, n.o.Window)
 	n.o.Window.Canvas().Focus(n.call)
 }
 
@@ -232,15 +232,7 @@ func (n *NewLogCard) filter(q string) {
 	words := strings.Fields(strings.ToLower(q))
 	n.shown = n.shown[:0]
 	for _, it := range n.o.Contests {
-		hay := strings.ToLower(it.ID + " " + it.Name)
-		match := true
-		for _, w := range words {
-			if !strings.Contains(hay, w) {
-				match = false
-				break
-			}
-		}
-		if match {
+		if hasWords(it.ID+" "+it.Name, words) {
 			n.shown = append(n.shown, it)
 		}
 	}
@@ -281,7 +273,7 @@ func (n *NewLogCard) chooseFolder() {
 		}
 		n.path.SetText(filepath.Join(dir.Path(), name))
 	}, n.o.Window)
-	showFileDialog(d, filepath.Dir(n.path.Text), nil)
+	showFileDialog(d, n.o.Window, filepath.Dir(n.path.Text), nil)
 }
 
 func (n *NewLogCard) create() {

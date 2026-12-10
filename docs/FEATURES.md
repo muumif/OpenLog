@@ -19,13 +19,16 @@
 - **Scoring** live: points, multipliers, summary by band, mode or period.
 - **Check windows**: check partials (Super Check Partial database and the
   log), N+1, check callsign (where the call is already in the log),
-  check multipliers, station info from QRZ.com / HamQTH.
+  check multipliers, station info from QRZ.com / HamQTH with the
+  operator's photo and a button that opens the call's page.
 - **Call rating**: a coloured border on the entry line shows whether the
   check partials list and QRZ.com / HamQTH know the call.
 - **Prefill** of the exchange from earlier QSOs with the station.
 - **ESM** (Enter Sends Message), run and S&P message sets, function key
-  message editor, full contest keyboard (F1–F7, Ins, +, Space, Ctrl+W …)
-  and call-field commands ([COMMANDS.md](COMMANDS.md)).
+  message editor, full contest keyboard (F1–F7, Ins, +, Space, Ctrl+W,
+  Ctrl+Tab for run / S&P …) and call-field commands
+  ([COMMANDS.md](COMMANDS.md)); the keyboard help has a search box.
+- **Esc** closes the open dialog or menu, like its Cancel button.
 - **Edit and delete QSOs** in the entry line or an edit window; undo a
   wiped entry; X-QSOs; rescore; lock the log read-only.
 - **Periods and serial numbers** per contest rules (per band, per mode).
@@ -44,7 +47,8 @@
 
 - **Radios (CAT)** over serial, TCP or UDP: Kenwood, Elecraft, Flex,
   Expert, ELAD, QRP Labs, TenTec, Xiegu, Yaesu (modern and legacy), Icom
-  CI-V, and TCI (Expert, Thetis, AetherSDR); 119 models.
+  CI-V, and TCI (Expert, Thetis, AetherSDR); 119 models, found with a
+  search in the radio settings.
 - **CW**: WinKeyer v2/v3, serial DTR/RTS keying with PTT, or CW through the
   radio's CAT (Icom follows OpenLog's speed and Esc stops it). Speed
   changes from the keyboard or `++`/`--` in messages.

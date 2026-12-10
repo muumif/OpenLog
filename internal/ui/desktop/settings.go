@@ -87,7 +87,7 @@ type settingsEditor struct {
 	ports   []string
 	apply   []func() error                 // copy the widgets back into the settings
 	rows    map[string][]fyne.CanvasObject // label and input of each setting, by JSON path
-	selects map[string]*widget.Select      // enumerated settings, by JSON path
+	selects map[string]*escSelect          // enumerated settings, by JSON path
 	scrolls []*container.Scroll            // the tabs, refreshed when rows hide or show
 }
 
@@ -96,7 +96,7 @@ type settingsEditor struct {
 // Saving restarts the radios, keyer and services of the open log.
 func (u *UI) showSettings(open string) {
 	cfg := u.Manager.Settings()
-	ed := &settingsEditor{w: u.Window, models: []string{""}, rows: map[string][]fyne.CanvasObject{}, selects: map[string]*widget.Select{}}
+	ed := &settingsEditor{w: u.Window, models: []string{""}, rows: map[string][]fyne.CanvasObject{}, selects: map[string]*escSelect{}}
 	for _, m := range radio.Models() {
 		ed.models = append(ed.models, m.Name)
 	}
@@ -156,7 +156,8 @@ func (u *UI) showSettings(open string) {
 		}
 	}, u.Window)
 	d.Resize(fyne.NewSize(780, 660))
-	d.Show()
+	d.SetOnClosed(u.focusCall)
+	showDialog(d, u.Window)
 }
 
 func jsonName(f reflect.StructField) string {
@@ -246,7 +247,7 @@ func (ed *settingsEditor) add(form *fyne.Container, v reflect.Value, path, name 
 	label := settingsLabel(name)
 	switch v.Kind() {
 	case reflect.Bool:
-		c := widget.NewCheck("", nil)
+		c := newEscCheck("", nil)
 		c.SetChecked(v.Bool())
 		ed.apply = append(ed.apply, func() error { v.SetBool(c.Checked); return nil })
 		ed.row(form, path, label, c)
@@ -255,7 +256,7 @@ func (ed *settingsEditor) add(form *fyne.Container, v reflect.Value, path, name 
 			ed.row(form, path, label, ed.intSelect(v, options))
 			return
 		}
-		e := widget.NewEntry()
+		e := newTextEntry()
 		e.SetText(strconv.FormatInt(v.Int(), 10))
 		ed.apply = append(ed.apply, func() error {
 			n, err := strconv.Atoi(strings.TrimSpace(e.Text))
@@ -267,7 +268,7 @@ func (ed *settingsEditor) add(form *fyne.Container, v reflect.Value, path, name 
 		})
 		ed.row(form, path, label, e)
 	case reflect.Float64:
-		e := widget.NewEntry()
+		e := newTextEntry()
 		e.SetText(strconv.FormatFloat(v.Float(), 'f', -1, 64))
 		ed.apply = append(ed.apply, func() error {
 			n, err := strconv.ParseFloat(strings.TrimSpace(e.Text), 64)
@@ -285,7 +286,7 @@ func (ed *settingsEditor) add(form *fyne.Container, v reflect.Value, path, name 
 
 // intSelect is a select of whole-number choices; a value not among them
 // (typed into settings.json) is kept as an extra choice.
-func (ed *settingsEditor) intSelect(v reflect.Value, options []int) *widget.Select {
+func (ed *settingsEditor) intSelect(v reflect.Value, options []int) *escSelect {
 	cur := int(v.Int())
 	if !slices.Contains(options, cur) {
 		options = append([]int{cur}, options...)
@@ -294,7 +295,7 @@ func (ed *settingsEditor) intSelect(v reflect.Value, options []int) *widget.Sele
 	for i, n := range options {
 		texts[i] = intOption(n)
 	}
-	s := widget.NewSelect(texts, nil)
+	s := newEscSelect(texts, nil)
 	s.SetSelected(intOption(cur))
 	ed.apply = append(ed.apply, func() error {
 		if i := slices.Index(texts, s.Selected); i >= 0 {
@@ -308,12 +309,15 @@ func (ed *settingsEditor) intSelect(v reflect.Value, options []int) *widget.Sele
 // stringInput picks a select for enumerations and radio models, a combo
 // box of detected serial ports for ports, and a folder chooser for folders.
 func (ed *settingsEditor) stringInput(v reflect.Value, path, name string) fyne.CanvasObject {
-	options := settingsOptions[path]
-	if path == "radios.model" {
-		options = ed.models
+	if path == "radios.model" { // a long list: searchable
+		s := newSearchSelect(ed.models, nil)
+		s.SetSelected(v.String())
+		ed.apply = append(ed.apply, func() error { v.SetString(s.Selected); return nil })
+		return s
 	}
+	options := settingsOptions[path]
 	if options != nil {
-		s := widget.NewSelect(options, nil)
+		s := newEscSelect(options, nil)
 		s.SetSelected(v.String())
 		ed.apply = append(ed.apply, func() error { v.SetString(s.Selected); return nil })
 		ed.selects[path] = s
@@ -326,9 +330,9 @@ func (ed *settingsEditor) stringInput(v reflect.Value, path, name string) fyne.C
 		ed.apply = append(ed.apply, func() error { v.SetString(strings.TrimSpace(se.Text)); return nil })
 		return se
 	}
-	e := widget.NewEntry()
+	e := newTextEntry()
 	if name == "password" {
-		e = widget.NewPasswordEntry()
+		e = newPasswordEntry()
 	}
 	e.SetText(v.String())
 	ed.apply = append(ed.apply, func() error { v.SetString(strings.TrimSpace(e.Text)); return nil })
@@ -345,7 +349,7 @@ func (ed *settingsEditor) stringInput(v reflect.Value, path, name string) fyne.C
 			d.SetLocation(l)
 		}
 		d.Resize(fyne.NewSize(800, 520))
-		d.Show()
+		showDialog(d, ed.w)
 	})
 	return container.NewBorder(nil, nil, nil, choose, e)
 }

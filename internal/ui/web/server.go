@@ -418,6 +418,7 @@ func (s *Server) networkStations(w http.ResponseWriter, r *http.Request) {
 // lookup asks QRZ.com / HamQTH for a call. With "cached" it answers at
 // once from the saved answers ("saved": when it was fetched; 404 when
 // there is none), so the page can show it while the service is asked.
+// "page" is the call's page on the service.
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Call   string
@@ -440,8 +441,9 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeJSON(w, struct {
 				lookup.Result
+				Page  string    `json:"page"`
 				Saved time.Time `json:"saved"`
-			}{e.Result, e.Fetched})
+			}{e.Result, e.Result.Page(), e.Fetched})
 		}
 		return
 	}
@@ -452,7 +454,10 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, err)
 		return
 	}
-	writeJSON(w, res)
+	writeJSON(w, struct {
+		lookup.Result
+		Page string `json:"page"`
+	}{res, res.Page()})
 }
 
 // rateCall rates a call against the check partials list and the lookup

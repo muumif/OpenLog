@@ -27,7 +27,23 @@ type Result struct {
 	CQZone  string `json:"cq_zone"`
 	ITUZone string `json:"itu_zone"`
 	Email   string `json:"email"`
+	Image   string `json:"image,omitempty"` // URL of the operator's photo, if they put one up
 	Source  string `json:"source"`
+}
+
+// Page is the call's page on the service that answered (QRZ.com or
+// HamQTH), for opening in a browser; "" for any other source.
+func (r Result) Page() string {
+	call := url.PathEscape(strings.ToUpper(r.Call))
+	switch {
+	case r.Call == "":
+		return ""
+	case r.Source == "QRZ.com":
+		return "https://www.qrz.com/db/" + call
+	case r.Source == "HamQTH":
+		return "https://www.hamqth.com/" + call
+	}
+	return ""
 }
 
 // Service looks up a callsign.
@@ -64,6 +80,7 @@ type qrzDB struct {
 		CQZone  string `xml:"cqzone"`
 		ITUZone string `xml:"ituzone"`
 		Email   string `xml:"email"`
+		Image   string `xml:"image"`
 	} `xml:"Callsign"`
 }
 
@@ -121,7 +138,7 @@ func (q *QRZ) Lookup(ctx context.Context, call string) (Result, error) {
 		c := db.Callsign
 		return Result{Call: strings.ToUpper(c.Call), Name: strings.TrimSpace(c.Fname + " " + c.Name), QTH: c.Addr2,
 			State: c.State, County: c.County, Country: c.Country, Grid: c.Grid, CQZone: c.CQZone, ITUZone: c.ITUZone,
-			Email: c.Email, Source: "QRZ.com"}, nil
+			Email: c.Email, Image: c.Image, Source: "QRZ.com"}, nil
 	}
 	return Result{}, errors.New("QRZ session error")
 }
@@ -152,6 +169,7 @@ type hamqthResp struct {
 		CQ       string `xml:"cq"`
 		ITU      string `xml:"itu"`
 		Email    string `xml:"email"`
+		Picture  string `xml:"picture"`
 	} `xml:"search"`
 }
 
@@ -202,7 +220,7 @@ func (h *HamQTH) Lookup(ctx context.Context, call string) (Result, error) {
 			name = s.Name
 		}
 		return Result{Call: strings.ToUpper(s.Callsign), Name: name, QTH: s.QTH, State: s.State, County: s.County,
-			Country: s.Country, Grid: s.Grid, CQZone: s.CQ, ITUZone: s.ITU, Email: s.Email, Source: "HamQTH"}, nil
+			Country: s.Country, Grid: s.Grid, CQZone: s.CQ, ITUZone: s.ITU, Email: s.Email, Image: s.Picture, Source: "HamQTH"}, nil
 	}
 	return Result{}, errors.New("HamQTH session error")
 }

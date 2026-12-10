@@ -112,7 +112,7 @@ func (sc *serversCard) setServers(found []network.ServerInfo) {
 // connectDialog asks for a server's address (and password) and joins it.
 func (u *UI) connectDialog() {
 	cfg := u.Manager.Settings()
-	addr, pw, id := widget.NewEntry(), widget.NewPasswordEntry(), widget.NewEntry()
+	addr, pw, id := newTextEntry(), newPasswordEntry(), newTextEntry()
 	addr.SetPlaceHolder("192.168.1.10 or host:port")
 	addr.SetText(cfg.Network.LastServer)
 	pw.SetPlaceHolder("if the server has one")
@@ -171,7 +171,7 @@ func (u *UI) joinServer(addr, password string, needsPassword bool) {
 }
 
 func (u *UI) passwordDialog(addr, note string) {
-	pw := widget.NewPasswordEntry()
+	pw := newPasswordEntry()
 	formDialog(u.Window, note+"Password for "+addr, "Connect", []*widget.FormItem{
 		widget.NewFormItem("Password", pw),
 	}, fyne.NewSize(420, 180), func() {

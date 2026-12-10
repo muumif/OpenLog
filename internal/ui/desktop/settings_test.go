@@ -6,7 +6,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/config"
 )
@@ -18,7 +17,7 @@ func TestKeyerSettingsHiding(t *testing.T) {
 	a := test.NewTempApp(t)
 	cfg := config.Defaults()
 	cfg.Keyer.Type, cfg.Keyer.Port = "cat", "serial:/dev/cu.wk"
-	ed := &settingsEditor{w: a.NewWindow("s"), rows: map[string][]fyne.CanvasObject{}, selects: map[string]*widget.Select{}}
+	ed := &settingsEditor{w: a.NewWindow("s"), rows: map[string][]fyne.CanvasObject{}, selects: map[string]*escSelect{}}
 	ed.scroll(ed.form(reflect.ValueOf(&cfg).Elem().FieldByName("Keyer"), "keyer"))
 	ed.wireHiding()
 	visible := func(path string) bool { return ed.rows[path][0].Visible() && ed.rows[path][1].Visible() }

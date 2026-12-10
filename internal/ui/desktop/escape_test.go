@@ -1,0 +1,151 @@
+package desktop
+
+import (
+	"strings"
+	"testing"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
+)
+
+var escKey = &fyne.KeyEvent{Name: fyne.KeyEscape}
+
+// TestEscapeClosesDialogs closes dialogs with Esc: with nothing focused
+// (the window's key handler), from a text field, a password field, a
+// check box and a drop-down, and only the top one of two.
+func TestEscapeClosesDialogs(t *testing.T) {
+	a := test.NewTempApp(t)
+	w := a.NewWindow("esc")
+	w.Resize(fyne.NewSize(800, 600))
+	c := w.Canvas()
+	escapeKeys(c)
+
+	text, pw, check, sel := newTextEntry(), newPasswordEntry(), newEscCheck("check", nil), newEscSelect([]string{"a", "b"}, nil)
+	for _, input := range []fyne.Focusable{nil, text, pw, check, sel} {
+		cancelled := false
+		d := dialog.NewCustomConfirm("Test", "OK", "Cancel", container.NewVBox(text, pw, check, sel), func(ok bool) { cancelled = !ok }, w)
+		showDialog(d, w)
+		if input == nil {
+			c.OnTypedKey()(escKey)
+		} else {
+			c.Focus(input)
+			input.TypedKey(escKey)
+		}
+		if c.Overlays().Top() != nil || !cancelled {
+			t.Errorf("%T: Esc did not cancel the dialog", input)
+		}
+	}
+
+	// Two dialogs: Esc closes the one on top, then the other.
+	showDialog(dialog.NewInformation("Below", "", w), w)
+	showDialog(dialog.NewInformation("Above", "", w), w)
+	c.OnTypedKey()(escKey)
+	if n := len(c.Overlays().List()); n != 1 {
+		t.Fatalf("after one Esc %d dialogs open, want 1", n)
+	}
+	c.OnTypedKey()(escKey)
+	if c.Overlays().Top() != nil {
+		t.Error("second Esc left a dialog open")
+	}
+
+	// A typed key other than Esc still types.
+	test.Type(text, "abc")
+	if text.Text != "abc" {
+		t.Errorf("text field %q", text.Text)
+	}
+}
+
+// TestSearchSelect searches the radio models: the list narrows to the
+// options with every word, Enter picks the first, Esc closes the list
+// without changing the choice.
+func TestSearchSelect(t *testing.T) {
+	a := test.NewTempApp(t)
+	w := a.NewWindow("search")
+	models := []string{"", "Icom IC-7300", "Icom IC-7610", "Kenwood TS-590S", "Yaesu FTDX101D"}
+	s := newSearchSelect(models, nil)
+	s.SetSelected("Icom IC-7610")
+	w.SetContent(container.NewVBox(s))
+	w.Resize(fyne.NewSize(600, 500))
+
+	test.Tap(s)
+	if s.popup == nil || !s.popup.Visible() || w.Canvas().Focused() != s.search {
+		t.Fatal("tapping did not open the list with the search focused")
+	}
+	test.Type(s.search, "icom 73")
+	if len(s.shown) != 1 || s.shown[0] != "Icom IC-7300" {
+		t.Fatalf("search icom 73: %v", s.shown)
+	}
+	s.search.TypedKey(escKey)
+	if s.popup.Visible() || s.Selected != "Icom IC-7610" {
+		t.Errorf("Esc: list open %v, selected %q", s.popup.Visible(), s.Selected)
+	}
+
+	s.TypedKey(&fyne.KeyEvent{Name: fyne.KeySpace}) // the keyboard opens it too
+	if !s.popup.Visible() || len(s.shown) != len(models) {
+		t.Fatalf("Space: open %v, %d shown", s.popup.Visible(), len(s.shown))
+	}
+	test.Type(s.search, "ken")
+	s.search.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if s.popup.Visible() || s.Selected != "Kenwood TS-590S" {
+		t.Errorf("Enter: list open %v, selected %q", s.popup.Visible(), s.Selected)
+	}
+	if optionText("") != "none" {
+		t.Error("the empty model is not listed as none")
+	}
+}
+
+// TestKeyHelpSearch narrows Help → Keyboard and commands to the rows with
+// every word, under their section titles.
+func TestKeyHelpSearch(t *testing.T) {
+	all := keyHelp("")
+	for _, want := range []string{"Entry line", "Ctrl+Tab", "Message placeholders", "On a Mac"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("help lacks %q", want)
+		}
+	}
+	band := keyHelp("BAND higher")
+	if !strings.Contains(band, "next lower / higher band") || !strings.HasPrefix(band, "Commands and windows") ||
+		strings.Contains(band, "send message") || strings.Contains(band, "Entry line") {
+		t.Errorf("search band higher:\n%s", band)
+	}
+	if mac := keyHelp("on a mac"); !strings.Contains(mac, "Option key") {
+		t.Errorf("a matching title shows its whole section:\n%s", mac)
+	}
+	if got := keyHelp("zzzz"); got != "" {
+		t.Errorf("no match: %q", got)
+	}
+}
+
+// keyHelpDialog finds the search and text of the open help dialog.
+func keyHelpDialog(t *testing.T, c fyne.Canvas) (*fieldEntry, *widget.Label) {
+	t.Helper()
+	var search *fieldEntry
+	var text *widget.Label
+	var walk func(o fyne.CanvasObject)
+	walk = func(o fyne.CanvasObject) {
+		switch x := o.(type) {
+		case *fieldEntry:
+			search = x
+		case *widget.Label:
+			if x.TextStyle.Monospace {
+				text = x
+			}
+		case *fyne.Container:
+			for _, o := range x.Objects {
+				walk(o)
+			}
+		case fyne.Widget:
+			for _, o := range test.TempWidgetRenderer(t, x).Objects() {
+				walk(o)
+			}
+		}
+	}
+	walk(c.Overlays().Top())
+	if search == nil || text == nil {
+		t.Fatal("help dialog without search or text")
+	}
+	return search, text
+}

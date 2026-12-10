@@ -99,15 +99,10 @@ func (u *UI) showUpdateResult(res update.Result, err error) {
 		u.showError(err)
 		return
 	}
-	refocus := func() {
-		if u.view != nil {
-			u.view.entry.focusCall()
-		}
-	}
 	if !res.Newer {
 		d := dialog.NewInformation("Check for updates", AppName+" "+res.Current+" is the latest version.", u.Window)
-		d.SetOnClosed(refocus)
-		d.Show()
+		d.SetOnClosed(u.focusCall)
+		showDialog(d, u.Window)
 		return
 	}
 	u.announceUpdate(res.Latest)
@@ -115,11 +110,11 @@ func (u *UI) showUpdateResult(res update.Result, err error) {
 		fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	scroll := container.NewVScroll(releaseNotes(res.Latest.Notes))
 	scroll.SetMinSize(fyne.NewSize(520, 260))
-	dialog.ShowCustomConfirm("Check for updates", "Download…", "Later", container.NewBorder(head, nil, nil, nil, scroll),
+	showDialog(dialog.NewCustomConfirm("Check for updates", "Download…", "Later", container.NewBorder(head, nil, nil, nil, scroll),
 		func(ok bool) {
 			if ok {
 				u.openURL(res.Latest.URL)
 			}
-			refocus()
-		}, u.Window)
+			u.focusCall()
+		}, u.Window), u.Window)
 }

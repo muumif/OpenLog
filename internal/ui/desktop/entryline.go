@@ -26,7 +26,8 @@ import (
 
 // fieldEntry is an entry-line input. It upper-cases what is typed, drops
 // characters a field cannot hold (including the symbols macOS types for
-// Option-letter shortcuts), and hands contest keys to the log view.
+// Option-letter shortcuts), and hands contest keys to the log view. In a
+// dialog (newTextEntry), Esc closes the dialog.
 type fieldEntry struct {
 	widget.Entry
 	allowed func(rune) bool
@@ -106,7 +107,7 @@ func (e *fieldEntry) TypedShortcut(s fyne.Shortcut) {
 }
 
 func (e *fieldEntry) TypedKey(k *fyne.KeyEvent) {
-	if e.onKey != nil && e.onKey(k.Name) {
+	if e.onKey != nil && e.onKey(k.Name) || escapeFrom(e, k) {
 		return
 	}
 	e.Entry.TypedKey(k)

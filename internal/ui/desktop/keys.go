@@ -148,57 +148,96 @@ func (l *entryLine) rune(r rune) bool {
 	return true
 }
 
-// keyHelp lists the keys for Help → Keyboard and commands.
-func keyHelp() string {
-	var b strings.Builder
-	line := func(k, what string) { b.WriteString(padRight(k, 22) + what + "\n") }
-	b.WriteString("Entry line\n")
-	line("F1–F7", "send message (Cmd+1…7 on a Mac)")
-	line("Shift+F1–F7", "edit that message")
-	line("Ins  ;", "send call + exchange")
-	line("+  =", "send TU and log")
-	line("Enter", "Enter Sends Message (ESM)")
-	line("Ctrl+Enter", "log without sending")
-	line("Space", "fill RST, next field")
-	line("Esc", "stop transmitting / repeat loop")
-	line("Ctrl+W  Alt+W  F11", "initialize QSO (wipe)")
-	line("Ctrl+Z", "restore the wiped QSO")
-	line("Ctrl+A", "add the call to the band map")
-	line("Up / Down", "move through the log and edit a QSO")
-	line("  Enter / Esc", "  save / cancel the edit")
-	line("PgUp / PgDn", "scroll the log one page")
-	line("Ctrl+PgUp / PgDn", "scroll the log 5 pages")
-	line("Ctrl+Home / End", "first / last QSO")
-	line("3525 + Enter", "QSY to 3525 kHz")
-	line("HELP, OP, CW…", "commands typed in the call field (below)")
-	b.WriteString("\nCommands and windows (menus show the full list)\n")
-	line("Alt+F1 / Alt+F2", "next lower / higher band")
-	line("Ctrl+F1 / Ctrl+F2", "previous / next mode")
-	line("Alt+F3  Ctrl+S", "spot / self-spot")
-	line("Alt+F9 / Alt+F10", "CW speed down / up (Alt+V set)")
-	line("Alt+F  Ctrl+X", "edit last QSO / toggle X-QSO")
-	line("Ctrl+G  Ctrl+Q", "go to QSO number / last QSO")
-	line("Ctrl+O", "operator login")
-	line("Ctrl+M  Ctrl+R", "ESM on/off / repeat CQ loop")
-	line("Ctrl+F12  Alt+F12", "turn antenna short / long path")
-	line("Alt+G  Alt+T", "message to chat / cluster command")
-	line("Alt+S Alt+R Alt+Z", "summary / rate / multipliers")
-	line("Alt+O Alt+J Alt+I", "cluster / network / network chat")
-	b.WriteString("\nOn a Mac: Ctrl is the Control key and Alt the Option key.\n")
-	b.WriteString("F-keys need fn unless \"Use F1, F2, etc. keys as standard\n")
-	b.WriteString("function keys\" is on (System Settings → Keyboard); F11 may\n")
-	b.WriteString("show the desktop, so use Ctrl+W. Cmd+N/O new/open log,\n")
-	b.WriteString("Cmd+, settings, Cmd+Q quit.\n")
-	b.WriteString("\nCommands: type in the call field, then Enter\n")
+// helpSection is one part of Help → Keyboard and commands: a title and
+// either rows of key and meaning or a paragraph of text.
+type helpSection struct {
+	title string
+	rows  [][2]string
+	text  string
+}
+
+// keyHelpSections are the keys, call-field commands and message
+// placeholders, as Help → Keyboard and commands lists them.
+func keyHelpSections() []helpSection {
+	entry := helpSection{title: "Entry line", rows: [][2]string{
+		{"F1–F7", "send message (Cmd+1…7 on a Mac)"},
+		{"Shift+F1–F7", "edit that message"},
+		{"Ins  ;", "send call + exchange"},
+		{"+  =", "send TU and log"},
+		{"Enter", "Enter Sends Message (ESM)"},
+		{"Ctrl+Enter", "log without sending"},
+		{"Space", "fill RST, next field"},
+		{"Esc", "stop transmitting / repeat loop; close a dialog"},
+		{"Ctrl+W  Alt+W  F11", "initialize QSO (wipe)"},
+		{"Ctrl+Z", "restore the wiped QSO"},
+		{"Ctrl+A", "add the call to the band map"},
+		{"Up / Down", "move through the log and edit a QSO"},
+		{"  Enter / Esc", "  save / cancel the edit"},
+		{"PgUp / PgDn", "scroll the log one page"},
+		{"Ctrl+PgUp / PgDn", "scroll the log 5 pages"},
+		{"Ctrl+Home / End", "first / last QSO"},
+		{"3525 + Enter", "QSY to 3525 kHz"},
+		{"HELP, OP, CW…", "commands typed in the call field (below)"},
+	}}
+	windows := helpSection{title: "Commands and windows (menus show the full list)", rows: [][2]string{
+		{"Ctrl+Tab", "switch between running (CQ) and S&P"},
+		{"Alt+F1 / Alt+F2", "next lower / higher band"},
+		{"Ctrl+F1 / Ctrl+F2", "previous / next mode"},
+		{"Alt+F3  Ctrl+S", "spot / self-spot"},
+		{"Alt+F9 / Alt+F10", "CW speed down / up (Alt+V set)"},
+		{"Alt+F  Ctrl+X", "edit last QSO / toggle X-QSO"},
+		{"Ctrl+G  Ctrl+Q", "go to QSO number / last QSO"},
+		{"Ctrl+O", "operator login"},
+		{"Ctrl+M  Ctrl+R", "ESM on/off / repeat CQ loop"},
+		{"Ctrl+F12  Alt+F12", "turn antenna short / long path"},
+		{"Alt+G  Alt+T", "message to chat / cluster command"},
+		{"Alt+S Alt+R Alt+Z", "summary / rate / multipliers"},
+		{"Alt+O Alt+J Alt+I", "cluster / network / network chat"},
+	}}
+	mac := helpSection{title: "On a Mac", text: "Ctrl is the Control key and Alt the Option key.\n" +
+		"F-keys need fn unless \"Use F1, F2, etc. keys as standard\n" +
+		"function keys\" is on (System Settings → Keyboard); F11 may\n" +
+		"show the desktop, so use Ctrl+W. Cmd+N/O new/open log,\n" +
+		"Cmd+, settings, Cmd+Q quit."}
+	commands := helpSection{title: "Commands: type in the call field, then Enter"}
 	for _, c := range app.Commands {
-		line(strings.Join(c.Names, ", "), c.Help)
+		commands.rows = append(commands.rows, [2]string{strings.Join(c.Names, ", "), c.Help})
 	}
-	line("CW, SSB, FT8…", "change the mode")
-	b.WriteString("\nMessage placeholders\n")
+	commands.rows = append(commands.rows, [2]string{"CW, SSB, FT8…", "change the mode"})
+	placeholders := helpSection{title: "Message placeholders"}
 	for _, p := range macro.Placeholders {
-		line("{"+p.Name+"}", p.Help)
+		placeholders.rows = append(placeholders.rows, [2]string{"{" + p.Name + "}", p.Help})
 	}
-	line("{zone}, {dok}…", "what was received in that exchange field")
+	placeholders.rows = append(placeholders.rows, [2]string{"{zone}, {dok}…", "what was received in that exchange field"})
+	return []helpSection{entry, windows, mac, commands, placeholders}
+}
+
+// keyHelp is the text of Help → Keyboard and commands. With a search,
+// only the rows containing every word of it, under their section titles;
+// a section whose title matches is shown whole. "" when nothing matches.
+func keyHelp(search string) string {
+	words := strings.Fields(strings.ToLower(search))
+	has := func(s string) bool { return hasWords(s, words) }
+	var b strings.Builder
+	for _, sec := range keyHelpSections() {
+		whole := has(sec.title)
+		var rows strings.Builder
+		for _, r := range sec.rows {
+			if whole || has(r[0]+" "+r[1]) {
+				rows.WriteString(padRight(r[0], 22) + r[1] + "\n")
+			}
+		}
+		if sec.text != "" && (whole || has(sec.text)) {
+			rows.WriteString(sec.text + "\n")
+		}
+		if rows.Len() == 0 {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(sec.title + "\n" + rows.String())
+	}
 	return b.String()
 }
 
