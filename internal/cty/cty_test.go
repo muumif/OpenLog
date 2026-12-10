@@ -52,6 +52,28 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// TestWAEEntityWins resolves a call that a WAE entity and its DXCC entity
+// both list to the WAE entity, before or after it in the file.
+func TestWAEEntityWins(t *testing.T) {
+	const vienna = `Vienna Intl Ctr:          15:  28:  EU:   48.20:   -16.30:    -1.0:  *4U1V:
+    =4U1A,=C7A;
+`
+	const austria = `Austria:                  15:  28:  EU:   47.33:   -13.33:    -1.0:  OE:
+    OE,=4U1A,=C7A;
+`
+	for _, data := range []string{vienna + austria, austria + vienna} {
+		db, err := Parse(strings.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for call, want := range map[string]string{"4U1A": "4U1V", "C7A": "4U1V", "OE1A": "OE"} {
+			if m, ok := db.Lookup(call); !ok || m.Entity.Prefix != want {
+				t.Errorf("%s: got %+v, want %s", call, m.Entity, want)
+			}
+		}
+	}
+}
+
 func TestWPXPrefix(t *testing.T) {
 	cases := map[string]string{
 		"K1ABC":     "K1",

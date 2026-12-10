@@ -175,11 +175,20 @@ func (db *Database) addAlias(e *Entity, alias string) {
 		key.WriteByte(c)
 	}
 	k := strings.ToUpper(key.String())
+	table := db.prefixes
 	if exact {
-		db.exact[k] = pe
+		table = db.exact
+	}
+	// A WAE entity's calls are listed again under its DXCC entity, for
+	// programs that skip WAE entities (=4U1A: Vienna Intl Ctr and
+	// Austria): here the WAE entity keeps them, whichever comes first.
+	if old, ok := table[k]; ok && old.entity.WAEOnly && !e.WAEOnly {
 		return
 	}
-	db.prefixes[k] = pe
+	table[k] = pe
+	if exact {
+		return
+	}
 	if len(k) > db.maxLen {
 		db.maxLen = len(k)
 	}
