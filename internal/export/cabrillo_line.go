@@ -177,6 +177,8 @@ func (cv cabValues) get(name string) string {
 		return q.Time.UTC().Format("1504")
 	case "MYCALL":
 		return strings.ToUpper(st.Call)
+	case "STATE":
+		return cabState(e)
 	case "CALL":
 		return strings.ToUpper(q.Call)
 	case "SENT":

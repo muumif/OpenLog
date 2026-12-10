@@ -83,6 +83,48 @@ func TestCabrillo(t *testing.T) {
 	}
 }
 
+// TestCabrilloState writes the station's state in LOCATION and the QSO
+// line; a station outside the USA and Canada without one writes DX.
+func TestCabrilloState(t *testing.T) {
+	spec := strings.Replace(def, "  qso: [freq, mode, date, time, mycall, rst, cq_zone, call,",
+		"  location: state\n  qso: [freq, mode, date, time, mycall, rst, cq_zone, state, call,", 1)
+	d, err := contest.ParseYAML(strings.NewReader(spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := scoring.Compile(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _ := cty.Parse(strings.NewReader(ctyData))
+	for _, c := range []struct{ call, state, location, sent string }{
+		{"SM7IUN", "", "LOCATION: DX\r\n", "SM7IUN 599 14 DX W1AW"},
+		{"W1AW", "ct", "LOCATION: CT\r\n", "W1AW 599 5 CT SM7IUN"},
+		{"W1AW", "", "", "W1AW 599 5 SM7IUN"}, // a US station that has not set its state
+		{"XX9XX", "", "", "XX9XX 599 W1AW"},   // a call cty does not know
+	} {
+		e := scoring.NewEngine(r, db, scoring.Station{Call: c.call, State: c.state})
+		worked := "W1AW"
+		if c.call == "W1AW" {
+			worked = "SM7IUN"
+		}
+		q := &qso.QSO{ID: 1, Call: worked, Band: "20", FreqKHz: 14025.3, Mode: "CW", Rcvd: "5",
+			Time: time.Date(2026, 11, 28, 0, 1, 0, 0, time.UTC)}
+		e.EvaluateAll([]*qso.QSO{q})
+		var b bytes.Buffer
+		if err := WriteCabrillo(&b, &Context{Def: d, Engine: e, QSOs: []*qso.QSO{q}}, CabrilloOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		out := b.String()
+		if c.location != "" && !strings.Contains(out, c.location) || c.location == "" && strings.Contains(out, "LOCATION:") {
+			t.Errorf("%s %q: want %q in\n%s", c.call, c.state, c.location, out)
+		}
+		if !strings.Contains(out, c.sent) {
+			t.Errorf("%s %q: want %q in\n%s", c.call, c.state, c.sent, out)
+		}
+	}
+}
+
 func TestADIFRoundTrip(t *testing.T) {
 	var b bytes.Buffer
 	if err := WriteADIF(&b, ctx(t)); err != nil {

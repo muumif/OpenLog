@@ -155,11 +155,25 @@ func cabLocation(c *Context) string {
 	}
 	switch strings.ToUpper(c.Def.Get("CABRILLO_LOCATION_FIELD")) {
 	case "STATE":
-		return strings.ToUpper(st.State)
+		return cabState(c.Engine)
 	case "EXCHANGE":
 		return strings.ToUpper(st.Exchange)
 	}
 	return c.Def.Get("CABRILLO_LOCATION")
+}
+
+// cabState is the station's state or province. A station outside the
+// USA and Canada that has none writes DX, as the CQ contests' Cabrillo
+// templates ask; one whose country is unknown writes nothing.
+func cabState(e *scoring.Engine) string {
+	vars := e.Vars(nil)
+	if s, _ := vars("state"); s != "" {
+		return s
+	}
+	if c, _ := vars("country"); c != "" && c != "K" && c != "VE" {
+		return "DX"
+	}
+	return ""
 }
 
 // categoryMode derives CATEGORY-MODE from the QSOs.
