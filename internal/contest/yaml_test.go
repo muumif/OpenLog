@@ -84,6 +84,14 @@ func TestYAMLLowering(t *testing.T) {
 		{"fixed periods", "periods: {count: 4, length: 60m, first_hour: 5}\n", map[string][]string{
 			"CONTEST_FIRST_HOUR": {"5"}, "PERIOD_ALIGN": nil,
 		}},
+		{"band changes", "band_changes: {min_time: 10m, per_hour: 8, running_only: true, categories: [multi-op]}\n", map[string][]string{
+			"BAND_CHANGE_MIN_TIME": {"10"}, "BAND_CHANGE_PER_HOUR": {"8"}, "BAND_CHANGE_RUNNING_ONLY": {"YES"},
+			"BAND_CHANGE_CATEGORIES": {"MULTI-OP"},
+		}},
+		{"schedule", "schedule: {start: [sat 0:00, '10:00'], length: 48h, operating: {single-op: 36h, all: 40h}}\n", map[string][]string{
+			"CONTEST_START": {"SAT 00:00;10:00"}, "CONTEST_LENGTH": {"2880"},
+			"OPERATING_TIME_MAX": {"ALL:2400;SINGLE-OP:2160"}, "PERIOD_NUMBER": nil,
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,6 +155,11 @@ func TestYAMLErrors(t *testing.T) {
 		{minimal + "min_off_time: 60\n", "is not a duration"},
 		{minimal + "mode_groups: {DIG: [RTTY]}\n", "mode_groups: DIG is not one of the modes"},
 		{minimal + "points:\n  - {when: {dest: {continent: {match: '(EU'}}}, points: 1}\n", "missing closing )"},
+		{minimal + "band_changes: {running_only: true}\n", "give min_time, per_hour or both"},
+		{minimal + "schedule: {start: saturday 00:00, length: 48h}\n", `"saturday 00:00" is not a UTC start`},
+		{minimal + "schedule: {start: sat 00:00}\n", "give start and length"},
+		{minimal + "schedule: {start: sat 00:00, length: 24h, operating: {all: 36h}}\n", "between 0 and the contest length"},
+		{minimal + "schedule: {start: sat 00:00, length: 24h}\nperiods: {count: 2, length: 6h, contest: 12h}\n", "schedule.length and periods.contest differ"},
 	}
 	for _, tt := range tests {
 		_, err := ParseYAML(strings.NewReader(tt.src))

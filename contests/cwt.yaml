@@ -14,6 +14,7 @@ checked: 2026-10-30
 bands: [160, 80, 40, 20, 15, 10]
 modes: [CW]
 dupes: band                      # "work a station once per band only"
+schedule: {start: [wed 13:00, wed 19:00, thu 03:00, thu 07:00], length: 1h} # four one-hour sessions a week
 
 sent: []
 exchange:

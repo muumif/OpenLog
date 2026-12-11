@@ -58,6 +58,7 @@ func New(s *app.Session, st *app.Station) *Server {
 		"GET /api/bandmap":          srv.bandmap,
 		"GET /api/bandmap/next":     srv.nextSpot,
 		"GET /api/bandchange":       srv.bandChange,
+		"GET /api/clock":            srv.contestClock,
 		"POST /api/message":         srv.message,
 		"GET /api/messages":         srv.messages,
 		"PUT /api/messages":         srv.setMessages,
@@ -205,6 +206,17 @@ func (s *Server) bandChange(w http.ResponseWriter, r *http.Request) {
 		Applies   bool   `json:"applies"`
 		EntryBand string `json:"entry_band"`
 	}{b, ok, entryBand})
+}
+
+// contestClock is the contest clock (app.ContestClock), "applies": false
+// when the contest's times are not known or no contest is under way or
+// near.
+func (s *Server) contestClock(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.Station.Clock(time.Now())
+	writeJSON(w, struct {
+		app.ContestClock
+		Applies bool `json:"applies"`
+	}{c, ok})
 }
 
 func (s *Server) updateQSO(w http.ResponseWriter, r *http.Request) {

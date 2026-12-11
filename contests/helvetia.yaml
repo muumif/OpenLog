@@ -17,6 +17,7 @@ country_list: dxcc              # DXCC countries (2.6)
 bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB, RTTY, PSK31, PSK63]   # one QSO per digital mode, station and band (2.3)
 dupes: band_mode                # once per band and mode (1.6)
+schedule: {start: sat 13:00, length: 24h} # Samstag 13:00 UTC bis Sonntag 12:59 UTC
 
 sent: [rst]
 exchange:                       # HB: canton (2.5.1); others: serial (2.5.2)

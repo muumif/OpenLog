@@ -39,6 +39,7 @@ bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band
 min_off_time: 60m
+schedule: {start: sat 00:00, length: 48h}
 
 sent: [rst]
 exchange:
@@ -77,8 +78,9 @@ cabrillo:
 | `dupes` | Once per `contest`, `band` (default), `mode`, `band_mode`, `period`, `period_band`, `period_mode`, `period_band_mode`; `none`: a repeat is never a dupe. |
 | `dupe_window` | Re-working is allowed after this time, e.g. `30m`. |
 | `portable_distinct` | `true`: K1ABC and K1ABC/P are different stations. |
-| `min_off_time` | Shortest off time, e.g. `60m`. |
+| `min_off_time` | Shortest off time, e.g. `60m`: shorter breaks count as operating time (statistics, contest clock). |
 | `first_serial` | First serial number sent (default 1). |
+| `schedule` | When the contest runs, for the contest clock in the status bar: `{start, length, operating}`. `start` is the UTC start, `sat 00:00` for a weekday or `"10:00"` for a contest held on set dates (the round the first QSO falls in); a list for several sessions a week (`[wed 13:00, thu 03:00]`). `length` is the contest length (`48h`). `operating` is the most operating time per operator category, e.g. `{single-op: 36h}`, or `{all: 36h}` for everyone; breaks of `min_off_time` or more are off time. Contests with `periods` have a clock without it; for a local-time start the clock starts with the first QSO. |
 | `band_changes` | A band change rule, shown as a countdown in the status bar and warned about when a QSO breaks it: `{min_time, per_hour, running_only, categories}`. `min_time` (e.g. `10m`) is how long the station stays on a band, counted from its first QSO there; `per_hour` the band changes allowed per clock hour. `running_only: true` applies it only while running (CQ); `categories` limits it to those operator categories (e.g. `[MULTI-OP]`). Only the station's own QSOs count, X-QSOs don't. |
 | `periods` | `{count, length, first_hour, contest}`: `count` periods of `length` (or as many as fit in `contest`), following the clock. `first_hour` is the UTC start hour; omit it for contests that start at a local time (the contest then starts at the period boundary before the first QSO, e.g. 07:30 for a 09:30 local start with 15-minute periods). |
 | `sent` | Which sent items are log columns: `rst`, `serial`. |

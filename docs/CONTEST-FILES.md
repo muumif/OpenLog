@@ -181,7 +181,7 @@ Rule keys split their values at `;`, so a condition cannot contain `;`.
 | `MODES` | Contest modes; QSOs in other modes are invalid |
 | `MODE_GROUP` | `GROUP;mode;mode…`: radio modes that count as `GROUP`, e.g. `PH;SSB;AM;FM`. Without it a radio mode maps to the contest mode of the same family (CW, phone, RTTY, digital) |
 | `DXCC_DB_USE_ARRL_LIST` | `YES`: DXCC entities only, without the WAE list's extra countries |
-| `MIN_OFF_TIME` | Shortest off time in minutes (statistics; default 60) |
+| `MIN_OFF_TIME` | Shortest off time in minutes (statistics and the contest clock; default 60) |
 | `SELF_SPOT_ALLOWED` | `YES` enables spotting yourself to the cluster |
 
 ### Dupes and serial numbers
@@ -203,6 +203,16 @@ Rule keys split their values at `;`, so a condition cannot contain `;`.
 | `BAND_CHANGE_PER_HOUR` | Band changes allowed per clock hour |
 | `BAND_CHANGE_RUNNING_ONLY` | `YES`: only while running (CQ) |
 | `BAND_CHANGE_CATEGORIES` | `;`-separated operator categories the rule is for; all when absent |
+
+### Contest clock
+
+| Key | Meaning |
+|---|---|
+| `CONTEST_START` | `;`-separated UTC starts: `SAT 00:00` for a weekday, `10:00` for any day (contests on set dates) |
+| `CONTEST_LENGTH` | Contest length in minutes (also for periods) |
+| `OPERATING_TIME_MAX` | `;`-separated `CATEGORY:minutes`, e.g. `SINGLE-OP:2160`; `ALL` for every category |
+
+Contests with periods (`PERIOD_AUTOSWITCH`) get a clock from `CONTEST_FIRST_HOUR` and their length without `CONTEST_START`.
 
 ### Periods
 
@@ -365,6 +375,7 @@ writes these keys.
 | `country_list: dxcc` | `DXCC_DB_USE_ARRL_LIST=YES` |
 | `dupes`, `dupe_window`, `portable_distinct` | `DOUBLE_QSO`, `DOUBLE_QSO_MINUTE_DIFFERENCE`, `SLASH_MULTIPLE_QSOS` |
 | `min_off_time`, `first_serial` | `MIN_OFF_TIME`, `INITIAL_SERIAL_NUMBER` |
+| `schedule` | `CONTEST_START`, `CONTEST_LENGTH`, `OPERATING_TIME_MAX` |
 | `band_changes` | `BAND_CHANGE_MIN_TIME`, `BAND_CHANGE_PER_HOUR`, `BAND_CHANGE_RUNNING_ONLY`, `BAND_CHANGE_CATEGORIES` |
 | `periods` | `PERIOD_NUMBER`, `PERIOD_LENGTH`, `CONTEST_LENGTH`, `CONTEST_FIRST_HOUR` (`-1` and `PERIOD_ALIGN` without `first_hour`), `PERIOD_AUTOSWITCH=YES` |
 | `sent` | `FIELD_RST_VISIBLE`, `FIELD_NR_VISIBLE` |

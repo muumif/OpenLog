@@ -17,6 +17,7 @@ country_list: dxcc
 bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band                     # once per band
+schedule: {start: sat 07:00, length: 30h} # Sat. 0700 - Sun. 1300 UTC
 
 sent: [rst]
 exchange:                       # JA: prefecture number; DX: CQ zone

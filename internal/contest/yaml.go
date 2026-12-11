@@ -45,6 +45,7 @@ type File struct {
 	PortableDistinct bool                `yaml:"portable_distinct"`
 	MinOffTime       Duration            `yaml:"min_off_time"`
 	BandChanges      *BandChanges        `yaml:"band_changes"`
+	Schedule         *Schedule           `yaml:"schedule"`
 	FirstSerial      int                 `yaml:"first_serial"`
 	Periods          *Periods            `yaml:"periods"`
 
@@ -70,6 +71,19 @@ type BandChanges struct {
 	PerHour     int      `yaml:"per_hour"`     // at most this many changes per clock hour; 0: no limit
 	RunningOnly bool     `yaml:"running_only"` // only while running (calling CQ)
 	Categories  []string `yaml:"categories"`   // the operator categories it is for; all when left out
+}
+
+// Schedule is when a contest runs and how long a station may operate,
+// for the contest clock.
+type Schedule struct {
+	// Start is the UTC start: "sat 00:00" for a weekday, "10:00" for a
+	// contest held on set dates; a list for several sessions a week.
+	Start  StringList `yaml:"start"`
+	Length Duration   `yaml:"length"`
+	// Operating is the most operating time per operator category
+	// (SINGLE-OP, MULTI-OP, or all); breaks of min_off_time or more are
+	// off time.
+	Operating map[string]Duration `yaml:"operating"`
 }
 
 // Periods divides a contest into periods, which follow the clock.

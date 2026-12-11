@@ -18,6 +18,7 @@ modes: [CW, SSB, DIG]           # phone, CW and digital (6.3)
 mode_groups:                    # all non-CW digital contacts are equivalent (6.7)
   DIG: [RTTY, FT8, FT4, PSK31, PSK63, JS8, MFSK, OLIVIA, DIGI, DG, DATA]
 dupes: band_mode                # once per band per mode (6.3)
+schedule: {start: sat 18:00, length: 27h} # 1800 UTC Saturday to 2059 UTC Sunday
 
 sent: [rst]
 exchange:                       # class and ARRL/RAC section (5)

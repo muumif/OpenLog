@@ -32,6 +32,9 @@
 - **Edit and delete QSOs** in the entry line or an edit window; undo a
   wiped entry; X-QSOs; rescore; lock the log read-only.
 - **Periods and serial numbers** per contest rules (per band, per mode).
+- **Contest clock** in the status bar: time to the start or the end, and
+  the operating time used where the rules limit it (CQ WPX, WAE, ARRL
+  10 m, CQ 160, Stew Perry).
 - **Band change rules** (YOTA's 10-minute rule for run stations, changes
   per hour): a countdown in the status bar, and a warning when a QSO
   breaks the rule.

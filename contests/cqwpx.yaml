@@ -12,6 +12,7 @@ bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band                     # "A station may be worked once on each band"
 min_off_time: 60m
+schedule: {start: sat 00:00, length: 48h, operating: {single-op: 36h}} # "Single Operator stations may operate 36 of the 48 hours"
 first_serial: 1
 
 sent: [rst, serial]

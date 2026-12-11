@@ -465,3 +465,83 @@ func TestBandChanges(t *testing.T) {
 	}
 	s.StationID = ""
 }
+
+// TestContestClock finds the contest period from a weekday start (CQ
+// WPX), set dates (YOTA), several sessions a week (CWT), periods (ES
+// Open) and a local-time start (Käsivõti), and counts operating time
+// against the single-op limit with breaks of an hour or more off.
+func TestContestClock(t *testing.T) {
+	d := loadTestData(t)
+	open := func(id string, st scoring.Station) *Session {
+		t.Helper()
+		s, err := NewLog(d, filepath.Join(t.TempDir(), id+".opl"), id, st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	at := func(day, h, m int) time.Time { return time.Date(2026, 11, day, h, m, 0, 0, time.UTC) }
+
+	wpx := open("cqwpx", scoring.Station{Call: "ES5TV"})
+	if c, ok := wpx.Clock(at(27, 22, 0)); !ok || !c.Start.Equal(at(28, 0, 0)) || c.Started() || !c.End.Equal(at(30, 0, 0)) {
+		t.Errorf("WPX the evening before: %+v %v", c, ok)
+	}
+	if _, ok := wpx.Clock(at(25, 12, 0)); ok {
+		t.Error("WPX on Wednesday: no contest near")
+	}
+	for _, q := range []struct {
+		call string
+		h, m int
+	}{{"OH2BH", 0, 5}, {"DL1ABC", 0, 30}, {"K1XM", 3, 0}} {
+		if _, err := wpx.Log(Entry{Call: q.call, Rcvd: "1", Mode: "CW", FreqKHz: 14025, Time: at(28, q.h, q.m)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _ := wpx.Clock(at(28, 3, 30))
+	if c.MaxOperating != 36*time.Hour || c.Operated != time.Hour || c.Off != 150*time.Minute {
+		t.Errorf("WPX at 03:30: max %v, operated %v, off %v", c.MaxOperating, c.Operated, c.Off)
+	}
+	if c, _ := wpx.Clock(at(30, 1, 0)); !c.Over() {
+		t.Error("WPX on Monday: not over")
+	}
+
+	if c, _ := open("cq160", scoring.Station{Call: "ES5TV", Category: "MULTI-OP"}).Clock(at(27, 23, 0)); c.MaxOperating != 40*time.Hour || !c.Start.Equal(at(27, 22, 0)) {
+		t.Errorf("CQ 160 multi-op: %+v", c)
+	}
+	if c, _ := open("cqww", scoring.Station{Call: "ES5TV"}).Clock(at(28, 1, 0)); c.MaxOperating != 0 {
+		t.Errorf("CQ WW has no operating limit: %v", c.MaxOperating)
+	}
+
+	yota := open("yota", scoring.Station{Call: "ES5TV", Exchange: "17"})
+	dec := func(h int) time.Time { return time.Date(2026, 12, 28, h, 0, 0, 0, time.UTC) }
+	if c, ok := yota.Clock(dec(9)); !ok || !c.Start.Equal(dec(10)) || c.Started() {
+		t.Errorf("YOTA before the round: %+v %v", c, ok)
+	}
+	if c, _ := yota.Clock(dec(12)); !c.Started() || !c.End.Equal(dec(22)) {
+		t.Errorf("YOTA during the round: %+v", c)
+	}
+
+	if c, _ := open("cwt", scoring.Station{Call: "ES5TV"}).Clock(time.Date(2026, 12, 2, 19, 30, 0, 0, time.UTC)); c.Start.Hour() != 19 || c.End.Sub(c.Start) != time.Hour {
+		t.Errorf("CWT Wednesday 19:30: %+v", c)
+	}
+
+	if c, ok := open("es-open", scoring.Station{Call: "ES5TV"}).Clock(time.Date(2026, 4, 18, 6, 0, 0, 0, time.UTC)); !ok || c.Start.Hour() != 5 || c.End.Hour() != 9 {
+		t.Errorf("ES Open from its periods: %+v %v", c, ok)
+	}
+
+	kv := open("es-kasivoti", scoring.Station{Call: "ES5TV"})
+	if _, ok := kv.Clock(at(28, 7, 0)); ok {
+		t.Error("Käsivõti before the first QSO: a local start is not known")
+	}
+	if _, err := kv.Log(Entry{Call: "ES2MU", Rcvd: "15", RecInfo: "30", RecInfo2: "1", Mode: "CW", FreqKHz: 3540, Time: at(28, 7, 31)}); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := kv.Clock(at(28, 7, 40)); !ok || !c.Start.Equal(at(28, 7, 30)) || c.End.Sub(c.Start) != 45*time.Minute {
+		t.Errorf("Käsivõti from its first QSO: %+v %v", c, ok)
+	}
+
+	if open("general", scoring.Station{Call: "ES5TV"}).HasClock() {
+		t.Error("a general log has no contest clock")
+	}
+}

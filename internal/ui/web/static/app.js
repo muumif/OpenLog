@@ -159,6 +159,40 @@ async function refreshBandChange() {
   showBandChange();
 }
 
+// refreshContestClock asks for the contest clock; showContestClock counts
+// it down every second in between.
+async function refreshContestClock() {
+  try { state.contestClock = await api("GET", "/api/clock"); } catch { state.contestClock = null; }
+  showContestClock();
+}
+
+// clockHMS is a duration in ms as hours:minutes:seconds; clockHM in ns
+// (Go's time.Duration) as hours:minutes.
+const clockHMS = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+const clockHM = (ns) => { const m = Math.floor(ns / 6e10); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
+
+// showContestClock mirrors the desktop: "Starts in", "Ends in" or
+// "Contest over", with the operating time where the rules limit it.
+function showContestClock() {
+  const c = state.contestClock, el = $("contestclock");
+  el.hidden = !c || !c.applies;
+  if (el.hidden) return;
+  const now = Date.now(), start = Date.parse(c.start), end = Date.parse(c.end);
+  let text, danger = false;
+  if (now < start) {
+    el.textContent = "Starts in " + clockHMS(start - now);
+    el.className = "bandchange";
+    return;
+  }
+  text = now >= end ? "Contest over" : "Ends in " + clockHMS(end - now);
+  if (c.max_operating) {
+    text += ` · operated ${clockHM(c.operated)} of ${clockHM(c.max_operating)}`;
+    danger = c.operated >= c.max_operating && now < end;
+  }
+  el.textContent = text;
+  el.className = "bandchange" + (danger ? " danger" : "");
+}
+
 function showBandChange() {
   const b = state.bandChange, el = $("bandchange");
   el.hidden = !b || !b.applies;
@@ -626,7 +660,7 @@ function setupWorldMap() {
   window.addEventListener("resize", worldMapLater);
 }
 
-function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshWorldMap(); refreshBandChange(); }
+function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshWorldMap(); refreshBandChange(); refreshContestClock(); }
 
 // ---------- dialogs ----------
 
@@ -1065,7 +1099,7 @@ async function initLog() {
     $("rulesBtn").hidden = false;
     $("rulesBtn").onclick = () => window.open(s.contest.rules || s.contest.web, "_blank", "noopener");
   }
-  setInterval(() => { $("clock").textContent = new Date().toISOString().slice(11, 19) + "Z"; if (Date.now() % 5000 < 1000) refreshBandChange(); else showBandChange(); }, 1000);
+  setInterval(() => { $("clock").textContent = new Date().toISOString().slice(11, 19) + "Z"; if (Date.now() % 5000 < 1000) { refreshBandChange(); refreshContestClock(); } else { showBandChange(); showContestClock(); } }, 1000);
   setInterval(() => { refreshRate(); refreshBandmap(); }, 30000);
   setInterval(refreshWorldMap, 60000); // the gray line moves
   refreshSolar();

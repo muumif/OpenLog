@@ -18,6 +18,7 @@ country_list: dxcc              # DXCC entities (5.2.1)
 bands: [160]
 modes: [CW]
 dupes: contest                  # one band, one mode
+schedule: {start: fri 22:00, length: 42h} # 2200 UTC Friday through 1559 UTC Sunday
 
 sent: [rst]
 exchange:

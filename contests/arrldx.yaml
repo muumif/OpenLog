@@ -15,6 +15,7 @@ bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 country_list: dxcc              # multipliers are DXCC entities (5.2.2)
 dupes: band                     # "Contact each station only once per band."
+schedule: {start: sat 00:00, length: 48h} # 0000 UTC Saturday through 2359 UTC Sunday; no operating time limit
 
 sent: [rst]
 exchange:

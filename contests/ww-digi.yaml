@@ -13,6 +13,7 @@ checked: 2026-10-30
 bands: [160, 80, 40, 20, 15, 10]
 modes: [FT8, FT4]
 dupes: band                      # once per band, FT4 or FT8
+schedule: {start: "12:00", length: 24h} # on set dates, 12:00 UTC Saturday to 11:59 UTC Sunday
 
 sent: []
 exchange:

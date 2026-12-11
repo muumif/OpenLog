@@ -18,6 +18,7 @@ bands: [80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band                      # "credited only once per band" (5)
 min_off_time: 60m                # single-op: 36 of 48 hours (4)
+schedule: {start: sat 00:00, length: 48h, operating: {single-op: 36h}} # "Single Operator stations may only operate 36 out of the 48-hour contest period"
 
 sent: [rst, serial]
 exchange:

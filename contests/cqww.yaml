@@ -12,6 +12,7 @@ bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band                     # "Stations may be contacted once on each band."
 min_off_time: 60m
+schedule: {start: sat 00:00, length: 48h} # 0000 UTC Saturday to 2359 UTC Sunday
 
 sent: [rst]
 exchange:

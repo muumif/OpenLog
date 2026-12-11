@@ -16,6 +16,7 @@ dupes: band_mode                 # the rules give points per band and mode
 band_changes:                    # 7: "The 10-minute rule applies for band changes only for RUN stations"
   min_time: 10m
   running_only: true
+schedule: {start: "10:00", length: 12h} # rounds on set dates, 10-22 UTC
 
 sent: [rst]
 exchange:

@@ -18,6 +18,7 @@ bands: [80, 40, 20, 15, 10]
 modes: [RTTY]
 dupes: band
 min_off_time: 60m
+schedule: {start: sat 00:00, length: 48h, operating: {single-op: 36h}} # "Single Operator stations may only operate 36 out of the 48-hour contest period"
 
 sent: [rst, serial]
 exchange:

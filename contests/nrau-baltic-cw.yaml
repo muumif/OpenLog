@@ -17,6 +17,7 @@ country_list: dxcc
 bands: [80, 40]
 modes: [CW]
 dupes: band                      # "once per band, both on CW and SSB"
+schedule: {start: sun 08:30, length: 2h} # CW 0830-1030 UTC Sunday
 
 sent: [rst, serial]
 exchange:                        # RS(T) + serial + region

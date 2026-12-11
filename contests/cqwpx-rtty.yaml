@@ -13,6 +13,7 @@ bands: [80, 40, 20, 15, 10]
 modes: [RTTY]
 dupes: band                      # once per band for QSO credit (V.B)
 min_off_time: 60m
+schedule: {start: sat 00:00, length: 48h, operating: {single-op: 30h}} # "Single Operator stations may operate 30 of the 48 hours"
 first_serial: 1
 
 sent: [rst, serial]

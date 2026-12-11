@@ -17,6 +17,7 @@ checked: 2026-10-30
 bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band_mode                 # "once per band and mode" (7)
+schedule: {start: sat 12:00, length: 12h} # first Saturday in August, 12:00 to 24:00 UTC
 
 sent: [rst]
 exchange:

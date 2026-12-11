@@ -18,6 +18,7 @@ country_list: dxcc
 bands: [160, 80, 40, 20, 15, 10]   # RTTY on 80-10 m only
 modes: [CW, SSB, RTTY]
 dupes: band_mode                # once per band on each of SSB, CW and RTTY
+schedule: {start: sat 20:00, length: 24h} # from 2000z Saturday till 1959z Sunday
 
 sent: [rst]
 exchange:                       # I/IS0: province; others: serial

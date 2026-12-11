@@ -18,6 +18,8 @@ checked: 2026-10-30
 bands: [160]
 modes: [CW]
 dupes: band
+min_off_time: 30m
+schedule: {start: "15:00", length: 24h, operating: {all: 14h}} # on set dates, "1500z for 24 hours", "Maximum on time 14 hours"
 
 sent: []
 exchange:

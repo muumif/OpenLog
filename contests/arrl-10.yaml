@@ -16,6 +16,8 @@ country_list: dxcc              # DXCC entities (5.2.3)
 bands: [10]
 modes: [CW, SSB]
 dupes: mode                     # once on phone and once on CW (2.2)
+min_off_time: 30m
+schedule: {start: sat 00:00, length: 48h, operating: {all: 36h}} # "Operate for a maximum of 36 hours out of the 48-hour period"
 
 sent: [rst]
 exchange:

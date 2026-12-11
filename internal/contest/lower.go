@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/muumif/openlog/internal/contest/expr"
 	"github.com/muumif/openlog/internal/macro"
@@ -183,6 +184,7 @@ func (l *lowering) lower() {
 		l.set("INITIAL_SERIAL_NUMBER", strconv.Itoa(f.FirstSerial))
 	}
 	l.lowerBandChanges()
+	l.lowerSchedule() // before periods: its length is CONTEST_LENGTH
 	l.lowerPeriods()
 	l.lowerSent()
 	l.lowerList()
@@ -324,6 +326,77 @@ func (l *lowering) lowerDupes() {
 	if f.PortableDistinct {
 		l.set("SLASH_MULTIPLE_QSOS", "YES")
 	}
+}
+
+// weekdays are the day names a schedule start may begin with.
+var weekdays = []string{"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"}
+
+// lowerSchedule writes CONTEST_START, CONTEST_LENGTH and
+// OPERATING_TIME_MAX from schedule.
+func (l *lowering) lowerSchedule() {
+	s := l.f.Schedule
+	if s == nil {
+		return
+	}
+	if len(s.Start) == 0 || s.Length <= 0 {
+		l.errorf("schedule: give start and length")
+		return
+	}
+	starts := make([]string, 0, len(s.Start))
+	for _, v := range s.Start {
+		norm, ok := ScheduleStart(v)
+		if !ok {
+			l.errorf("schedule.start: %q is not a UTC start such as \"sat 00:00\" or \"10:00\"", v)
+			return
+		}
+		starts = append(starts, norm)
+	}
+	if p := l.f.Periods; p != nil && p.Contest != 0 && p.Contest != s.Length {
+		l.errorf("schedule.length and periods.contest differ")
+	}
+	l.set("CONTEST_START", strings.Join(starts, ";"))
+	l.set("CONTEST_LENGTH", strconv.Itoa(s.Length.Minutes()))
+	cats := make([]string, 0, len(s.Operating))
+	for c := range s.Operating {
+		cats = append(cats, c)
+	}
+	slices.Sort(cats)
+	limits := make([]string, 0, len(cats))
+	for _, c := range cats {
+		d := s.Operating[c]
+		if d <= 0 || d > s.Length {
+			l.errorf("schedule.operating.%s: between 0 and the contest length", c)
+			return
+		}
+		limits = append(limits, strings.ToUpper(strings.TrimSpace(c))+":"+strconv.Itoa(d.Minutes()))
+	}
+	if len(limits) > 0 {
+		l.set("OPERATING_TIME_MAX", strings.Join(limits, ";"))
+	}
+}
+
+// ScheduleStart normalises a schedule start, "sat 00:00" or "10:00", to
+// "SAT 00:00" or "10:00".
+func ScheduleStart(v string) (string, bool) {
+	f := strings.Fields(strings.ToUpper(v))
+	day := ""
+	if len(f) == 2 {
+		day, f = f[0], f[1:]
+		if !slices.Contains(weekdays, day) {
+			return "", false
+		}
+	}
+	if len(f) != 1 {
+		return "", false
+	}
+	t, err := time.Parse("15:04", f[0])
+	if err != nil {
+		return "", false
+	}
+	if day != "" {
+		return day + " " + t.Format("15:04"), true
+	}
+	return t.Format("15:04"), true
 }
 
 func (l *lowering) lowerPeriods() {

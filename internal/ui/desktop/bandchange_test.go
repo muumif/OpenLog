@@ -41,8 +41,8 @@ func TestBandChangeAndNextSpot(t *testing.T) {
 	}
 	u.showLog()
 	v := u.view
-	if v.bandLbl == nil {
-		t.Fatal("no band change label for YOTA")
+	if v.bandLbl == nil || v.contestLbl == nil {
+		t.Fatal("no band change or contest clock label for YOTA")
 	}
 
 	t0 := time.Now().UTC().Truncate(time.Second)
@@ -90,5 +90,33 @@ func TestBandChangeAndNextSpot(t *testing.T) {
 	v.nextSpot(false)
 	if v.entry.call.Text != "K1XM" {
 		t.Errorf("next spot down: %q", v.entry.call.Text)
+	}
+}
+
+// TestContestClockText words the contest clock before, during and after
+// the contest, with the operating time where it is limited.
+func TestContestClockText(t *testing.T) {
+	start := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	c := app.ContestClock{Start: start, End: start.Add(48 * time.Hour), MaxOperating: 36 * time.Hour}
+	tests := []struct {
+		now      time.Duration // from the start
+		operated time.Duration
+		want     string
+		imp      widget.Importance
+	}{
+		{-65 * time.Minute, 0, "Starts in 1:05:00", widget.MediumImportance},
+		{16*time.Hour + 47*time.Minute + 55*time.Second, 16*time.Hour + 48*time.Minute, "Ends in 31:12:05 · operated 16:48 of 36:00", widget.MediumImportance},
+		{40 * time.Hour, 36 * time.Hour, "Ends in 8:00:00 · operated 36:00 of 36:00", widget.DangerImportance},
+		{49 * time.Hour, 35 * time.Hour, "Contest over · operated 35:00 of 36:00", widget.MediumImportance},
+	}
+	for _, tt := range tests {
+		c.Now, c.Operated = start.Add(tt.now), tt.operated
+		if got, imp := contestClockText(c); got != tt.want || imp != tt.imp {
+			t.Errorf("at %v: %q %v, want %q %v", tt.now, got, imp, tt.want, tt.imp)
+		}
+	}
+	c.MaxOperating, c.Now = 0, start.Add(time.Hour)
+	if got, _ := contestClockText(c); got != "Ends in 47:00:00" {
+		t.Errorf("no operating limit: %q", got)
 	}
 }

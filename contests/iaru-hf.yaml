@@ -15,6 +15,7 @@ checked: 2026-10-30
 bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band_mode                 # "once per band and mode"
+schedule: {start: sat 12:00, length: 24h} # 1200 UTC Saturday through 1159 UTC Sunday
 
 sent: [rst]
 exchange:                        # ITU zone, or the society (HQ) / AC, R1, R2, R3 (4.2)

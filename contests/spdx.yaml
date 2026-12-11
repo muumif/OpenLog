@@ -15,6 +15,7 @@ country_list: dxcc               # SP stations count the DXCC list
 bands: [160, 80, 40, 20, 15, 10]
 modes: [CW, SSB]
 dupes: band_mode                 # SSB and CW count separately
+schedule: {start: sat 15:00, length: 24h} # from 15:00 UTC Saturday, 24 hours
 
 sent: [rst]
 exchange:

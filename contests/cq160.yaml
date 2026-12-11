@@ -11,6 +11,8 @@ checked: 2026-10-30
 bands: [160]
 modes: [CW, SSB]
 dupes: band
+min_off_time: 30m
+schedule: {start: fri 22:00, length: 48h, operating: {single-op: 30h, multi-op: 40h}} # "Single operator stations may only operate 30 out of the 48 hours"
 
 sent: [rst]
 exchange:                        # US: state, Canada: province, DX: CQ zone

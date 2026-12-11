@@ -12,6 +12,7 @@ checked: 2026-10-30
 bands: [80, 40, 20, 15, 10]
 modes: [RTTY]
 dupes: band                      # "once per band" (IV.B)
+schedule: {start: sat 00:00, length: 48h} # 0000 UTC Saturday to 2359 UTC Sunday
 
 sent: [rst]
 exchange:                        # RST + CQ zone; US/VE add state/province (III)

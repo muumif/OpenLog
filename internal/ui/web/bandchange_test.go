@@ -83,4 +83,13 @@ func TestBandChangeEndpoints(t *testing.T) {
 	if do("POST", "/api/log", `{"call":"SP9XYZ","rcvd":"17","mode":"CW","freq":7025}`, &q); !strings.Contains(q.Warning, "10-minute rule") {
 		t.Errorf("logged on 40 m too soon: %+v", q)
 	}
+
+	// The contest clock: the YOTA round the first QSO falls in, 10-22 UTC.
+	var c struct {
+		app.ContestClock
+		Applies bool `json:"applies"`
+	}
+	if do("GET", "/api/clock", "", &c); !c.Applies || c.Start.Hour() != 10 || c.End.Sub(c.Start) != 12*time.Hour {
+		t.Errorf("contest clock: %+v", c)
+	}
 }

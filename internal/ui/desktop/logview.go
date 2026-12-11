@@ -30,6 +30,7 @@ type logView struct {
 
 	scoreLbl, radioLbl, opLbl, clockLbl *widget.Label
 	bandLbl                             *widget.Label   // the band change rule; nil when the contest has none
+	contestLbl                          *widget.Label   // the contest clock; nil when the contest's times are not known
 	statusBar                           *fyne.Container // status strip, re-laid out when its texts grow
 	modeBtn                             *widget.Button
 
@@ -75,6 +76,10 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.clockLbl = widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
 	if _, ok := ses.BandChangeRule(); ok {
 		v.bandLbl = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	}
+	if ses.HasClock() {
+		v.contestLbl = widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
+		v.contestLbl.Hide()
 	}
 	v.modeBtn = widget.NewButton("", v.toggleRunning)
 	v.modeBtn.Importance = widget.HighImportance
@@ -159,9 +164,13 @@ func (v *logView) statusItems() []fyne.CanvasObject {
 	if v.bandLbl != nil {
 		add(v.bandLbl)
 	}
-	for _, o := range []fyne.CanvasObject{v.radioLbl, v.modeBtn, v.opLbl, v.scoreLbl, v.clockLbl} {
+	for _, o := range []fyne.CanvasObject{v.radioLbl, v.modeBtn, v.opLbl, v.scoreLbl} {
 		add(o)
 	}
+	if v.contestLbl != nil {
+		add(v.contestLbl)
+	}
+	add(v.clockLbl)
 	return items
 }
 
@@ -249,6 +258,7 @@ func (v *logView) tick() {
 			fyne.Do(func() {
 				v.clockLbl.SetText(now.UTC().Format("15:04:05Z"))
 				v.updateBandChange(now)
+				v.updateContestClock(now)
 				if now.Second() == 0 {
 					v.entry.refreshInfo() // time and period columns
 					v.worldMap.refresh()  // the gray line moves
@@ -329,6 +339,62 @@ func (v *logView) refreshAll() {
 	v.network.refresh()
 	v.stats.refresh()
 	v.updateBandChange(time.Now())
+	v.updateContestClock(time.Now())
+}
+
+// updateContestClock shows the time to the contest's start or end and,
+// where the rules limit it, the operating time used: red once it is all
+// used. Hidden when no contest is under way or near.
+func (v *logView) updateContestClock(now time.Time) {
+	if v.contestLbl == nil {
+		return
+	}
+	c, ok := v.st.Clock(now)
+	if !ok {
+		v.contestLbl.Hide()
+		return
+	}
+	text, imp := contestClockText(c)
+	if v.contestLbl.Text != text || v.contestLbl.Importance != imp || !v.contestLbl.Visible() {
+		v.contestLbl.Importance = imp
+		v.contestLbl.SetText(text)
+		v.contestLbl.Show()
+	}
+}
+
+// contestClockText is the contest clock in words: "Starts in 1:05:00",
+// "Ends in 31:12:05 · operated 16:48 of 36:00", "Contest over".
+func contestClockText(c app.ContestClock) (string, widget.Importance) {
+	imp := widget.MediumImportance
+	var text string
+	switch {
+	case !c.Started():
+		return "Starts in " + clockHMS(c.Start.Sub(c.Now)), imp
+	case c.Over():
+		text = "Contest over"
+	default:
+		text = "Ends in " + clockHMS(c.End.Sub(c.Now))
+	}
+	if c.MaxOperating > 0 {
+		text += " · operated " + clockHM(c.Operated) + " of " + clockHM(c.MaxOperating)
+		if c.Operated >= c.MaxOperating && !c.Over() {
+			imp = widget.DangerImportance
+		}
+	}
+	return text, imp
+}
+
+// clockHMS is a duration as hours:minutes:seconds, rounded up to the
+// second (a countdown reaches 0:00:00 at the moment).
+func clockHMS(d time.Duration) string {
+	s := int((d + time.Second - 1) / time.Second)
+	return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+}
+
+// clockHM is a duration as hours:minutes.
+func clockHM(d time.Duration) string {
+	m := int(d / time.Minute)
+	return fmt.Sprintf("%d:%02d", m/60, m%60)
 }
 
 // updateBandChange shows where the station stands under the contest's
