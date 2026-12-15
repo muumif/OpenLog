@@ -104,7 +104,7 @@ change.
 | `internal/ui/desktop` | Fyne UI: chooser, log view (`logview.go`), movable windows (`windows.go`), columns, entry line, call-field commands, menus (`menu.go`), keys (`keys.go`), dialogs, settings |
 | `internal/ui/web` | browser UI: `Shell` (chooser/settings API) wraps `Server` (per-log API + `/ws`); static files embedded |
 | `internal/ui/serverweb`, `internal/ui/serverdesktop` | the server's web admin page and window; both only present `internal/server` |
-| `internal/ui/icon` | app icon drawn in code (window and `scripts/mkicon`) |
+| `internal/ui/icon` | app icon drawn in code (window and `scripts/mkicon`); `docs/openlog-icon.png` is its 512-pixel render for the README (`go run ./scripts/mkicon -size 512 docs/openlog-icon.png`) |
 
 ## Versioning and releases
 

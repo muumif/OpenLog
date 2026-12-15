@@ -1,3 +1,5 @@
+<img src="docs/openlog-icon.png" alt="OpenLog icon: O L in Morse code" width="128" align="right">
+
 # OpenLog
 
 A ham radio contest logger for Windows, macOS and Linux. It supports 39
