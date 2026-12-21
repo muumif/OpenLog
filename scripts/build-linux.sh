@@ -255,6 +255,7 @@ Architecture: $DEBARCH
 Maintainer: ${MAINTAINER:-muumif <muumif@users.noreply.github.com>}
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
 Depends: $DEPENDS
+Recommends: ffmpeg, pulseaudio-utils
 Section: hamradio
 Priority: optional
 Homepage: https://github.com/muumif/openlog

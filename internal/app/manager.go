@@ -371,9 +371,15 @@ func (m *Manager) SetSettings(cfg config.Settings) error {
 		m.loadData() // the open session keeps the data it was opened with
 	}
 	if m.session != nil {
+		recording := m.station.Recorder != nil && m.station.RecorderState().Recording
 		m.station.Close()
 		m.session.ReadOnly = cfg.ReadOnly
 		m.station = startStation(m.session, cfg, m.lookupStoreLocked())
+		if recording { // a settings change does not end a recording; it goes on in a new file
+			if err := m.station.Recorder.Start(); err != nil {
+				m.session.Events.Publish(EventWarning, "recorder: "+err.Error())
+			}
+		}
 	}
 	return saveErr // nil, or a password the keychain did not take
 }

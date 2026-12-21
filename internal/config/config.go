@@ -141,6 +141,16 @@ type Settings struct {
 		Dir    string `json:"dir"`    // folder with F1.wav ... F12.wav
 		Player string `json:"player"` // external player command, e.g. "afplay" or "aplay"
 	} `json:"dvk"`
+	// Recorder records the radio's audio and the microphone (Recorder
+	// window); each QSO is tagged with its place in the recording.
+	Recorder struct {
+		Dir         string `json:"dir"`          // folder; a folder per log inside it. Empty: "recordings" beside the log
+		RadioDevice string `json:"radio_device"` // capture device carrying the radio's audio
+		MicDevice   string `json:"mic_device"`   // capture device of the microphone
+		BitrateKbps int    `json:"bitrate_kbps"` // MP3 bitrate
+		FileMinutes int    `json:"file_minutes"` // start a new file after this long
+		AutoStart   bool   `json:"auto_start"`   // start recording when the log opens
+	} `json:"recorder"`
 	UI struct {
 		Addr string `json:"addr"` // web UI listen address
 	} `json:"ui"`
@@ -184,6 +194,8 @@ func Defaults() Settings {
 	s.ESM = true
 	s.RepeatSeconds = 6
 	s.LogFields.Lines = 6
+	s.Recorder.BitrateKbps = 64
+	s.Recorder.FileMinutes = 60
 	s.CheckUpdates = true
 	s.UpdateReferenceData = true
 	s.ContestCalendar = true

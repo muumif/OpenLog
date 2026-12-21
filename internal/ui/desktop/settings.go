@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/muumif/openlog/internal/audio"
 	"github.com/muumif/openlog/internal/radio"
 	"github.com/muumif/openlog/internal/transport"
 )
@@ -34,9 +35,10 @@ var settingsOptions = map[string][]string{
 // settingsIntOptions are the choices for enumerated whole-number settings;
 // 0 shows as "default".
 var settingsIntOptions = map[string][]int{
-	"radios.baud":      {0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200},
-	"radios.data_bits": {0, 7, 8},
-	"radios.stop_bits": {0, 1, 2},
+	"radios.baud":           {0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200},
+	"radios.data_bits":      {0, 7, 8},
+	"radios.stop_bits":      {0, 1, 2},
+	"recorder.bitrate_kbps": audio.Bitrates,
 }
 
 // intOption is the text an integer choice shows.
@@ -57,7 +59,7 @@ var settingsHiddenFor = map[string]map[string][]string{
 // Settings the log chooser maintains, and folders that get a chooser.
 var (
 	settingsHidden  = map[string]bool{"last_log": true, "recent_logs": true, "last_call": true}
-	settingsFolders = map[string]bool{"data_dir": true, "log_dir": true, "auto_backup.dir": true, "dvk.dir": true}
+	settingsFolders = map[string]bool{"data_dir": true, "log_dir": true, "auto_backup.dir": true, "dvk.dir": true, "recorder.dir": true}
 )
 
 // settingsLabels override the labels derived from JSON names.
@@ -69,6 +71,8 @@ var settingsLabels = map[string]string{
 	"transverter_offset_khz": "Transverter offset (kHz)", "livescore": "Live score",
 	"qso": "QSO number", "freq": "Frequency", "period": "Period", "az": "Beam heading (Az.)", "lines": "Log lines", "data_dir": "Data folder", "log_dir": "Log folder",
 	"check_updates": "Check for updates at start", "update_reference_data": "Keep country files and call database up to date", "contest_calendar": "Contest calendar on the start screen", "station_id": "Station ID", "last_server": "Last server",
+	"radio_device": "Radio audio", "mic_device": "Microphone", "bitrate_kbps": "Bitrate (kbps)",
+	"file_minutes": "New file every (min)", "auto_start": "Start recording when the log opens",
 }
 
 func settingsLabel(name string) string {
@@ -85,6 +89,7 @@ type settingsEditor struct {
 	w       fyne.Window
 	models  []string
 	ports   []string
+	audio   []string                       // capture devices for the recorder
 	apply   []func() error                 // copy the widgets back into the settings
 	rows    map[string][]fyne.CanvasObject // label and input of each setting, by JSON path
 	selects map[string]*escSelect          // enumerated settings, by JSON path
@@ -105,6 +110,7 @@ func (u *UI) showSettings(open string) {
 			ed.ports = append(ed.ports, "serial:"+p)
 		}
 	}
+	ed.audio, _ = audio.ListInputs("") // none listed: the names are typed
 
 	general := newSettingsForm()
 	tabs := container.NewAppTabs(container.NewTabItem("General", ed.scroll(general)))
@@ -253,7 +259,12 @@ func (ed *settingsEditor) add(form *fyne.Container, v reflect.Value, path, name 
 		ed.row(form, path, label, c)
 	case reflect.Int:
 		if options := settingsIntOptions[path]; options != nil {
-			ed.row(form, path, label, ed.intSelect(v, options))
+			sel := ed.intSelect(v, options)
+			if path == "recorder.bitrate_kbps" {
+				ed.row(form, path, label, bitrateInput(sel))
+				return
+			}
+			ed.row(form, path, label, sel)
 			return
 		}
 		e := newTextEntry()
@@ -323,6 +334,13 @@ func (ed *settingsEditor) stringInput(v reflect.Value, path, name string) fyne.C
 		ed.selects[path] = s
 		return s
 	}
+	if path == "recorder.radio_device" || path == "recorder.mic_device" {
+		se := widget.NewSelectEntry(ed.audio)
+		se.SetPlaceHolder("none")
+		se.SetText(v.String())
+		ed.apply = append(ed.apply, func() error { v.SetString(strings.TrimSpace(se.Text)); return nil })
+		return se
+	}
 	if name == "port" {
 		se := widget.NewSelectEntry(ed.ports)
 		se.SetPlaceHolder("serial:/dev/cu.usbserial:38400 or tcp:host:port")
@@ -352,4 +370,18 @@ func (ed *settingsEditor) stringInput(v reflect.Value, path, name string) fyne.C
 		showDialog(d, ed.w)
 	})
 	return container.NewBorder(nil, nil, nil, choose, e)
+}
+
+// bitrateInput is the recorder's bitrate choice with the disk space an
+// hour takes at it, updated as the choice changes.
+func bitrateInput(sel *escSelect) fyne.CanvasObject {
+	est := widget.NewLabel("")
+	est.Importance = widget.LowImportance
+	update := func(text string) {
+		n, _ := strconv.Atoi(text)
+		est.SetText(diskPerHour(n))
+	}
+	update(sel.Selected)
+	sel.OnChanged = update
+	return container.NewBorder(nil, nil, nil, est, sel)
 }

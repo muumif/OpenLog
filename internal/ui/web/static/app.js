@@ -344,6 +344,8 @@ async function refreshLog() {
     }
     if (mult) tr.lastChild.className = "newmult";
     tr.ondblclick = () => editQSO(q);
+    tr.oncontextmenu = (e) => openMenu(e, [["Edit QSO…", () => editQSO(q)],
+      ...(q.RecFile > 0 ? [["Play recording", () => api("POST", `/api/qso/${q.ID}/play`).catch((x) => setStatus(x.message))]] : [])]);
     tb.appendChild(tr);
   }
 }
@@ -486,6 +488,59 @@ async function bandmapMenu(e) {
 // Clicking elsewhere or Escape closes the context menu.
 document.addEventListener("mousedown", (e) => { if (!$("ctxMenu").contains(e.target)) $("ctxMenu").hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("ctxMenu").hidden = true; });
+
+// openMenu shows a context menu of [label, action] items at the mouse.
+function openMenu(e, items) {
+  e.preventDefault();
+  const menu = $("ctxMenu");
+  menu.innerHTML = items.map(([label], i) => `<button type="button" data-i="${i}">${esc(label)}</button>`).join("");
+  menu.onchange = null;
+  menu.onclick = (ev) => {
+    const i = ev.target.dataset.i;
+    if (i === undefined) return;
+    menu.hidden = true;
+    items[i][1]();
+  };
+  menu.hidden = false;
+  menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 4) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 4) + "px";
+}
+
+// ---------- recorder ----------
+
+// The Recorder panel: Start, Stop and the time recorded, counted here
+// from the server's seconds between its updates.
+const recorder = { seconds: 0, since: 0, recording: false };
+
+const hms = (s) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+async function refreshRecorder() {
+  let r;
+  try { r = await api("GET", "/api/recorder"); } catch (x) { $("recStatus").textContent = x.message; return; }
+  Object.assign(recorder, { seconds: r.seconds, since: Date.now(), recording: r.recording });
+  $("recStart").disabled = r.recording;
+  $("recStop").disabled = !r.recording;
+  $("recDot").classList.toggle("on", r.recording);
+  const st = $("recStatus");
+  st.classList.toggle("error", !!r.error && !r.recording);
+  st.textContent = r.error && !r.recording ? r.error :
+    !r.configured ? "Choose the radio audio and the microphone in the recorder settings (right-click)." :
+    r.recording ? `Recording to ${r.file} · ${diskPerHour(r.bitrate_kbps)}` :
+    r.file ? "Stopped · last file " + r.file : "Stopped · " + diskPerHour(r.bitrate_kbps);
+  if (r.error && !r.recording) setStatus(r.error);
+  tickRecorder();
+}
+
+function tickRecorder() {
+  const extra = recorder.recording ? Math.floor((Date.now() - recorder.since) / 1000) : 0;
+  $("recTime").textContent = hms(recorder.seconds + extra);
+}
+
+async function recorderAction(what) {
+  try { await api("POST", "/api/recorder/" + what); } catch (x) { setStatus(x.message); }
+  refreshRecorder();
+  $("call").focus();
+}
 
 async function refreshNetwork() {
   const st = await api("GET", "/api/network");
@@ -723,6 +778,7 @@ function connectEvents() {
       case "cluster_line": { const p = $("cluster"); p.textContent += ev.data + "\n"; p.scrollTop = p.scrollHeight; break; }
       case "network": if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`); refreshNetwork(); break;
       case "warning": setStatus(ev.data); break;
+      case "recorder": refreshRecorder(); break;
     }
   };
   ws.onclose = () => setTimeout(connectEvents, 2000);
@@ -751,6 +807,7 @@ const settingsEnums = {
   "radios.baud": [0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200],
   "radios.data_bits": [0, 7, 8],
   "radios.stop_bits": [0, 1, 2],
+  "recorder.bitrate_kbps": [32, 48, 64, 96, 128, 192],
 };
 // Settings that do not apply to a choice (settingsHiddenFor in the desktop
 // UI): a CAT keyer sends through radio 1, with no port, PTT or paddle.
@@ -777,7 +834,8 @@ function wireSettingsHiding(form) {
 }
 // Kept by the log chooser, not edited here.
 const settingsHidden = new Set(["last_log", "recent_logs", "last_call"]);
-const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", baud: "Baud rate", rts: "RTS", dtr: "DTR", check_updates: "Check for updates at start", update_reference_data: "Keep country files and call database up to date", contest_calendar: "Contest calendar on the start screen" })[k] ||
+const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", baud: "Baud rate", rts: "RTS", dtr: "DTR", check_updates: "Check for updates at start", update_reference_data: "Keep country files and call database up to date", contest_calendar: "Contest calendar on the start screen",
+  radio_device: "Radio audio", mic_device: "Microphone", bitrate_kbps: "Bitrate (kbps)", file_minutes: "New file every (min)", auto_start: "Start recording when the log opens" })[k] ||
   (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ").replace(/ (ms|min|khz)$/, (m) => " (" + m.trim() + ")");
 
 function settingInput(key, value, path, models) {
@@ -792,10 +850,13 @@ function settingInput(key, value, path, models) {
     const text = (o) => (o === 0 ? "default" : o === "" ? "none" : String(o));
     // The radio models are a long list: a search narrows it (wireOptionSearch).
     const search = enumPath === "radios.model" ? `<input type="search" class="optsearch" data-for="${esc(path)}" placeholder="Search, e.g. 7300, FTDX101, Kenwood">` : "";
-    return `<label>${lbl}${search}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(text(o))}</option>`).join("") + "</select></label>";
+    // The recorder's bitrate shows the disk space an hour takes (wireBitrateEstimate).
+    const est = path === "recorder.bitrate_kbps" ? `<small class="subtle" data-estimate="${esc(path)}"></small>` : "";
+    return `<label>${lbl}${search}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(text(o))}</option>`).join("") + `</select>${est}</label>`;
   }
   const type = key === "password" ? "password" : "text";
-  const list = key === "port" ? 'list="ports" placeholder="serial:/dev/cu.usbserial:38400, tcp:host:port"' : "";
+  const list = key === "port" ? 'list="ports" placeholder="serial:/dev/cu.usbserial:38400, tcp:host:port"' :
+    path === "recorder.radio_device" || path === "recorder.mic_device" ? 'list="audioDevices" placeholder="none"' : "";
   return `<label>${lbl}<input type="${type}" ${name} value="${esc(value)}" ${list}></label>`;
 }
 
@@ -843,18 +904,37 @@ function collectSettings(obj, path, form) {
   return obj;
 }
 
-async function openSettings() {
-  const [cfg, radios, ports] = await Promise.all([api("GET", "/api/app/settings"), api("GET", "/api/app/radios"), api("GET", "/api/app/ports")]);
+// diskPerHour is the disk space an hour of recording takes at a bitrate,
+// as the settings and the Recorder panel show it.
+const diskPerHour = (kbps) => `about ${Math.round((kbps || 64) * 0.45)} MB per hour`;
+
+// wireBitrateEstimate keeps the estimate next to the bitrate current.
+function wireBitrateEstimate(form) {
+  for (const el of form.querySelectorAll("[data-estimate]")) {
+    const sel = form.elements[el.dataset.estimate];
+    const update = () => (el.textContent = diskPerHour(parseInt(sel.value, 10)));
+    sel.addEventListener("change", update);
+    update();
+  }
+}
+
+// openSettings opens the settings, scrolled to the group named (the
+// legend of its fieldset, e.g. "Recorder") when one is given.
+async function openSettings(section) {
+  const [cfg, radios, ports, devices] = await Promise.all([api("GET", "/api/app/settings"), api("GET", "/api/app/radios"), api("GET", "/api/app/ports"), api("GET", "/api/app/audio-devices")]);
   $("ports").innerHTML = ports.map((p) => `<option value="serial:${esc(p)}">`).join("");
+  $("audioDevices").innerHTML = devices.map((d) => `<option value="${esc(d)}">`).join("");
   const f = $("settingsForm");
   f.innerHTML = '<h2>Settings</h2><p class="subtle">Saved to ' + esc(app.settings) + ". Hardware and services restart when you save.</p>" +
     settingsFields(cfg, "", radios.models) +
     '<div class="buttons"><button value="save" class="primary">Save</button><button value="cancel">Cancel</button></div>';
   wireSettingsHiding(f);
   wireOptionSearch(f);
+  wireBitrateEstimate(f);
   const dlg = $("settingsDlg");
   dlg.returnValue = "";
   dlg.showModal();
+  if (typeof section === "string") [...f.querySelectorAll("legend")].find((l) => l.textContent === section)?.closest("fieldset").scrollIntoView();
   dlg.onclose = async () => {
     if (dlg.returnValue !== "save") return;
     try {
@@ -1104,6 +1184,11 @@ async function initLog() {
   setInterval(refreshWorldMap, 60000); // the gray line moves
   refreshSolar();
   setInterval(refreshSolar, 600000);
+  $("recStart").onclick = () => recorderAction("start");
+  $("recStop").onclick = () => recorderAction("stop");
+  $("recorderPanel").oncontextmenu = (e) => openMenu(e, [["Recorder settings…", () => openSettings("Recorder")]]);
+  refreshRecorder();
+  setInterval(tickRecorder, 1000);
   setupWorldMap();
   renderFKeys();
   refreshAll();

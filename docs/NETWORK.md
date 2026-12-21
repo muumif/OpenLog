@@ -143,6 +143,9 @@ not the time of its last edit.
 - Every accepted change (`qso_put` or `qso_del`) gets the next `seq`,
   which becomes that QSO's revision (`rev`).
 - `Timestamp` travels with the QSO for information only.
+- A QSO's place in the contest recorder's files does not travel: the
+  recordings are on the station that logged it, which keeps its tag
+  when the server sends the QSO back.
 
 ```
 C → S  qso_put  {qso, base}       base: the rev the edit was made from (0 for a new QSO)

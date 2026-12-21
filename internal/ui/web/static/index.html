@@ -109,7 +109,7 @@
 
     <section class="panel"><h2>Summary</h2><table id="summary"></table></section>
 
-    <section class="panel tall"><h2>Log <small class="subtle">double-click to edit</small></h2><table id="log"><thead><tr>
+    <section class="panel tall"><h2>Log <small class="subtle">double-click to edit, right-click for more</small></h2><table id="log"><thead><tr>
       <th>#</th><th>Time</th><th>Band</th><th>Mode</th><th>Call</th><th>Snt</th><th>Rcv</th><th>Nr</th><th>Exch</th><th>Pts</th><th>Mult</th>
     </tr></thead><tbody></tbody></table></section>
 
@@ -131,6 +131,11 @@
     <section class="panel"><h2>Rate</h2><table id="rate" class="rate"></table></section>
 
     <section class="panel"><h2>Solar data</h2><div id="solar" class="solar">Loading solar data…</div></section>
+
+    <section class="panel" id="recorderPanel"><h2>Recorder <small class="subtle">right-click for settings</small></h2>
+      <div class="row recorder"><button id="recStart" class="primary">Start</button><button id="recStop">Stop</button>
+        <span id="recDot" class="recdot"></span><span id="recTime" class="rectime">0:00:00</span></div>
+      <div id="recStatus" class="subtle"></div></section>
 
     <section class="panel"><h2>Multipliers</h2><div id="mults"></div></section>
 
@@ -164,6 +169,7 @@
 <dialog id="settingsDlg" class="settings"><form method="dialog" id="settingsForm"></form></dialog>
 <input type="file" id="importFile" accept=".adi,.adif,.log,.cbr,.txt" hidden>
 <datalist id="ports"></datalist>
+<datalist id="audioDevices"></datalist>
 <script src="app.js"></script>
 <div id="ctxMenu" class="ctxmenu" hidden></div>
 </body>

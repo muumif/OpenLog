@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/audio"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/scoring"
 	"github.com/muumif/openlog/internal/transport"
@@ -38,6 +39,7 @@ func NewShell(m *app.Manager) *Shell {
 		"GET /api/app/settings":        sh.getSettings,
 		"PUT /api/app/settings":        sh.putSettings,
 		"GET /api/app/ports":           sh.ports,
+		"GET /api/app/audio-devices":   audioDevices,
 		"GET /api/app/radios":          radioModels,
 		"GET /api/app/worldmap":        sh.getWorldMap,
 		"PUT /api/app/worldmap":        sh.putWorldMap,
@@ -202,6 +204,15 @@ func (sh *Shell) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, sh.Manager.Settings())
+}
+
+// audioDevices lists the capture devices for the recorder settings.
+func audioDevices(w http.ResponseWriter, r *http.Request) {
+	devs, err := audio.ListInputs("")
+	if err != nil || devs == nil {
+		devs = []string{}
+	}
+	writeJSON(w, devs)
 }
 
 func (sh *Shell) ports(w http.ResponseWriter, r *http.Request) {

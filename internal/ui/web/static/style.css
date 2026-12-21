@@ -64,6 +64,11 @@ table.rate tr.group td { border-top: 1px solid var(--border); }
 .solar td { border-bottom: none; padding: 1px 4px; color: var(--muted); }
 .solar td.v { text-align: right; font-weight: 600; color: var(--text); }
 .solar h3 { margin: 8px 0 2px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
+.recorder { display: flex; align-items: center; gap: 6px; }
+.recdot { margin-left: auto; width: 12px; height: 12px; border-radius: 50%; background: var(--invalid); }
+.recdot.on { background: var(--dupe); }
+.rectime { font-family: ui-monospace, monospace; font-size: 24px; font-weight: 700; }
+#recStatus.error { color: var(--dupe); }
 .solar td.good { color: var(--mult); } .solar td.fair { color: var(--fair); } .solar td.poor { color: var(--dupe); } .solar td.closed { color: var(--muted); }
 .solar .foot { margin-top: 6px; font-size: 12px; }
 .spot { display: flex; gap: 8px; font-family: ui-monospace, monospace; cursor: pointer; }

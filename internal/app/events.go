@@ -14,6 +14,7 @@ const (
 	EventClusterLine = "cluster_line" // a line from the cluster node (Data: string)
 	EventNetwork     = "network"      // a network message (Data: network.Message)
 	EventWarning     = "warning"      // a device or service problem (Data: string)
+	EventRecorder    = "recorder"     // the recorder started, stopped or failed (Data: audio.RecorderState)
 )
 
 // Event is published to UI subscribers.

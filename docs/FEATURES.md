@@ -58,7 +58,12 @@
 - **CW**: WinKeyer v2/v3, serial DTR/RTS keying with PTT, or CW through the
   radio's CAT (Icom follows OpenLog's speed and Esc stops it). Speed
   changes from the keyboard or `++`/`--` in messages.
-- **Voice keyer** (WAV files per key) and a contest recorder.
+- **Voice keyer** (WAV files per key).
+- **Contest recorder** (Recorder window): records the radio's audio and
+  the microphone (each its own channel) to MP3 at a chosen bitrate, with
+  the disk space an hour takes shown; Start, Stop and the time recorded;
+  every QSO logged while recording plays back from its log row's
+  right-click menu. Needs ffmpeg.
 - **SO2R** with an OTRSP controller.
 - **Rotator**: PSTRotator (UDP) and GS-232; point at the worked station,
   short or long path.

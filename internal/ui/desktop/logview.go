@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/audio"
 	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/network"
 )
@@ -49,6 +50,7 @@ type logView struct {
 	checkMults         *checkMultsPanel
 	worldMap           *worldMapPanel
 	solar              *solarPanel
+	recorder           *recorderPanel
 
 	logArea    fyne.CanvasObject // log + entry line, the fixed background
 	wm         *windowManager    // movable windows above it
@@ -102,6 +104,7 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.checkMults = newCheckMultsPanel(v)
 	v.worldMap = newWorldMapPanel(v)
 	v.solar = newSolarPanel(v)
+	v.recorder = newRecorderPanel(v)
 
 	// The main window: toolbar, the log with the entry line as its last
 	// row fixed in the background, movable windows above it (check
@@ -134,6 +137,8 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.wm.byID[winWorldMap].onOpen = v.worldMap.opened
 	v.wm.add(winSolar, "Solar data", 15, v.solar.content, rect{0.3, 0, side - 0.3, top}, false)
 	v.wm.byID[winSolar].onOpen = v.solar.refresh
+	v.wm.add(winRecorder, "Recorder", 16, v.recorder.content, rect{0.3, 0.36, side - 0.3, 0.16}, false)
+	v.wm.byID[winRecorder].onOpen = v.recorder.refresh
 	v.statusBar = container.NewBorder(nil, nil, nil, container.NewHBox(v.statusItems()...), v.entry.status)
 	statusBar := v.statusBar
 	v.content = container.NewBorder(
@@ -259,6 +264,7 @@ func (v *logView) tick() {
 				v.clockLbl.SetText(now.UTC().Format("15:04:05Z"))
 				v.updateBandChange(now)
 				v.updateContestClock(now)
+				v.recorder.refresh() // the timer
 				if now.Second() == 0 {
 					v.entry.refreshInfo() // time and period columns
 					v.worldMap.refresh()  // the gray line moves
@@ -308,6 +314,10 @@ func (v *logView) handle(ev app.Event) {
 		v.later("network", v.network.refresh)
 	case app.EventWarning:
 		v.entry.setStatus(fmt.Sprint(ev.Data))
+	case app.EventRecorder:
+		if s, ok := ev.Data.(audio.RecorderState); ok {
+			v.recorder.changed(s)
+		}
 	}
 }
 

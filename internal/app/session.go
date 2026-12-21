@@ -308,6 +308,8 @@ type Entry struct {
 	Period   int       `json:"period"`
 	Time     time.Time `json:"time"` // zero = now
 	Nr       int       `json:"nr"`   // zero = next serial
+	RecFile  int       `json:"-"`    // the recorder's file and seconds into it, set by Station.LogEntry
+	RecPos   int       `json:"-"`
 }
 
 // toQSO builds a QSO from an entry, filling band/time defaults.
@@ -317,7 +319,7 @@ func (s *Session) toQSO(e Entry) *qso.QSO {
 		RecInfo: s.CleanExchange("RECINFO", e.RecInfo), RecInfo2: s.CleanExchange("RECINFO2", e.RecInfo2),
 		RecInfo3: s.CleanExchange("RECINFO3", e.RecInfo3), FreqKHz: e.FreqKHz, Mode: strings.ToUpper(e.Mode),
 		Band: e.Band, Stn: e.Stn, Period: e.Period, Time: e.Time, Nr: e.Nr, RSTRcvd: strings.TrimSpace(e.RSTRcvd),
-		Operator: s.Operator(), OriginStnID: s.StationID,
+		Operator: s.Operator(), OriginStnID: s.StationID, RecFile: e.RecFile, RecPos: e.RecPos,
 	}
 	if q.Time.IsZero() {
 		q.Time = time.Now().UTC().Truncate(time.Second)
@@ -929,6 +931,9 @@ func (s *Session) mergeLocked(in []*qso.QSO) (added int, saved []*qso.QSO, err e
 		c := *q
 		if old, ok := s.byGUID[c.GUID]; ok && c.GUID != "" {
 			c.ID = old.ID
+			if c.RecFile == 0 { // recordings stay on the station that made them
+				c.RecFile, c.RecPos = old.RecFile, old.RecPos
+			}
 			*old = c
 			toSave = append(toSave, old)
 			continue

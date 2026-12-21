@@ -82,6 +82,10 @@ func New(s *app.Session, st *app.Station) *Server {
 		"POST /api/import":          srv.importLog,
 		"POST /api/operator":        srv.operator,
 		"GET /api/radios":           radioModels,
+		"GET /api/recorder":         srv.recorder,
+		"POST /api/recorder/start":  srv.recorderStart,
+		"POST /api/recorder/stop":   srv.recorderStop,
+		"POST /api/qso/{id}/play":   srv.playQSO,
 		"GET /ws":                   srv.ws,
 	}
 	for pattern, h := range routes {

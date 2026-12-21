@@ -30,6 +30,7 @@ const (
 	winCheckMults = "checkmults"
 	winWorldMap   = "worldmap"
 	winSolar      = "solar"
+	winRecorder   = "recorder"
 )
 
 // rect is a window placement as fractions of the window area.

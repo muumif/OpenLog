@@ -105,7 +105,7 @@ func (t *logTable) update(id widget.ListItemID, o fyne.CanvasObject) {
 	row := o.(*logRow)
 	id -= t.blank()
 	if id < 0 || id >= len(t.rows) {
-		row.onDouble = nil
+		row.onDouble, row.onSecondary = nil, nil
 		row.setHighlight(false)
 		for i := range t.v.cols {
 			row.set(i, "", theme.Color(theme.ColorNameForeground), false, false)
@@ -114,6 +114,7 @@ func (t *logTable) update(id widget.ListItemID, o fyne.CanvasObject) {
 	}
 	q := t.rows[id]
 	row.onDouble = func() { t.v.editQSO(q) }
+	row.onSecondary = func(ev *fyne.PointEvent) { t.v.showRowMenu(q, ev) }
 	row.setHighlight(q.ID == t.cursor)
 	for i, c := range t.v.cols {
 		text, mult := cellText(c, q, t.heading)
@@ -144,13 +145,15 @@ func (t *logTable) heading(q *qso.QSO) string {
 }
 
 // logRow is one log line (or the header): a monospace text per column,
-// inset like the entry fields below; double-clicking edits the QSO.
+// inset like the entry fields below; double-clicking edits the QSO and
+// a right-click opens its menu.
 type logRow struct {
 	widget.BaseWidget
-	texts    []*canvas.Text
-	bg       *canvas.Rectangle // highlight of the QSO being edited
-	box      *fyne.Container
-	onDouble func()
+	texts       []*canvas.Text
+	bg          *canvas.Rectangle // highlight of the QSO being edited
+	box         *fyne.Container
+	onDouble    func()
+	onSecondary func(*fyne.PointEvent)
 }
 
 func newLogRow(cols []column) *logRow {
@@ -190,4 +193,31 @@ func (r *logRow) DoubleTapped(*fyne.PointEvent) {
 	}
 }
 
+// TappedSecondary opens the QSO's menu.
+func (r *logRow) TappedSecondary(ev *fyne.PointEvent) {
+	if r.onSecondary != nil {
+		r.onSecondary(ev)
+	}
+}
+
 func (r *logRow) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(r.box) }
+
+// showRowMenu opens a log row's right-click menu.
+func (v *logView) showRowMenu(q *qso.QSO, ev *fyne.PointEvent) {
+	widget.ShowPopUpMenuAtPosition(v.rowMenu(q), v.u.Window.Canvas(), ev.AbsolutePosition)
+}
+
+// rowMenu is a log row's menu: edit the QSO and, when the recorder was
+// running, play it back.
+func (v *logView) rowMenu(q *qso.QSO) *fyne.Menu {
+	items := []*fyne.MenuItem{fyne.NewMenuItem("Edit QSO…", func() { v.editQSO(q) })}
+	if q.RecFile > 0 {
+		items = append(items, fyne.NewMenuItem("Play recording", func() {
+			if err := v.st.PlayRecording(*q); err != nil {
+				v.entry.setStatus(err.Error())
+			}
+			v.entry.focusCall()
+		}))
+	}
+	return fyne.NewMenu("", items...)
+}

@@ -42,6 +42,7 @@ type Station struct {
 	Broadcast *network.Broadcaster
 	Lookup    *lookup.Cache
 	DVK       *audio.DVK
+	Recorder  *audio.Recorder // the contest recorder; set up even with no devices chosen
 
 	mu       sync.Mutex
 	cluster  *cluster.Client       // the DX cluster connection, if any
@@ -140,6 +141,12 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 			}
 			return nil
 		}}
+	}
+	st.Recorder = newRecorder(s, cfg)
+	if cfg.Recorder.AutoStart {
+		if err := st.Recorder.Start(); err != nil {
+			warn("recorder: %v", err)
+		}
 	}
 	switch {
 	case netErr == nil && !network.ValidStationID(s.StationID):
@@ -522,7 +529,14 @@ var (
 
 // LogEntry logs an entry, taking the frequency (and the mode, when the
 // entry has none) from radio 1 when the entry has no frequency.
+// While the recorder runs the QSO is tagged with its place in the
+// recording.
 func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
+	if st.Recorder != nil {
+		if idx, sec, ok := st.Recorder.Position(); ok {
+			e.RecFile, e.RecPos = idx, sec
+		}
+	}
 	return st.Session.Log(st.entryFreq(e))
 }
 
@@ -621,6 +635,9 @@ func (st *Station) Close() {
 		st.Net.Close()
 	}
 	st.cancel()
+	if st.Recorder != nil {
+		st.Recorder.Stop() // finishes the file
+	}
 	for _, r := range st.Radios {
 		if r != nil {
 			r.Close() // frees the port for the station that replaces this one

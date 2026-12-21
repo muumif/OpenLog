@@ -41,8 +41,8 @@ needs cgo:
 
   The bundle also runs in place (`./openlog-desktop`). At run time Linux
   needs a Secret Service keyring (GNOME Keyring or KWallet), the `dialout`
-  group (`uucp` on Arch) for serial ports, and `aplay` / `sox` or `ffmpeg`
-  for the voice keyer and recorder.
+  group (`uucp` on Arch) for serial ports, `aplay` for the voice keyer,
+  and `ffmpeg` (with `ffplay`) for the recorder.
 
 From the source tree:
 
