@@ -46,7 +46,7 @@ func newWorldMapPanel(v *logView) *worldMapPanel {
 	p.bar.TextStyle.Monospace = true
 	p.bar.Truncation = fyne.TextTruncateEllipsis
 	p.view = newMapView(p)
-	p.content = container.NewBorder(nil, p.bar, nil, nil, p.view)
+	p.content = newMenuArea(container.NewBorder(nil, p.bar, nil, nil, p.view), func(ev *fyne.PointEvent) { v.popMenu(p.menu(), ev) })
 	return p
 }
 
@@ -298,7 +298,7 @@ func (m *mapView) show(img image.Image, projection string) {
 
 // TappedSecondary opens the map's context menu.
 func (m *mapView) TappedSecondary(ev *fyne.PointEvent) {
-	widget.ShowPopUpMenuAtPosition(m.p.menu(), m.p.v.u.Window.Canvas(), ev.AbsolutePosition)
+	m.p.v.popMenu(m.p.menu(), ev)
 }
 
 // Scrolled zooms with the mouse wheel.

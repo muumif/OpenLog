@@ -428,6 +428,13 @@ func (st *Station) ConnectCluster(name string) error {
 	return nil
 }
 
+// ClearBandMap removes every spot from the band map.
+func (st *Station) ClearBandMap() {
+	for _, e := range st.BandMap.All() {
+		st.BandMap.Remove(e.Band, e.Call)
+	}
+}
+
 // DisconnectCluster closes the cluster connection, if any.
 func (st *Station) DisconnectCluster() {
 	st.mu.Lock()

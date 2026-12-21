@@ -27,6 +27,8 @@ type logView struct {
 	content fyne.CanvasObject
 	esm     bool // Enter Sends Message
 
+	lastMenu *fyne.Menu // the right-click menu shown last (popMenu), for tests
+
 	cols []column // log and entry line columns
 
 	scoreLbl, radioLbl, opLbl, clockLbl *widget.Label

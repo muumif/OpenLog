@@ -84,8 +84,11 @@ func TestRecorderWindow(t *testing.T) {
 	if q.RecFile != 1 {
 		t.Errorf("QSO logged while recording: file %d", q.RecFile)
 	}
-	if items := v.rowMenu(q).Items; len(items) != 2 || items[1].Label != "Play recording" {
-		t.Errorf("row menu of a recorded QSO: %d items", len(items))
+	if menuLabels(v.rowMenu(q)) != "Edit QSO…|Play recording|-|Exclude from score (X-QSO)|Look up callsign" {
+		t.Errorf("row menu of a recorded QSO: %s", menuLabels(v.rowMenu(q)))
+	}
+	if !strings.Contains(menuLabels(p.menu()), "Start recording") || p.menu().Items[0].Disabled == p.menu().Items[1].Disabled {
+		t.Errorf("recorder menu while recording: %s", menuLabels(p.menu()))
 	}
 	test.Tap(p.stop)
 	if p.start.Disabled() || p.status.Text != "Stopped · last file rec00001.mp3" {
@@ -95,7 +98,7 @@ func TestRecorderWindow(t *testing.T) {
 		t.Errorf("recording not beside the log: %v", err)
 	}
 	q, _ = v.st.LogEntry(app.Entry{Call: "K2ABC", Rcvd: "5", Mode: "CW", FreqKHz: 14025})
-	if q.RecFile != 0 || len(v.rowMenu(q).Items) != 1 {
+	if q.RecFile != 0 || strings.Contains(menuLabels(v.rowMenu(q)), "Play recording") {
 		t.Errorf("QSO logged after Stop: file %d", q.RecFile)
 	}
 
@@ -116,10 +119,11 @@ func TestRecorderWindow(t *testing.T) {
 		}
 		c.Overlays().Remove(menu)
 	}
-	items := p.menu().Items
-	if len(items) != 1 || items[0].Label != "Recorder settings…" {
-		t.Fatalf("menu: %d items", len(items))
+	if got := menuLabels(p.menu()); got != "Start recording|Stop recording|-|Open recordings folder|-|Recorder settings…" {
+		t.Fatalf("menu: %s", got)
 	}
+	items := p.menu().Items
+	items = items[len(items)-1:]
 	// Its item opens the settings on the Recorder tab.
 	items[0].Action()
 	screenshot(t, u, "settings-recorder.png")

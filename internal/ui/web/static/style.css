@@ -23,7 +23,6 @@ main { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr
 .wmstage { position: relative; overflow: hidden; margin-top: 6px; }
 #worldmap { position: relative; display: block; width: 100%; height: auto; transform-origin: 0 0; }
 .wmstage img.wmold { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
-.wmopts { flex-wrap: wrap; gap: 4px; }
 .wmbar { font-family: ui-monospace, monospace; white-space: pre; overflow: hidden; text-overflow: ellipsis; padding: 3px 2px 0; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
 h3 { font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
@@ -119,7 +118,12 @@ input.upper { text-transform: uppercase; }
 .ctxmenu { position: fixed; z-index: 20; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; min-width: 220px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
 .ctxmenu hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 2px 0; }
-.ctxmenu .note { color: var(--muted); font-size: 13px; }
+.ctxmenu .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ctxmenu button { text-align: left; border: 0; background: none; padding: 3px 6px; cursor: pointer; }
+.ctxmenu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.ctxmenu button:disabled { color: var(--muted); cursor: default; }
+.ctxmenu .tick { display: inline-block; width: 1.2em; }
+#mults summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
 input.optsearch { margin-bottom: 4px; }
 a.quiet { color: inherit; text-decoration: none; }

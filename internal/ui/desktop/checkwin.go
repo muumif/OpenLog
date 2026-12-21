@@ -50,7 +50,7 @@ func gridRows(header []string, rows [][]fyne.CanvasObject) fyne.CanvasObject {
 }
 
 // qsoCell shows when a QSO was made, highlighted when it is the entry's
-// band or period; tapping it edits the QSO.
+// band or period; tapping it edits the QSO, a right-click opens its menu.
 func (v *logView) qsoCell(q *qso.QSO, current bool) fyne.CanvasObject {
 	bg, fg := color.Color(checkGridBack), checkGridText
 	if current {
@@ -59,7 +59,9 @@ func (v *logView) qsoCell(q *qso.QSO, current bool) fyne.CanvasObject {
 	if q == nil {
 		return newGridCell("", bg, fg, false, nil)
 	}
-	return newGridCell(q.Time.UTC().Format("15:04"), bg, fg, true, func() { v.entry.beginEdit(q) })
+	cell := newGridCell(q.Time.UTC().Format("15:04"), bg, fg, true, func() { v.entry.beginEdit(q) })
+	cell.popup = func(ev *fyne.PointEvent) { v.popMenu(v.rowMenu(q), ev) }
+	return cell
 }
 
 // ---- Check callsign ----

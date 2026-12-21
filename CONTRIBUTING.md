@@ -236,6 +236,12 @@ changes"); `./scripts/release-notes.sh v2.3.0` previews them.
   place clear of the log block at the bottom left, a View menu item. It
   does no work while closed. Its options go in a right-click menu with
   check marks, saved in settings.
+- **Right-click menus** (`menus.go`) follow one order: what was clicked
+  (a QSO, call or spot), the window's options, its actions, its settings
+  page. They reuse the main menus' actions and wording. The window's
+  buttons, rows and cells open the menu themselves (`menuButton`,
+  `menuArea`, `menuRow`, `tapCell.popup`); `TestWindowMenus` right-clicks
+  each window. The browser UI's panels have the same menus (`onMenu`).
 - **Dialogs.** Cancel on the left, the confirm action on the right with a
   verb ("Save", "Create"). Size for the content, about 360–960 wide.
 - **Server UIs.** The server window and its web admin page have the same

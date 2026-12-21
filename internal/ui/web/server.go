@@ -45,48 +45,53 @@ func New(s *app.Session, st *app.Station) *Server {
 	srv := &Server{Session: s, Station: st, mux: http.NewServeMux()}
 	srv.mux.Handle("/", staticFiles())
 	routes := map[string]http.HandlerFunc{
-		"GET /api/state":            srv.state,
-		"POST /api/check":           srv.check,
-		"POST /api/log":             srv.logQSO,
-		"PUT /api/qso/{id}":         srv.updateQSO,
-		"DELETE /api/qso/{id}":      srv.deleteQSO,
-		"GET /api/qsos":             srv.qsos,
-		"GET /api/summary":          srv.summary,
-		"GET /api/rate":             srv.rate,
-		"GET /api/stats":            srv.statistics,
-		"GET /api/mults":            srv.mults,
-		"GET /api/bandmap":          srv.bandmap,
-		"GET /api/bandmap/next":     srv.nextSpot,
-		"GET /api/bandchange":       srv.bandChange,
-		"GET /api/clock":            srv.contestClock,
-		"POST /api/message":         srv.message,
-		"GET /api/messages":         srv.messages,
-		"PUT /api/messages":         srv.setMessages,
-		"POST /api/abort":           srv.abort,
-		"POST /api/run":             srv.run,
-		"POST /api/speed":           srv.speed,
-		"POST /api/qsy":             srv.qsy,
-		"POST /api/spot":            srv.spot,
-		"POST /api/cluster/connect": srv.clusterConnect,
-		"POST /api/cluster/send":    srv.clusterSend,
-		"POST /api/turn":            srv.turn,
-		"POST /api/so2r/swap":       srv.so2rSwap,
-		"POST /api/network/text":    srv.networkText,
-		"GET /api/network":          srv.networkStations,
-		"POST /api/lookup":          srv.lookup,
-		"POST /api/rate-call":       srv.rateCall,
-		"GET /api/station":          srv.getStation,
-		"PUT /api/station":          srv.setStation,
-		"POST /api/rescore":         srv.rescore,
-		"GET /api/export":           srv.export,
-		"POST /api/import":          srv.importLog,
-		"POST /api/operator":        srv.operator,
-		"GET /api/radios":           radioModels,
-		"GET /api/recorder":         srv.recorder,
-		"POST /api/recorder/start":  srv.recorderStart,
-		"POST /api/recorder/stop":   srv.recorderStop,
-		"POST /api/qso/{id}/play":   srv.playQSO,
-		"GET /ws":                   srv.ws,
+		"GET /api/state":               srv.state,
+		"POST /api/check":              srv.check,
+		"POST /api/log":                srv.logQSO,
+		"PUT /api/qso/{id}":            srv.updateQSO,
+		"DELETE /api/qso/{id}":         srv.deleteQSO,
+		"GET /api/qsos":                srv.qsos,
+		"GET /api/summary":             srv.summary,
+		"GET /api/rate":                srv.rate,
+		"GET /api/stats":               srv.statistics,
+		"GET /api/mults":               srv.mults,
+		"GET /api/bandmap":             srv.bandmap,
+		"DELETE /api/bandmap":          srv.clearBandmap,
+		"GET /api/bandmap/next":        srv.nextSpot,
+		"GET /api/bandchange":          srv.bandChange,
+		"GET /api/clock":               srv.contestClock,
+		"POST /api/message":            srv.message,
+		"GET /api/messages":            srv.messages,
+		"PUT /api/messages":            srv.setMessages,
+		"POST /api/abort":              srv.abort,
+		"POST /api/run":                srv.run,
+		"POST /api/speed":              srv.speed,
+		"POST /api/qsy":                srv.qsy,
+		"POST /api/spot":               srv.spot,
+		"POST /api/cluster/connect":    srv.clusterConnect,
+		"POST /api/cluster/send":       srv.clusterSend,
+		"POST /api/cluster/disconnect": srv.clusterDisconnect,
+		"POST /api/turn":               srv.turn,
+		"POST /api/so2r/swap":          srv.so2rSwap,
+		"POST /api/network/text":       srv.networkText,
+		"GET /api/network":             srv.networkStations,
+		"GET /api/network/link":        srv.networkLink,
+		"POST /api/network/online":     srv.networkOnline,
+		"POST /api/network/resync":     srv.networkResync,
+		"POST /api/lookup":             srv.lookup,
+		"POST /api/rate-call":          srv.rateCall,
+		"GET /api/station":             srv.getStation,
+		"PUT /api/station":             srv.setStation,
+		"POST /api/rescore":            srv.rescore,
+		"GET /api/export":              srv.export,
+		"POST /api/import":             srv.importLog,
+		"POST /api/operator":           srv.operator,
+		"GET /api/radios":              radioModels,
+		"GET /api/recorder":            srv.recorder,
+		"POST /api/recorder/start":     srv.recorderStart,
+		"POST /api/recorder/stop":      srv.recorderStop,
+		"POST /api/qso/{id}/play":      srv.playQSO,
+		"GET /ws":                      srv.ws,
 	}
 	for pattern, h := range routes {
 		srv.mux.HandleFunc(pattern, h)
@@ -457,6 +462,51 @@ func (s *Server) networkText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, req)
+}
+
+// clearBandmap removes every spot from the band map (Clear band map).
+func (s *Server) clearBandmap(w http.ResponseWriter, r *http.Request) {
+	s.Station.ClearBandMap()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) clusterDisconnect(w http.ResponseWriter, r *http.Request) {
+	s.Station.DisconnectCluster()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// networkLink is the station's link to the network server: joined false
+// when the log is on none.
+func (s *Server) networkLink(w http.ResponseWriter, r *http.Request) {
+	if s.Station.Net == nil {
+		writeJSON(w, map[string]any{"joined": false})
+		return
+	}
+	st := s.Station.Net.Status()
+	writeJSON(w, map[string]any{"joined": true, "state": st.State, "server": st.Server})
+}
+
+// networkOnline goes offline or back online (ONLINE / OFFLINE).
+func (s *Server) networkOnline(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Online bool }
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if s.Station.Net == nil {
+		fail(w, http.StatusConflict, errors.New("this log is not on a network server"))
+		return
+	}
+	s.Station.Net.SetOnline(req.Online)
+	writeJSON(w, map[string]bool{"online": req.Online})
+}
+
+// networkResync compares the log with the server's (Compare logs).
+func (s *Server) networkResync(w http.ResponseWriter, r *http.Request) {
+	if err := s.Station.Resync(); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) networkStations(w http.ResponseWriter, r *http.Request) {

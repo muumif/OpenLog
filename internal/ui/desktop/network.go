@@ -194,7 +194,7 @@ type networkPanel struct {
 	chat      *widget.Label
 	chatBox   *container.Scroll
 	talk      *widget.Entry
-	online    *widget.Button
+	online    *menuButton
 	content   fyne.CanvasObject
 }
 
@@ -221,24 +221,53 @@ func newNetworkPanel(v *logView) *networkPanel {
 		}
 		p.talk.SetText("")
 	}
-	p.online = widget.NewButton("Go offline", func() {
-		if v.st.Net == nil {
-			v.u.connectDialog()
-			return
-		}
-		on := v.st.Net.Status().State == app.NetOffline
-		v.st.Net.SetOnline(on)
-	})
-	resync := widget.NewButton("Compare logs", func() {
-		if err := v.st.Resync(); err != nil {
-			v.entry.setStatus(err.Error())
-		}
-	})
+	p.online = newMenuButton("Go offline", nil, p.showMenu, p.toggleOnline)
+	resync := newMenuButton("Compare logs", nil, p.showMenu, p.resync)
 	top := container.NewVBox(container.NewBorder(nil, nil, nil, container.NewHBox(p.online, resync), p.state),
 		p.stations, p.conflicts, widget.NewSeparator())
-	p.content = container.NewBorder(top, p.talk, nil, nil, p.chatBox)
+	p.content = newMenuArea(container.NewBorder(top, p.talk, nil, nil, p.chatBox), p.showMenu)
 	return p
 }
+
+// toggleOnline goes offline or back online, or joins a server when the
+// log is on none.
+func (p *networkPanel) toggleOnline() {
+	nl := p.v.st.Net
+	if nl == nil {
+		p.v.u.connectDialog()
+		return
+	}
+	nl.SetOnline(nl.Status().State == app.NetOffline)
+}
+
+// resync compares the log with the server's.
+func (p *networkPanel) resync() {
+	if err := p.v.st.Resync(); err != nil {
+		p.v.entry.setStatus(err.Error())
+	}
+}
+
+// menu is the Network window's right-click menu: the same actions as
+// its buttons, the chat, and the network settings.
+func (p *networkPanel) menu() *fyne.Menu {
+	var actions []*fyne.MenuItem
+	if nl := p.v.st.Net; nl == nil {
+		actions = []*fyne.MenuItem{fyne.NewMenuItem("Connect to a server…", p.v.u.connectDialog)}
+	} else {
+		label := "Go offline"
+		if nl.Status().State == app.NetOffline {
+			label = "Go online"
+		}
+		actions = []*fyne.MenuItem{
+			fyne.NewMenuItem(label, p.toggleOnline),
+			fyne.NewMenuItem("Compare logs", p.resync),
+			fyne.NewMenuItem("Message to chat…", p.v.gabDialog),
+		}
+	}
+	return joinMenus(actions, []*fyne.MenuItem{p.v.settingsItem("Network settings…", "Multi-op network")})
+}
+
+func (p *networkPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(), ev) }
 
 func (p *networkPanel) refresh() {
 	nl := p.v.st.Net
@@ -296,7 +325,7 @@ func (p *networkPanel) refresh() {
 		guid := c.GUID
 		msg := widget.NewLabel(fmt.Sprintf("%s: changed at %s first, your change was not applied", c.Call, orDash(c.By)))
 		msg.Importance = widget.WarningImportance
-		again := widget.NewButton("Re-apply", func() {
+		again := newMenuButton("Re-apply", nil, p.showMenu, func() {
 			if err := nl.Reapply(guid); err != nil {
 				p.v.entry.setStatus(err.Error())
 			}

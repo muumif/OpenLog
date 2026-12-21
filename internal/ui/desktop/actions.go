@@ -38,17 +38,9 @@ func (v *logView) editLastQSO() {
 
 // toggleXQSO excludes or re-includes the last QSO (Ctrl+X).
 func (v *logView) toggleXQSO() {
-	q := v.lastQSO()
-	if q == nil {
-		return
+	if q := v.lastQSO(); q != nil {
+		v.setXQSO(q, !q.XQSO)
 	}
-	edit := *q
-	edit.XQSO = !edit.XQSO
-	if err := v.ses.Update(&edit); err != nil {
-		v.entry.setStatus(err.Error())
-		return
-	}
-	v.entry.setStatus(fmt.Sprintf("QSO %d with %s: X-QSO %s", q.ID, q.Call, map[bool]string{true: "on", false: "off"}[edit.XQSO]))
 }
 
 // gotoQSODialog opens a QSO by its number (Ctrl+G).
@@ -174,9 +166,7 @@ func (v *logView) selfSpot() {
 }
 
 func (v *logView) clearBandmap() {
-	for _, e := range v.st.BandMap.All() {
-		v.st.BandMap.Remove(e.Band, e.Call)
-	}
+	v.st.ClearBandMap()
 	v.bandmap.refresh()
 }
 

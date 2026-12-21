@@ -107,9 +107,23 @@ func newStatsPanel(v *logView) *statsPanel {
 		container.NewTabItem(tabAzimuth, p.azimuth),
 	)
 	p.tabs.OnSelected = func(*container.TabItem) { p.refresh() }
-	p.content = p.tabs
+	p.content = newMenuArea(p.tabs, p.showMenu)
 	return p
 }
+
+// menu is the Statistics window's right-click menu: its tabs, the one on
+// show checked.
+func (p *statsPanel) menu() *fyne.Menu {
+	var items []*fyne.MenuItem
+	for _, t := range p.tabs.Items {
+		it := fyne.NewMenuItem(t.Text, func() { p.open(t.Text); p.v.entry.focusCall() })
+		it.Checked = p.tabs.Selected() == t
+		items = append(items, it)
+	}
+	return fyne.NewMenu("", items...)
+}
+
+func (p *statsPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(), ev) }
 
 // open shows the statistics window on a tab.
 func (p *statsPanel) open(tab string) {

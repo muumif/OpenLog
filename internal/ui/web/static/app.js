@@ -135,6 +135,7 @@ function renderCalls(id, list, status) {
     s.textContent = c;
     s.className = callClass[(status || {})[c] || 0];
     s.onclick = () => { $("call").value = c; check(); $("call").focus(); };
+    s.oncontextmenu = (e) => openMenu(e, callMenu(c));
     el.appendChild(s);
   }
 }
@@ -344,8 +345,7 @@ async function refreshLog() {
     }
     if (mult) tr.lastChild.className = "newmult";
     tr.ondblclick = () => editQSO(q);
-    tr.oncontextmenu = (e) => openMenu(e, [["Edit QSO…", () => editQSO(q)],
-      ...(q.RecFile > 0 ? [["Play recording", () => api("POST", `/api/qso/${q.ID}/play`).catch((x) => setStatus(x.message))]] : [])]);
+    tr.oncontextmenu = (e) => openMenu(e, qsoMenu(q));
     tb.appendChild(tr);
   }
 }
@@ -439,11 +439,23 @@ async function refreshSolar() {
   el.innerHTML = html;
 }
 
+// multsOpen are the multiplier lists the operator opened, by position;
+// the first starts open.
+const multsOpen = new Set([0]);
+
 async function refreshMults() {
   const tables = await api("GET", "/api/mults");
-  $("mults").innerHTML = tables.map((t) => `<h3>${t.name} (${t.values.filter((v) => v.bands.length).length}/${t.values.length})</h3>` +
-    '<div class="calls">' + t.values.map((v) => `<span title="${(v.description || "") + " " + v.bands.join(",")}" style="${v.bands.length ? "" : "color:var(--mult)"}">${v.value}</span>`).join("") + "</div>").join("");
+  state.multCount = tables.length;
+  $("mults").innerHTML = tables.map((t, i) => `<details data-i="${i}"${multsOpen.has(i) ? " open" : ""}><summary>${esc(t.name)} (${t.values.filter((v) => v.bands.length).length}/${t.values.length})</summary>` +
+    '<div class="calls">' + t.values.map((v) => `<span title="${esc((v.description || "") + " " + v.bands.join(","))}" style="${v.bands.length ? "" : "color:var(--mult)"}">${esc(v.value)}</span>`).join("") + "</div></details>").join("");
+  for (const d of $("mults").querySelectorAll("details")) d.ontoggle = () => { if (d.open) multsOpen.add(+d.dataset.i); else multsOpen.delete(+d.dataset.i); };
 }
+
+// multsMenu is the Multipliers panel's menu.
+const multsMenu = () => [
+  ["Open all", () => { for (let i = 0; i < (state.multCount || 0); i++) multsOpen.add(i); refreshMults(); }],
+  ["Close all", () => { multsOpen.clear(); refreshMults(); }],
+];
 
 async function refreshBandmap() {
   const b = state.bmBand || (state.radio && state.radio.band) || (state.contest.bands || [])[0] || "20";
@@ -455,48 +467,51 @@ async function refreshBandmap() {
     d.className = "spot s" + s.Status;
     d.textContent = `${s.FreqKHz.toFixed(1)}  ${s.Call.padEnd(10)}  ${s.Time.slice(11, 16)}  ${s.Spotter}`;
     d.onclick = () => tuneSpot(s);
+    d.spot = s;
     el.appendChild(d);
   }
 }
 
-// bandmapMenu is the band map's right-click menu: its order and which
-// modes it shows, as in the desktop. A networked log's spots are
-// filtered on the server.
+// bandmapMenu is the band map's right-click menu, as in the desktop: the
+// spot's items when one was clicked, the order and the modes shown (a
+// networked log's spots are filtered on the server), Clear band map and
+// the cluster settings.
 async function bandmapMenu(e) {
-  e.preventDefault();
   let f;
-  try { f = await api("GET", "/api/app/bandmap"); } catch (x) { setStatus(x.message); return; }
-  const menu = $("ctxMenu");
-  menu.innerHTML = '<div class="note">Sort by</div>' +
-    f.sorts.map((o) => `<label class="check"><input type="radio" name="bmSort" value="${o.id}"${o.id === f.sort ? " checked" : ""}>${o.label}</label>`).join("") + "<hr>" +
-    (f.networked ? '<div class="note">Spot modes are chosen on the network server</div>' :
-      f.modes.map((m) => `<label class="check"><input type="checkbox" data-mode="${m.id}"${f.hide.includes(m.id) ? "" : " checked"}>Show ${m.label}</label>`).join("") +
-      `<hr><button type="button" data-all="1"${f.hide.length ? "" : " disabled"}>Show all modes</button>`);
+  try { f = await api("GET", "/api/app/bandmap"); } catch (x) { setStatus(x.message); return null; }
   const save = async (opts) => {
     try { state.bmSort = (await api("PUT", "/api/app/bandmap", opts)).sort; } catch (x) { setStatus(x.message); }
-    menu.hidden = true;
     refreshBandmap();
   };
-  menu.onchange = (ev) => save(ev.target.name === "bmSort" ? { sort: ev.target.value } :
-    { hide: [...menu.querySelectorAll("input[data-mode]")].filter((i) => !i.checked).map((i) => i.dataset.mode) });
-  menu.onclick = (ev) => { if (ev.target.dataset.all) save({ hide: [] }); };
-  menu.hidden = false;
-  menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 4) + "px";
-  menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 4) + "px";
+  const s = e.target.closest(".spot")?.spot;
+  const items = s ? [["Tune to spot", () => tuneSpot(s)], ["Look up callsign", () => lookupCall(s.Call)], "-"] : [];
+  items.push({ note: "Sort by" }, ...f.sorts.map((o) => [o.label, () => save({ sort: o.id }), { checked: o.id === f.sort }]), "-");
+  if (f.networked) items.push({ note: "Spot modes are chosen on the network server" });
+  else {
+    items.push(...f.modes.map((m) => ["Show " + m.label, () => save({ hide: f.hide.includes(m.id) ? f.hide.filter((h) => h !== m.id) : [...f.hide, m.id] }), { checked: !f.hide.includes(m.id) }]));
+    items.push(["Show all modes", () => save({ hide: [] }), { disabled: !f.hide.length }]);
+  }
+  items.push("-", ["Clear band map", () => api("DELETE", "/api/bandmap").then(refreshBandmap, (x) => setStatus(x.message))],
+    "-", ["Cluster settings…", () => openSettings("Cluster")]);
+  return items;
 }
 
 // Clicking elsewhere or Escape closes the context menu.
 document.addEventListener("mousedown", (e) => { if (!$("ctxMenu").contains(e.target)) $("ctxMenu").hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("ctxMenu").hidden = true; });
 
-// openMenu shows a context menu of [label, action] items at the mouse.
+// openMenu shows a right-click menu at the mouse, in the desktop's order
+// (what was clicked, the options with check marks, the actions, the
+// settings). Items are [label, action, {checked, disabled}], "-" for a
+// separator, or {note} for a heading.
 function openMenu(e, items) {
   e.preventDefault();
   const menu = $("ctxMenu");
-  menu.innerHTML = items.map(([label], i) => `<button type="button" data-i="${i}">${esc(label)}</button>`).join("");
+  menu.innerHTML = items.map((it, i) => it === "-" ? "<hr>" : it.note !== undefined ? `<div class="note">${esc(it.note)}</div>` :
+    `<button type="button" data-i="${i}"${it[2]?.disabled ? " disabled" : ""}><span class="tick">${it[2]?.checked ? "✓" : ""}</span>${esc(it[0])}</button>`).join("");
   menu.onchange = null;
   menu.onclick = (ev) => {
-    const i = ev.target.dataset.i;
+    const i = ev.target.closest("button")?.dataset.i;
     if (i === undefined) return;
     menu.hidden = true;
     items[i][1]();
@@ -504,6 +519,34 @@ function openMenu(e, items) {
   menu.hidden = false;
   menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 4) + "px";
   menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 4) + "px";
+}
+
+// onMenu gives an element a right-click menu; build makes its items
+// from the event (it may wait for the server). Text fields keep the
+// browser's own menu.
+function onMenu(el, build) {
+  el.addEventListener("contextmenu", async (e) => {
+    if (e.target.closest("input, textarea, select")) return;
+    e.preventDefault();
+    const items = await build(e);
+    if (items && items.length) openMenu(e, items);
+  });
+}
+
+// callMenu is a callsign's menu in the check windows.
+const callMenu = (c) => [
+  ["Put in entry line", () => { $("call").value = c; check(); $("call").focus(); }],
+  ["Look up callsign", () => lookupCall(c)],
+];
+
+// qsoMenu is a QSO's menu in the log.
+function qsoMenu(q) {
+  return [["Edit QSO…", () => editQSO(q)],
+    ...(q.RecFile > 0 ? [["Play recording", () => api("POST", `/api/qso/${q.ID}/play`).catch((x) => setStatus(x.message))]] : []),
+    "-",
+    ["Exclude from score (X-QSO)", () => api("PUT", "/api/qso/" + q.ID, { ...q, XQSO: !q.XQSO })
+      .then(() => setStatus(`QSO ${q.ID} with ${q.Call}: X-QSO ${q.XQSO ? "off" : "on"}`), (x) => setStatus(x.message)), { checked: q.XQSO }],
+    ["Look up callsign", () => lookupCall(q.Call)]];
 }
 
 // ---------- recorder ----------
@@ -540,6 +583,30 @@ async function recorderAction(what) {
   try { await api("POST", "/api/recorder/" + what); } catch (x) { setStatus(x.message); }
   refreshRecorder();
   $("call").focus();
+}
+
+// clusterMenu is the Cluster panel's menu.
+function clusterMenu() {
+  const node = $("clusterNode").value.trim();
+  return [
+    ["Connect", () => api("POST", "/api/cluster/connect", { node }).then(() => setStatus("cluster connected"), (x) => setStatus(x.message)), { disabled: !node }],
+    ["Disconnect", () => api("POST", "/api/cluster/disconnect").then(() => setStatus("cluster disconnected"), (x) => setStatus(x.message))],
+    ["Clear output", () => { $("cluster").textContent = ""; }],
+    "-", ["Cluster settings…", () => openSettings("Cluster")]];
+}
+
+// networkMenu is the Network panel's menu: going offline or online,
+// comparing the logs and the chat while the log is on a server.
+async function networkMenu() {
+  const link = await api("GET", "/api/network/link").catch(() => ({ joined: false }));
+  const settings = ["Network settings…", () => openSettings("Multi-op network")];
+  if (!link.joined) return [{ note: "Not on a network server" }, "-", settings];
+  const offline = link.state === "offline";
+  return [
+    [offline ? "Go online" : "Go offline", () => api("POST", "/api/network/online", { online: offline }).catch((x) => setStatus(x.message))],
+    ["Compare logs", () => api("POST", "/api/network/resync").then(() => setStatus("comparing the log with the server"), (x) => setStatus(x.message))],
+    ["Message to chat…", () => $("talk").focus()],
+    "-", settings];
 }
 
 async function refreshNetwork() {
@@ -586,7 +653,6 @@ async function refreshWorldMap() {
   const img = $("worldmap");
   if (!worldMap.opts) {
     worldMap.opts = await api("GET", "/api/app/worldmap");
-    showWorldMapOptions();
   }
   const azimuthal = worldMap.opts.projection === "azimuthal";
   let w = Math.max(160, img.parentElement.clientWidth - 24), h = Math.round(w / 2);
@@ -681,37 +747,47 @@ function worldMapLater() {
   worldMap.timer = setTimeout(refreshWorldMap, 200);
 }
 
-function showWorldMapOptions() {
-  const o = worldMap.opts;
-  $("wmProjection").value = o.projection;
-  $("wmGray").value = !o.gray_line ? "off" : o.terminator_only ? "line" : "on";
-  $("wmTwilight").value = o.twilight === "civil" ? "civil" : "nautical";
-  $("wmDF").checked = o.df_layer;
-  $("wmSpotters").value = o.spotters;
-  $("wmFit").checked = o.fit_station;
-  $("wmPrefixes").checked = o.prefixes;
-}
-
 async function setWorldMap(change) {
   change(worldMap.opts);
   worldMap.opts = await api("PUT", "/api/app/worldmap", worldMap.opts);
-  showWorldMapOptions();
   worldMapLater();
 }
 
+const worldMapZoom = (f) => setWorldMap((o) => { o.zoom = Math.min(3, Math.max(1, (o.zoom || 1) * f)); });
+
+// worldMapMenu is the map's right-click menu, as in the desktop, its
+// submenus as headings.
+function worldMapMenu() {
+  const o = worldMap.opts;
+  if (!o) return null;
+  const opt = (label, on, change) => [label, () => setWorldMap(change), { checked: on }];
+  const azimuthal = o.projection === "azimuthal";
+  return [
+    { note: "Day and night" },
+    opt("Shade the night side", o.gray_line, (c) => { c.gray_line = !c.gray_line; }),
+    opt("Day/night line only", o.terminator_only, (c) => { c.terminator_only = !c.terminator_only; }),
+    opt("Civil twilight (sun 6° down)", o.twilight === "civil", (c) => { c.twilight = "civil"; }),
+    opt("Nautical twilight (sun 12° down)", o.twilight !== "civil", (c) => { c.twilight = "nautical"; }),
+    opt("Ionospheric gray line (D to F layer)", o.df_layer, (c) => { c.df_layer = !c.df_layer; }),
+    { note: "Display spotters" },
+    opt("None", o.spotters === "none", (c) => { c.spotters = "none"; }),
+    opt("On station's band(s)", o.spotters === "band", (c) => { c.spotters = "band"; }),
+    opt("On all bands", o.spotters === "all", (c) => { c.spotters = "all"; }),
+    { note: "Projection" },
+    opt("Mercator", !azimuthal, (c) => { c.projection = "mercator"; }),
+    opt("Azimuthal", azimuthal, (c) => { c.projection = "azimuthal"; }),
+    "-",
+    opt("Country prefixes", o.prefixes, (c) => { c.prefixes = !c.prefixes; }),
+    "-",
+    opt("Zoom to worked station", o.fit_station, (c) => { c.fit_station = !c.fit_station; }),
+    ["Zoom in", () => worldMapZoom(1.2)],
+    ["Zoom out", () => worldMapZoom(1 / 1.2)],
+  ];
+}
+
 function setupWorldMap() {
-  const zoom = (f) => setWorldMap((o) => { o.zoom = Math.min(3, Math.max(1, (o.zoom || 1) * f)); });
-  $("wmProjection").onchange = () => setWorldMap((o) => { o.projection = $("wmProjection").value; });
-  $("wmGray").onchange = () => setWorldMap((o) => { const v = $("wmGray").value; o.gray_line = v !== "off"; o.terminator_only = v === "line"; });
-  $("wmTwilight").onchange = () => setWorldMap((o) => { o.twilight = $("wmTwilight").value; });
-  $("wmDF").onchange = () => setWorldMap((o) => { o.df_layer = $("wmDF").checked; });
-  $("wmSpotters").onchange = () => setWorldMap((o) => { o.spotters = $("wmSpotters").value; });
-  $("wmFit").onchange = () => setWorldMap((o) => { o.fit_station = $("wmFit").checked; });
-  $("wmPrefixes").onchange = () => setWorldMap((o) => { o.prefixes = $("wmPrefixes").checked; });
-  $("wmZoomIn").onclick = () => zoom(1.2);
-  $("wmZoomOut").onclick = () => zoom(1 / 1.2);
   // The mouse wheel zooms 5 % per step.
-  $("worldmap").addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.05 : 0.95); }, { passive: false });
+  $("worldmap").addEventListener("wheel", (e) => { e.preventDefault(); worldMapZoom(e.deltaY < 0 ? 1.05 : 0.95); }, { passive: false });
   window.addEventListener("resize", worldMapLater);
 }
 
@@ -1174,7 +1250,11 @@ async function initLog() {
   if (s.freq) $("freq").value = s.freq.toFixed(1); // without a radio the band comes from here
   $("bmBand").innerHTML = '<option value="">radio</option>' + (s.contest.bands || []).map((b) => `<option>${b}</option>`).join("");
   $("bmBand").onchange = () => { state.bmBand = $("bmBand").value; refreshBandmap(); };
-  $("bandmap").closest("section").oncontextmenu = bandmapMenu;
+  onMenu($("bandmap").closest("section"), bandmapMenu);
+  onMenu($("mults").closest("section"), multsMenu);
+  onMenu($("cluster").closest("section"), clusterMenu);
+  onMenu($("network").closest("section"), networkMenu);
+  onMenu($("worldmap").closest("section"), worldMapMenu);
   api("GET", "/api/app/bandmap").then((o) => { state.bmSort = o.sort; refreshBandmap(); }, () => {});
   $("opmode").textContent = state.running ? "RUN" : "S&P";
   $("opmode").onclick = () => setRunning(!state.running);
@@ -1213,7 +1293,10 @@ async function initLog() {
   setInterval(refreshSolar, 600000);
   $("recStart").onclick = () => recorderAction("start");
   $("recStop").onclick = () => recorderAction("stop");
-  $("recorderPanel").oncontextmenu = (e) => openMenu(e, [["Recorder settings…", () => openSettings("Recorder")]]);
+  onMenu($("recorderPanel"), () => [
+    ["Start recording", () => recorderAction("start"), { disabled: recorder.recording }],
+    ["Stop recording", () => recorderAction("stop"), { disabled: !recorder.recording }],
+    "-", ["Recorder settings…", () => openSettings("Recorder")]]);
   refreshRecorder();
   setInterval(tickRecorder, 1000);
   setupWorldMap();

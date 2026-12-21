@@ -35,7 +35,7 @@ type lookupPanel struct {
 	table     *fyne.Container
 	photo     *canvas.Image
 	status    *linkLabel // links to the call's page when there is one
-	configure *widget.Button
+	configure *menuButton
 	content   fyne.CanvasObject
 	shown     string // call whose data is on show or being fetched
 	seq       int    // drops answers for calls typed over meanwhile
@@ -59,12 +59,13 @@ func newLookupPanel(v *logView) *lookupPanel {
 		v.entry.focusCall()
 	})
 	p.status.Truncation = fyne.TextTruncateEllipsis
-	p.configure = widget.NewButton("Configure QRZ.com / HamQTH…", func() { v.u.showSettings("Callsign lookup") })
+	p.configure = newMenuButton("Configure QRZ.com / HamQTH…", nil, p.showMenu, func() { v.u.showSettings("Callsign lookup") })
 	p.photo = canvas.NewImageFromImage(nil)
 	p.photo.FillMode = canvas.ImageFillContain
 	p.photo.SetMinSize(photoSize)
 	top := container.NewBorder(nil, nil, nil, container.NewVBox(p.photo), p.table)
-	p.content = container.NewVScroll(container.NewVBox(top, p.status, container.NewHBox(p.configure)))
+	p.status.popup = p.showMenu
+	p.content = newMenuArea(container.NewVScroll(container.NewVBox(top, p.status, container.NewHBox(p.configure))), p.showMenu)
 	p.idle()
 	return p
 }
@@ -104,17 +105,40 @@ func (p *lookupPanel) follow(call string) {
 
 // lookupNow fetches the entry call straight away (Team → Look up callsign).
 func (p *lookupPanel) lookupNow() {
-	p.v.wm.show(winLookup)
 	call := strings.ToUpper(strings.TrimSpace(p.v.entry.call.Text))
 	if call == "" {
 		if q := p.v.lastQSO(); q != nil {
 			call = q.Call
 		}
 	}
-	if call != "" {
+	p.lookupCall(call)
+}
+
+// lookupCall opens Station info and fetches call straight away (the
+// "Look up callsign" items of the right-click menus).
+func (p *lookupPanel) lookupCall(call string) {
+	p.v.wm.show(winLookup)
+	if call = strings.ToUpper(strings.TrimSpace(call)); call != "" {
 		p.lookup(call, 0)
 	}
+	p.v.entry.focusCall()
 }
+
+// menu is Station info's right-click menu.
+func (p *lookupPanel) menu() *fyne.Menu {
+	again := fyne.NewMenuItem("Look up again", func() { p.lookupCall(p.shown) })
+	again.Disabled = p.shown == "" || p.v.st.Lookup == nil
+	items := []*fyne.MenuItem{again}
+	if link := p.status.link; link != "" {
+		items = append(items, fyne.NewMenuItem("Open the call's page", func() {
+			p.v.u.openURL(link)
+			p.v.entry.focusCall()
+		}))
+	}
+	return joinMenus(items, []*fyne.MenuItem{p.v.settingsItem("Callsign lookup settings…", "Callsign lookup")})
+}
+
+func (p *lookupPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(), ev) }
 
 func (p *lookupPanel) lookup(call string, delay time.Duration) {
 	if p.v.st.Lookup == nil {
@@ -266,8 +290,9 @@ func fetchPhoto(link string) (image.Image, error) {
 // underlined and the pointer is a hand.
 type linkLabel struct {
 	widget.Label
-	link string
-	open func(link string)
+	link  string
+	open  func(link string)
+	popup func(*fyne.PointEvent) // the window's right-click menu
 }
 
 func newLinkLabel(open func(link string)) *linkLabel {
@@ -281,6 +306,13 @@ func (l *linkLabel) setText(text, link string) {
 	l.link = link
 	l.TextStyle.Underline = false
 	l.SetText(text)
+}
+
+// TappedSecondary opens the window's menu.
+func (l *linkLabel) TappedSecondary(ev *fyne.PointEvent) {
+	if l.popup != nil {
+		l.popup(ev)
+	}
 }
 
 // Tapped opens the link.

@@ -204,20 +204,5 @@ func (r *logRow) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleR
 
 // showRowMenu opens a log row's right-click menu.
 func (v *logView) showRowMenu(q *qso.QSO, ev *fyne.PointEvent) {
-	widget.ShowPopUpMenuAtPosition(v.rowMenu(q), v.u.Window.Canvas(), ev.AbsolutePosition)
-}
-
-// rowMenu is a log row's menu: edit the QSO and, when the recorder was
-// running, play it back.
-func (v *logView) rowMenu(q *qso.QSO) *fyne.Menu {
-	items := []*fyne.MenuItem{fyne.NewMenuItem("Edit QSO…", func() { v.editQSO(q) })}
-	if q.RecFile > 0 {
-		items = append(items, fyne.NewMenuItem("Play recording", func() {
-			if err := v.st.PlayRecording(*q); err != nil {
-				v.entry.setStatus(err.Error())
-			}
-			v.entry.focusCall()
-		}))
-	}
-	return fyne.NewMenu("", items...)
+	v.popMenu(v.rowMenu(q), ev)
 }

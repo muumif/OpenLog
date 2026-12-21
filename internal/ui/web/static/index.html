@@ -113,26 +113,16 @@
       <th>#</th><th>Time</th><th>Band</th><th>Mode</th><th>Call</th><th>Snt</th><th>Rcv</th><th>Nr</th><th>Exch</th><th>Pts</th><th>Mult</th>
     </tr></thead><tbody></tbody></table></section>
 
-    <section class="panel tall"><h2>Band map <select id="bmBand"></select></h2><div id="bandmap"></div></section>
+    <section class="panel tall"><h2>Band map <select id="bmBand"></select> <small class="subtle">right-click for more</small></h2><div id="bandmap"></div></section>
 
-    <section class="panel"><h2>World map</h2>
-      <div class="row wmopts">
-        <select id="wmProjection" title="Projection"><option value="mercator">Mercator</option><option value="azimuthal">Azimuthal</option></select>
-        <select id="wmGray" title="Day and night"><option value="on">Shade the night side</option><option value="line">Day/night line only</option><option value="off">No day and night</option></select>
-        <select id="wmTwilight" title="Twilight"><option value="civil">Civil (sun 6° down)</option><option value="nautical">Nautical (sun 12° down)</option></select>
-        <label title="Ionospheric gray line (D to F layer)"><input type="checkbox" id="wmDF"> D to F layer</label>
-        <select id="wmSpotters" title="Display spotters"><option value="none">No spotters</option><option value="band">Spotters on station's band(s)</option><option value="all">Spotters on all bands</option></select>
-        <label title="Country prefixes"><input type="checkbox" id="wmPrefixes"> Prefixes</label>
-        <label title="Zoom to worked station"><input type="checkbox" id="wmFit"> Zoom to station</label>
-        <button id="wmZoomIn" title="Zoom in">+</button><button id="wmZoomOut" title="Zoom out">−</button>
-      </div>
+    <section class="panel"><h2>World map <small class="subtle">right-click for options</small></h2>
       <div class="wmstage"><img id="worldmap" alt="World map"></div><div id="worldmapBar" class="wmbar"></div><div id="worldmapMsg" class="subtle"></div></section>
 
     <section class="panel"><h2>Rate</h2><table id="rate" class="rate"></table></section>
 
     <section class="panel"><h2>Solar data</h2><div id="solar" class="solar">Loading solar data…</div></section>
 
-    <section class="panel" id="recorderPanel"><h2>Recorder <small class="subtle">right-click for settings</small></h2>
+    <section class="panel" id="recorderPanel"><h2>Recorder <small class="subtle">right-click for more</small></h2>
       <div class="row recorder"><button id="recStart" class="primary">Start</button><button id="recStop">Stop</button>
         <span id="recDot" class="recdot"></span><span id="recTime" class="rectime">0:00:00</span></div>
       <div id="recStatus" class="subtle"></div></section>

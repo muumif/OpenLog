@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -133,4 +134,17 @@ func TestStationForm(t *testing.T) {
 	if st.Address[0] != "Street 2" || st.Call != "ES2MU/P" || st.ARRLRR != "X" {
 		t.Errorf("saved %+v", st)
 	}
+}
+
+// menuLabels lists a menu's items, "-" for a separator.
+func menuLabels(m *fyne.Menu) string {
+	var out []string
+	for _, it := range m.Items {
+		if it.IsSeparator {
+			out = append(out, "-")
+		} else {
+			out = append(out, it.Label)
+		}
+	}
+	return strings.Join(out, "|")
 }

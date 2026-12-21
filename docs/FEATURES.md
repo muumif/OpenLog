@@ -103,6 +103,10 @@ line; layouts are saved per log.
 - Contest calendar on the log chooser (WA7BNM, the coming week); a
   contest OpenLog knows opens a new log for it.
 - Network status and chat.
+- Right-click menus in the log and the windows, in one order: what was
+  clicked (a QSO, a call, a spot), the window's options, its actions and
+  its settings. A QSO can be edited, played back, excluded from the score
+  or looked up; a call or spot put in the entry line, tuned or looked up.
 - Settings in eight pages (General, Operating, Radios, CW and voice,
   Recorder, Station accessories, Cluster, Network and services), each
   reachable from the Settings menu; settings that don't apply to the

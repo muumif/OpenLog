@@ -40,6 +40,7 @@ type tapCell struct {
 	text  *canvas.Text
 	pad   fyne.Layout
 	onTap func()
+	popup func(*fyne.PointEvent) // the cell's right-click menu, nil for none
 }
 
 func newTapCell(text *canvas.Text, bg *canvas.Rectangle, pad fyne.Layout, tap func()) *tapCell {
@@ -51,6 +52,13 @@ func newTapCell(text *canvas.Text, bg *canvas.Rectangle, pad fyne.Layout, tap fu
 func (c *tapCell) Tapped(*fyne.PointEvent) {
 	if c.onTap != nil {
 		c.onTap()
+	}
+}
+
+// TappedSecondary opens the cell's menu.
+func (c *tapCell) TappedSecondary(ev *fyne.PointEvent) {
+	if c.popup != nil {
+		c.popup(ev)
 	}
 }
 
@@ -153,10 +161,12 @@ func callGrid(v *logView, calls []string, status map[string]app.CallStatus) []fy
 	}
 	out := make([]fyne.CanvasObject, 0, len(calls))
 	for _, c := range calls {
-		out = append(out, newCallCell(c, status[c], func() {
+		cell := newCallCell(c, status[c], func() {
 			v.entry.call.SetText(c)
 			v.entry.focusCall()
-		}))
+		})
+		cell.popup = func(ev *fyne.PointEvent) { v.popMenu(fyne.NewMenu("", v.callItems(c)...), ev) }
+		out = append(out, cell)
 	}
 	return out
 }
@@ -299,27 +309,30 @@ func (p *ratePanel) refresh() {
 
 type multsPanel struct {
 	v       *logView
-	acc     *widget.Accordion
+	box     *fyne.Container
+	scroll  *container.Scroll
+	open    map[int]bool // the lists the operator opened, by position
+	started bool         // the first list opens on the first refresh
 	content fyne.CanvasObject
 }
 
 func newMultsPanel(v *logView) *multsPanel {
-	p := &multsPanel{v: v, acc: widget.NewAccordion()}
-	p.acc.MultiOpen = true
-	p.content = container.NewVScroll(p.acc)
+	p := &multsPanel{v: v, box: container.NewVBox(), open: map[int]bool{}}
+	p.scroll = container.NewVScroll(p.box)
+	p.content = newMenuArea(p.scroll, p.showMenu)
 	return p
 }
 
-// refresh rebuilds the lists, keeping the sections the operator opened;
-// the first one starts open.
+// refresh rebuilds the lists, keeping those the operator opened; the
+// first one starts open. Each list is a header that opens and closes it,
+// and that opens the window's menu on a right-click.
 func (p *multsPanel) refresh() {
-	open := map[int]bool{}
-	for i, it := range p.acc.Items {
-		open[i] = it.Open
+	if !p.started {
+		p.open[0], p.started = true, true
 	}
-	first := len(p.acc.Items) == 0
-	var items []*widget.AccordionItem
-	for i, t := range p.v.ses.WorkedMults() {
+	tables := p.v.ses.WorkedMults()
+	p.box.Objects = nil
+	for i, t := range tables {
 		worked := 0
 		cells := make([]fyne.CanvasObject, 0, len(t.Values))
 		for _, val := range t.Values {
@@ -332,14 +345,42 @@ func (p *multsPanel) refresh() {
 			txt.TextStyle.Monospace = true
 			cells = append(cells, txt)
 		}
-		title := fmt.Sprintf("%s  %d/%d", t.Name, worked, len(t.Values))
-		it := widget.NewAccordionItem(title, container.NewGridWithColumns(8, cells...))
-		it.Open = open[i] || first && i == 0
-		items = append(items, it)
+		icon := theme.MenuExpandIcon()
+		if p.open[i] {
+			icon = theme.MenuDropDownIcon()
+		}
+		head := newMenuButton(fmt.Sprintf("%s  %d/%d", t.Name, worked, len(t.Values)), icon, p.showMenu, func() {
+			p.open[i] = !p.open[i]
+			p.refresh()
+			p.v.entry.focusCall()
+		})
+		head.Alignment = widget.ButtonAlignLeading
+		head.Importance = widget.LowImportance
+		p.box.Add(head)
+		if p.open[i] {
+			p.box.Add(container.NewGridWithColumns(8, cells...))
+		}
 	}
-	p.acc.Items = items
-	p.acc.Refresh()
+	p.scroll.Refresh()
 }
+
+// setAll opens or closes every list.
+func (p *multsPanel) setAll(open bool) {
+	for i := range p.v.ses.WorkedMults() {
+		p.open[i] = open
+	}
+	p.refresh()
+	p.v.entry.focusCall()
+}
+
+// menu is the Multipliers window's right-click menu.
+func (p *multsPanel) menu() *fyne.Menu {
+	return fyne.NewMenu("",
+		fyne.NewMenuItem("Open all", func() { p.setAll(true) }),
+		fyne.NewMenuItem("Close all", func() { p.setAll(false) }))
+}
+
+func (p *multsPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(), ev) }
 
 // ---- band map ----
 
@@ -429,10 +470,24 @@ func (p *bandmapPanel) menu() *fyne.Menu {
 	return fyne.NewMenu("", append(items, fyne.NewMenuItemSeparator(), all)...)
 }
 
-// showMenu opens the band map menu where it was right-clicked.
-func (p *bandmapPanel) showMenu(ev *fyne.PointEvent) {
-	widget.ShowPopUpMenuAtPosition(p.menu(), p.v.u.Window.Canvas(), ev.AbsolutePosition)
+// fullMenu is the band map's right-click menu: the spot's items when one
+// was clicked (spot ≥ 0), the options, Clear band map and the settings.
+func (p *bandmapPanel) fullMenu(spot int) *fyne.Menu {
+	var first []*fyne.MenuItem
+	if spot >= 0 && spot < len(p.spots) {
+		s := p.spots[spot]
+		first = []*fyne.MenuItem{
+			fyne.NewMenuItem("Tune to spot", func() { p.v.tuneSpot(s) }),
+			fyne.NewMenuItem("Look up callsign", func() { p.v.lookup.lookupCall(s.Call) }),
+		}
+	}
+	clear := fyne.NewMenuItem("Clear band map", func() { p.v.clearBandmap(); p.v.entry.focusCall() })
+	return joinMenus(first, p.menu().Items, []*fyne.MenuItem{clear},
+		[]*fyne.MenuItem{p.v.settingsItem("Cluster settings…", "Cluster")})
 }
+
+// showMenu opens the band map menu where it was right-clicked.
+func (p *bandmapPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.fullMenu(-1), ev) }
 
 // setSort saves the band map's order and shows it.
 func (p *bandmapPanel) setSort(order cluster.SortBy) {
@@ -469,7 +524,7 @@ type spotList struct {
 func (l *spotList) TappedSecondary(ev *fyne.PointEvent) { l.p.showMenu(ev) }
 
 // spotRow is a band map row: a click selects it (tuning to the spot), a
-// right-click opens the band map menu.
+// right-click opens the band map menu with the spot's items.
 type spotRow struct {
 	widget.BaseWidget
 	p    *bandmapPanel
@@ -487,8 +542,8 @@ func newSpotRow(p *bandmapPanel) *spotRow {
 // Tapped selects the row, as the list would.
 func (r *spotRow) Tapped(*fyne.PointEvent) { r.p.list.Select(r.id) }
 
-// TappedSecondary opens the band map menu.
-func (r *spotRow) TappedSecondary(ev *fyne.PointEvent) { r.p.showMenu(ev) }
+// TappedSecondary opens the band map menu with the spot's items.
+func (r *spotRow) TappedSecondary(ev *fyne.PointEvent) { r.p.v.popMenu(r.p.fullMenu(r.id), ev) }
 
 func (r *spotRow) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(r.text) }
 
@@ -594,7 +649,7 @@ func (p *bandmapPanel) refresh() {
 type clusterPanel struct {
 	v        *logView
 	search   *widget.Entry
-	list     *widget.List
+	list     *menuList
 	nodes    []cluster.Node
 	shown    []cluster.Node
 	selected string // node name, or host:port typed in the search box
@@ -615,18 +670,23 @@ func newClusterPanel(v *logView) *clusterPanel {
 	p.search.SetPlaceHolder("Search cluster nodes, or type host:port")
 	p.search.OnChanged = p.filter
 	p.search.OnSubmitted = func(string) { p.connect(p.selected) }
-	p.list = widget.NewList(
-		func() int { return len(p.shown) },
-		func() fyne.CanvasObject { return widget.NewLabel("") },
-		func(i widget.ListItemID, o fyne.CanvasObject) {
-			n := p.shown[i]
-			o.(*widget.Label).SetText(fmt.Sprintf("%s  —  %s:%d", n.Name, n.Host, n.Port))
-		},
-	)
+	// The node rows and the list open the window's menu on a right-click,
+	// a row's with "Connect to" it first.
+	p.list = &menuList{popup: p.showMenu}
+	p.list.Length = func() int { return len(p.shown) }
+	p.list.CreateItem = func() fyne.CanvasObject { return newMenuRow() }
+	p.list.UpdateItem = func(i widget.ListItemID, o fyne.CanvasObject) {
+		n := p.shown[i]
+		r := o.(*menuRow)
+		r.label.SetText(fmt.Sprintf("%s  —  %s:%d", n.Name, n.Host, n.Port))
+		r.tap = func() { p.list.Select(i) }
+		r.popup = func(ev *fyne.PointEvent) { p.v.popMenu(p.menu(n.Name), ev) }
+	}
+	p.list.ExtendBaseWidget(p.list)
 	p.list.OnSelected = func(i widget.ListItemID) { p.selected = p.shown[i].Name }
-	connect := widget.NewButton("Connect", func() { p.connect(p.selected) })
+	connect := newMenuButton("Connect", nil, p.showMenu, func() { p.connect(p.selected) })
 	connect.Importance = widget.HighImportance
-	disconnect := widget.NewButton("Disconnect", p.disconnect)
+	disconnect := newMenuButton("Disconnect", nil, p.showMenu, p.disconnect)
 	p.state = widget.NewLabel("Not connected")
 
 	p.output = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
@@ -643,7 +703,7 @@ func newClusterPanel(v *logView) *clusterPanel {
 	top := container.NewBorder(nil, nil, nil, container.NewHBox(connect, disconnect), p.search)
 	split := container.NewVSplit(p.list, p.scroll)
 	split.Offset = 0.35
-	p.content = container.NewBorder(container.NewVBox(top, p.state), p.cmd, nil, nil, split)
+	p.content = newMenuArea(container.NewBorder(container.NewVBox(top, p.state), p.cmd, nil, nil, split), p.showMenu)
 	p.filter("")
 	if def := v.u.Manager.Settings().Cluster.Node; def != "" {
 		p.selected = def
@@ -702,6 +762,31 @@ func (p *clusterPanel) connect(node string) {
 		})
 	})
 }
+
+// menu is the Cluster window's right-click menu; node is the node row
+// right-clicked, "" for none.
+func (p *clusterPanel) menu(node string) *fyne.Menu {
+	var first []*fyne.MenuItem
+	if node != "" {
+		first = []*fyne.MenuItem{fyne.NewMenuItem("Connect to "+node, func() { p.connect(node) })}
+	}
+	target := p.selected
+	if target == "" {
+		target = p.v.u.Manager.Settings().Cluster.Node
+	}
+	connect := fyne.NewMenuItem("Connect", func() { p.connect(target) })
+	connect.Disabled = target == ""
+	clear := fyne.NewMenuItem("Clear output", func() {
+		p.lines = nil
+		p.output.SetText("")
+		p.v.entry.focusCall()
+	})
+	return joinMenus(first,
+		[]*fyne.MenuItem{connect, fyne.NewMenuItem("Disconnect", p.disconnect), clear},
+		[]*fyne.MenuItem{p.v.settingsItem("Cluster settings…", "Cluster")})
+}
+
+func (p *clusterPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(""), ev) }
 
 func (p *clusterPanel) disconnect() {
 	p.v.st.DisconnectCluster()

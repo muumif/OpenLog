@@ -109,15 +109,23 @@ func (p *recorderPanel) show(s audio.RecorderState) {
 	}
 }
 
-// menu is the window's right-click menu.
+// menu is the window's right-click menu: what its buttons do, the
+// recordings folder and the settings.
 func (p *recorderPanel) menu() *fyne.Menu {
-	return fyne.NewMenu("", fyne.NewMenuItem("Recorder settings…", func() { p.v.u.showSettings("Recorder") }))
+	rec := p.v.st.RecorderState().Recording
+	start := fyne.NewMenuItem("Start recording", p.start.OnTapped)
+	start.Disabled = rec
+	stop := fyne.NewMenuItem("Stop recording", p.stop.OnTapped)
+	stop.Disabled = !rec
+	folder := fyne.NewMenuItem("Open recordings folder", func() {
+		p.v.openFolder(p.v.st.Recorder.Dir, "no recordings of this log yet")
+	})
+	return joinMenus([]*fyne.MenuItem{start, stop}, []*fyne.MenuItem{folder},
+		[]*fyne.MenuItem{p.v.settingsItem("Recorder settings…", "Recorder")})
 }
 
 // showMenu opens the menu.
-func (p *recorderPanel) showMenu(ev *fyne.PointEvent) {
-	widget.ShowPopUpMenuAtPosition(p.menu(), p.v.u.Window.Canvas(), ev.AbsolutePosition)
-}
+func (p *recorderPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(), ev) }
 
 // diskPerHour is the disk space an hour of recording takes at a
 // bitrate, as the settings and the Recorder window show it.
