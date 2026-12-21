@@ -125,9 +125,24 @@ input.optsearch { margin-bottom: 4px; }
 a.quiet { color: inherit; text-decoration: none; }
 a.quiet:hover { text-decoration: underline; }
 .buttons { display: flex; gap: 8px; }
-dialog.settings form { display: block; max-height: 80vh; overflow: auto; min-width: min(640px, 85vw); }
-dialog.settings fieldset { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 8px; border: 1px solid var(--border); border-radius: 6px; margin: 0 0 10px; }
-@media (max-width: 600px) { form.newform, dialog.settings fieldset { grid-template-columns: 1fr; } }
+/* Settings: the pages listed on the left, one shown at a time. */
+dialog.settings form { grid-template-columns: 190px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: min(860px, 88vw); height: min(680px, 86vh); }
+dialog.settings h2, dialog.settings form > p, dialog.settings .buttons { grid-column: 1 / -1; margin: 0; }
+dialog.settings .buttons { justify-content: flex-end; }
+nav.setnav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--border); padding-right: 8px; }
+nav.setnav button { border: 0; background: none; text-align: left; padding: 6px 8px; cursor: pointer; }
+nav.setnav button.active { background: var(--accent); color: #fff; }
+.setpages { overflow: auto; min-height: 0; }
+dialog fieldset { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 8px; border: 1px solid var(--border); border-radius: 6px; margin: 0 0 10px; }
+dialog legend { font-weight: 600; color: var(--text); }
+dialog details { margin: 0 0 10px; }
+dialog details summary { cursor: pointer; padding: 4px 0; color: var(--text); }
+dialog label small.subtle { font-size: 11px; }
+form.sectioned { display: block; width: min(640px, 88vw); max-height: 82vh; overflow: auto; }
+form.sectioned .buttons { justify-content: flex-end; }
+@media (max-width: 600px) { form.newform, dialog fieldset { grid-template-columns: 1fr; }
+  dialog.settings form { grid-template-columns: 1fr; } nav.setnav { flex-direction: row; flex-wrap: wrap; border-right: 0; } }
 /* Check partial colours: steel blue, needed calls green. */
 #partials, #nplus, #inlog { background: #4682b4; color: #fff; padding: 4px 6px; border-radius: 4px; min-height: 1.6em; }
 #partials .needed, #nplus .needed, #inlog .needed { color: #00ff00; font-weight: 700; }

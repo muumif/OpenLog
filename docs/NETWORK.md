@@ -66,7 +66,7 @@ firewall that drops broadcasts.
 On the first join, the station creates its copy of the server's log as
 `<log folder>/network/<LOG>-<epoch>.opl`, with the server's contest and
 station data. Joining the same server log again reuses that copy. The
-station's ID (Settings → Network → Station ID, by default made from the
+station's ID (Settings → Network and services → Station ID, by default made from the
 computer's name) must be unique among the connected stations. The
 password a server accepted is kept in the credential store (account
 `network:<epoch>`), so the station doesn't ask again.

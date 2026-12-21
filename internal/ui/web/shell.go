@@ -38,6 +38,7 @@ func NewShell(m *app.Manager) *Shell {
 		"POST /api/app/close":          sh.closeLog,
 		"GET /api/app/settings":        sh.getSettings,
 		"PUT /api/app/settings":        sh.putSettings,
+		"GET /api/app/layout":          settingsLayout,
 		"GET /api/app/ports":           sh.ports,
 		"GET /api/app/audio-devices":   audioDevices,
 		"GET /api/app/radios":          radioModels,
@@ -192,6 +193,13 @@ func (sh *Shell) closeLog(w http.ResponseWriter, r *http.Request) {
 
 func (sh *Shell) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, sh.Manager.Settings())
+}
+
+// settingsLayout is how the settings and the contest and station dialogs
+// are laid out (app.SettingsLayout, app.StationLayout), so the page draws
+// them as the desktop app does.
+func settingsLayout(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{"settings": app.SettingsLayout(), "station": app.StationLayout})
 }
 
 func (sh *Shell) putSettings(w http.ResponseWriter, r *http.Request) {

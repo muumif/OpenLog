@@ -719,19 +719,24 @@ function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMu
 
 // ---------- dialogs ----------
 
-const stationFields = ["Call", "Operators", "OpName", "Exchange", "State", "Grid", "CQZone", "ITUZone", "DXCC", "Category",
-  "Assisted", "Power", "Transmitter", "Band", "Mode", "Overlay", "StationCat", "TimeCat", "Class", "Club", "Name", "Email", "City", "Zip", "Country", "Location"];
-
+// openStation edits the log's own station in the sections the program
+// lays out (app.StationLayout), as the desktop app does. Fields it does
+// not show keep their values.
 async function openStation() {
-  const st = await api("GET", "/api/station");
+  const [st, lay] = await Promise.all([api("GET", "/api/station"), loadLayout()]);
   const f = $("stationForm");
-  f.innerHTML = stationFields.map((k) => `<label>${k}<input name="${k}" value="${st[k] || ""}"></label>`).join("") +
-    '<button value="save">Save</button><button value="cancel">Cancel</button>';
+  f.className = "sectioned";
+  f.innerHTML = "<h2>Contest and station</h2>" + lay.station.map((sec) =>
+    `<fieldset><legend>${esc(sec.title)}</legend>` + sec.fields.map((fl) =>
+      `<label>${esc(fl.label) || "&nbsp;"}<input name="${esc(fl.name)}" value="${esc(settingText(getPath(st, fl.name)))}">` +
+      (fl.hint ? `<small class="subtle">${esc(fl.hint)}</small>` : "") + "</label>").join("") + "</fieldset>").join("") +
+    '<div class="buttons"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>';
   $("stationDlg").showModal();
   $("stationDlg").onclose = async () => {
     if ($("stationDlg").returnValue !== "save") return;
-    const out = { ...st };
-    for (const k of stationFields) out[k] = f.elements[k].value.trim();
+    const out = structuredClone(st);
+    for (const sec of lay.station) for (const fl of sec.fields) setPath(out, fl.name, f.elements[fl.name].value.trim());
+    out.Call = out.Call.toUpperCase();
     try { await api("PUT", "/api/station", out); location.reload(); } catch (e) { setStatus(e.message); }
   };
 }
@@ -794,70 +799,95 @@ function importLog() { $("importFile").click(); }
 
 // ---------- settings ----------
 
-const settingsEnums = {
-  "keyer.type": ["none", "winkeyer", "serial", "cat"],
-  "keyer.paddle": ["Iambic A", "Iambic B", "Ultimatic", "Bug"],
-  "so2r.type": ["none", "otrsp"],
-  "rotator.type": ["none", "pstrotator", "gs232"],
-  "lookup.service": ["none", "qrz", "hamqth"],
-  "radios.parity": ["none", "even", "odd"],
-  "radios.rts": ["default", "on", "off"],
-  "radios.dtr": ["default", "on", "off"],
-  // numbers: 0 shows as "default"
-  "radios.baud": [0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200],
-  "radios.data_bits": [0, 7, 8],
-  "radios.stop_bits": [0, 1, 2],
-  "recorder.bitrate_kbps": [32, 48, 64, 96, 128, 192],
-};
-// Settings that do not apply to a choice (settingsHiddenFor in the desktop
-// UI): a CAT keyer sends through radio 1, with no port, PTT or paddle.
-const settingsHiddenFor = {
-  "keyer.type": { cat: ["keyer.port", "keyer.key_rts", "keyer.ptt", "keyer.paddle", "keyer.swap", "keyer.ptt_lead_ms", "keyer.ptt_tail_ms"] },
-};
+// The settings and the contest and station dialogs are drawn from the
+// layout the program serves (app.SettingsLayout, app.StationLayout), so
+// their pages, labels, choices and hiding rules match the desktop app.
+let layoutCache = null;
+const loadLayout = async () => (layoutCache ||= await api("GET", "/api/app/layout"));
 
-// wireSettingsHiding hides those settings now and whenever the choice
-// changes; hidden ones keep their values.
-function wireSettingsHiding(form) {
-  for (const [path, byValue] of Object.entries(settingsHiddenFor)) {
-    const sel = form.elements[path];
-    if (!sel) continue;
-    const update = () => {
-      const hide = new Set(byValue[sel.value] || []);
-      for (const p of new Set(Object.values(byValue).flat())) {
-        const label = form.elements[p]?.closest("label");
-        if (label) label.hidden = hide.has(p);
-      }
-    };
-    sel.addEventListener("change", update);
-    update();
-  }
+// getPath and setPath reach a value by its dotted path, e.g. radios.0.model.
+const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+function setPath(obj, path, value) {
+  const keys = path.split(".");
+  const last = keys.pop();
+  keys.reduce((o, k) => o[k], obj)[last] = value;
 }
-// Kept by the log chooser, not edited here.
-const settingsHidden = new Set(["last_log", "recent_logs", "last_call"]);
-const settingsLabel = (k) => ({ esm: "Enter sends message", dvk: "Voice keyer", so2r: "SO2R", ui: "Browser UI", url: "URL", addr: "Address", civ_addr: "CI-V address", wpm: "WPM", baud: "Baud rate", rts: "RTS", dtr: "DTR", check_updates: "Check for updates at start", update_reference_data: "Keep country files and call database up to date", contest_calendar: "Contest calendar on the start screen",
-  radio_device: "Radio audio", mic_device: "Microphone", bitrate_kbps: "Bitrate (kbps)", file_minutes: "New file every (min)", auto_start: "Start recording when the log opens" })[k] ||
-  (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ").replace(/ (ms|min|khz)$/, (m) => " (" + m.trim() + ")");
+const settingText = (v) => (v === undefined || v === null ? "" : String(v));
 
-function settingInput(key, value, path, models) {
-  const name = `name="${esc(path)}"`;
-  const lbl = esc(settingsLabel(key));
-  if (typeof value === "boolean") return `<label class="check"><input type="checkbox" ${name} ${value ? "checked" : ""}> ${lbl}</label>`;
-  const enumPath = path.replace(/^radios\.\d+\./, "radios.");
-  const options = enumPath === "radios.model" ? ["", ...models] : settingsEnums[enumPath];
-  if (typeof value === "number" && !options) return `<label>${lbl}<input type="number" step="any" ${name} value="${value}"></label>`;
-  if (options) {
-    const list = options.includes(value) ? options : [value, ...options];
-    const text = (o) => (o === 0 ? "default" : o === "" ? "none" : String(o));
-    // The radio models are a long list: a search narrows it (wireOptionSearch).
-    const search = enumPath === "radios.model" ? `<input type="search" class="optsearch" data-for="${esc(path)}" placeholder="Search, e.g. 7300, FTDX101, Kenwood">` : "";
-    // The recorder's bitrate shows the disk space an hour takes (wireBitrateEstimate).
-    const est = path === "recorder.bitrate_kbps" ? `<small class="subtle" data-estimate="${esc(path)}"></small>` : "";
-    return `<label>${lbl}${search}<select ${name}>` + list.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(text(o))}</option>`).join("") + `</select>${est}</label>`;
+// settingInput is one setting's label, input and hint.
+function settingInput(f, value, models) {
+  const name = `name="${esc(f.path)}"`;
+  const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : "";
+  const hint = f.hint ? `<small class="subtle">${esc(f.hint)}</small>` : "";
+  const label = (input) => `<label data-path="${esc(f.path)}">${esc(f.label)}${input}${hint}</label>`;
+  const text = (attrs) => label(`<input type="text" ${name} value="${esc(settingText(value))}"${ph}${attrs || ""}>`);
+  switch (f.kind) {
+    case "check":
+      return `<label class="check" data-path="${esc(f.path)}"><input type="checkbox" ${name} ${value ? "checked" : ""}> ${esc(f.label)}${hint}</label>`;
+    case "number":
+      return label(`<input type="number" step="any" ${name} value="${esc(settingText(value))}"${ph}>`);
+    case "password":
+      return label(`<input type="password" ${name} value="${esc(settingText(value))}"${ph}>`);
+    case "port":
+      return text(' list="ports"');
+    case "audio_in":
+      return text(' list="audioDevices"');
+    case "combo": {
+      const id = "dl-" + f.path.replace(/\W/g, "-");
+      return text(` list="${id}"`).replace("</label>", `<datalist id="${id}">` + f.choices.map((c) => `<option value="${esc(c.value)}">`).join("") + "</datalist></label>");
+    }
+    case "choose":
+    case "model": {
+      // An empty value shows as the first choice; another value not among
+      // the choices (typed into settings.json) is kept as an extra one.
+      let choices = f.kind === "model" ? [{ value: "", text: "None" }, ...models.map((m) => ({ value: m, text: m }))] : f.choices;
+      let cur = settingText(value);
+      if (!choices.some((c) => c.value === cur)) {
+        if (cur === "") cur = choices[0].value;
+        else choices = [{ value: cur, text: cur }, ...choices];
+      }
+      // The radio models are a long list: a search narrows it (wireOptionSearch).
+      const search = f.kind === "model" ? `<input type="search" class="optsearch" data-for="${esc(f.path)}" placeholder="Search, e.g. 7300, FTDX101, Kenwood">` : "";
+      // The recorder's bitrate shows the disk space an hour takes (wireBitrateEstimate).
+      const est = f.path === "recorder.bitrate_kbps" ? `<small class="subtle" data-estimate="${esc(f.path)}"></small>` : "";
+      return label(search + `<select ${name}>` + choices.map((c) => `<option value="${esc(c.value)}" ${c.value === cur ? "selected" : ""}>${esc(c.text)}</option>`).join("") + "</select>" + est);
+    }
   }
-  const type = key === "password" ? "password" : "text";
-  const list = key === "port" ? 'list="ports" placeholder="serial:/dev/cu.usbserial:38400, tcp:host:port"' :
-    path === "recorder.radio_device" || path === "recorder.mic_device" ? 'list="audioDevices" placeholder="none"' : "";
-  return `<label>${lbl}<input type="${type}" ${name} value="${esc(value)}" ${list}></label>`;
+  return text(); // text and folder: a browser cannot choose a folder
+}
+
+// settingsPage is one page of the settings: its sections, the advanced
+// ones folded.
+function settingsPage(page, cfg, models) {
+  return `<div class="setpage" data-page="${esc(page.title)}" hidden>` + page.sections.map((sec) => {
+    const body = (sec.hint ? `<p class="subtle span2">${esc(sec.hint)}</p>` : "") + sec.fields.map((f) => settingInput(f, getPath(cfg, f.path), models)).join("");
+    return sec.advanced
+      ? `<details data-section="${esc(sec.title)}"><summary>${esc(sec.title)}</summary><fieldset>${body}</fieldset></details>`
+      : `<fieldset data-section="${esc(sec.title)}"><legend>${esc(sec.title)}</legend>${body}</fieldset>`;
+  }).join("") + "</div>";
+}
+
+// wireSettingsHiding hides the settings and sections that do not apply to
+// the current choices (hide_when), and again whenever a choice changes.
+// Hidden settings keep their values.
+function wireSettingsHiding(form, pages) {
+  const value = (path) => {
+    const el = form.elements[path];
+    return !el ? undefined : el.type === "checkbox" ? String(el.checked) : el.value;
+  };
+  const holds = (conds) => (conds || []).some((c) => c.values.includes(value(c.path)));
+  const update = () => {
+    for (const page of pages) for (const sec of page.sections) {
+      const box = form.querySelector(`[data-section="${CSS.escape(sec.title)}"]`);
+      if (box) box.hidden = holds(sec.hide_when);
+      for (const f of sec.fields) {
+        const label = form.querySelector(`[data-path="${CSS.escape(f.path)}"]`);
+        if (label) label.hidden = holds(f.hide_when);
+      }
+    }
+  };
+  form.addEventListener("change", update);
+  update();
 }
 
 // wireOptionSearch makes each search box above a select list only the
@@ -877,31 +907,18 @@ function wireOptionSearch(form) {
   }
 }
 
-// settingsFields renders a settings object as nested fieldsets.
-function settingsFields(obj, path, models) {
-  let scalars = "", groups = "";
-  for (const [k, v] of Object.entries(obj)) {
-    const p = path ? path + "." + k : k;
-    if (settingsHidden.has(p)) continue;
-    if (Array.isArray(v)) v.forEach((item, i) => (groups += `<fieldset><legend>${esc(settingsLabel(k))} ${i + 1}</legend>${settingsFields(item, p + "." + i, models)}</fieldset>`));
-    else if (v !== null && typeof v === "object") groups += `<fieldset><legend>${esc(settingsLabel(k))}</legend>${settingsFields(v, p, models)}</fieldset>`;
-    else scalars += settingInput(k, v, p, models);
-  }
-  if (!path && scalars) scalars = `<fieldset><legend>General</legend>${scalars}</fieldset>`;
-  return scalars + groups;
-}
-
-// collectSettings copies the form back into obj, keeping each value's type.
-function collectSettings(obj, path, form) {
-  for (const [k, v] of Object.entries(obj)) {
-    const p = path ? path + "." + k : k;
-    if (settingsHidden.has(p)) continue;
-    if (v !== null && typeof v === "object") { collectSettings(v, p, form); continue; }
-    const el = form.elements[p];
+// collectSettings copies the form back into cfg: check boxes as true or
+// false, numbers as numbers (a choice too when the setting is one), the
+// rest as text. A number left out of settings.json (omitted when 0)
+// still goes back as a number.
+function collectSettings(cfg, pages, form) {
+  for (const page of pages) for (const sec of page.sections) for (const f of sec.fields) {
+    const el = form.elements[f.path];
     if (!el) continue;
-    obj[k] = typeof v === "boolean" ? el.checked : typeof v === "number" ? parseFloat(el.value) || 0 : el.value.trim();
+    const number = f.kind === "number" || (f.kind === "choose" && typeof getPath(cfg, f.path) === "number");
+    setPath(cfg, f.path, f.kind === "check" ? el.checked : number ? parseFloat(el.value) || 0 : el.value.trim());
   }
-  return obj;
+  return cfg;
 }
 
 // diskPerHour is the disk space an hour of recording takes at a bitrate,
@@ -918,27 +935,37 @@ function wireBitrateEstimate(form) {
   }
 }
 
-// openSettings opens the settings, scrolled to the group named (the
-// legend of its fieldset, e.g. "Recorder") when one is given.
-async function openSettings(section) {
-  const [cfg, radios, ports, devices] = await Promise.all([api("GET", "/api/app/settings"), api("GET", "/api/app/radios"), api("GET", "/api/app/ports"), api("GET", "/api/app/audio-devices")]);
+// openSettings opens the settings on the page, or the page of the
+// section, named (e.g. "Recorder", "Keyer"), else on the first page.
+async function openSettings(name) {
+  const [cfg, radios, ports, devices, lay] = await Promise.all([api("GET", "/api/app/settings"), api("GET", "/api/app/radios"),
+    api("GET", "/api/app/ports"), api("GET", "/api/app/audio-devices"), loadLayout()]);
   $("ports").innerHTML = ports.map((p) => `<option value="serial:${esc(p)}">`).join("");
   $("audioDevices").innerHTML = devices.map((d) => `<option value="${esc(d)}">`).join("");
+  const pages = lay.settings;
   const f = $("settingsForm");
   f.innerHTML = '<h2>Settings</h2><p class="subtle">Saved to ' + esc(app.settings) + ". Hardware and services restart when you save.</p>" +
-    settingsFields(cfg, "", radios.models) +
-    '<div class="buttons"><button value="save" class="primary">Save</button><button value="cancel">Cancel</button></div>';
-  wireSettingsHiding(f);
+    '<nav class="setnav">' + pages.map((p) => `<button type="button" data-page="${esc(p.title)}">${esc(p.title)}</button>`).join("") + "</nav>" +
+    '<div class="setpages">' + pages.map((p) => settingsPage(p, cfg, radios.models)).join("") + "</div>" +
+    '<div class="buttons"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>';
+  const show = (title) => {
+    for (const el of f.querySelectorAll(".setpage")) el.hidden = el.dataset.page !== title;
+    for (const el of f.querySelectorAll(".setnav button")) el.classList.toggle("active", el.dataset.page === title);
+  };
+  for (const b of f.querySelectorAll(".setnav button")) b.onclick = () => show(b.dataset.page);
+  wireSettingsHiding(f, pages);
   wireOptionSearch(f);
   wireBitrateEstimate(f);
   const dlg = $("settingsDlg");
   dlg.returnValue = "";
   dlg.showModal();
-  if (typeof section === "string") [...f.querySelectorAll("legend")].find((l) => l.textContent === section)?.closest("fieldset").scrollIntoView();
+  const page = typeof name === "string" && pages.find((p) => p.title === name || p.sections.some((s) => s.title === name));
+  show(page ? page.title : pages[0].title);
+  if (page && page.title !== name) f.querySelector(`[data-section="${CSS.escape(name)}"]`)?.scrollIntoView();
   dlg.onclose = async () => {
     if (dlg.returnValue !== "save") return;
     try {
-      await api("PUT", "/api/app/settings", collectSettings(cfg, "", f));
+      await api("PUT", "/api/app/settings", collectSettings(cfg, pages, f));
       if (app.open && !$("logView").hidden) location.reload(); else showStart();
     } catch (e) { setStatus(e.message); $("startStatus").textContent = e.message; }
   };

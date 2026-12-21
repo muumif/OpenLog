@@ -174,6 +174,12 @@ changes"); `./scripts/release-notes.sh v2.3.0` previews them.
   `openlog.log` there. The data folder (`app.ResolveDataDir`, default
   `data/` beside it) only holds downloaded files. Missing files give empty
   databases and a `Data.MissingNote` warning, never an error.
+- **Settings dialog.** Both front ends draw it from `app.SettingsLayout`
+  (pages, sections, labels, choices, hiding rules; the browser fetches
+  it from `/api/app/layout`). A new setting gets a place there, or in
+  `SettingsUnlisted` when a window keeps it in its own right-click menu;
+  `TestSettingsLayoutComplete` fails otherwise. The contest and station
+  dialog follows `app.StationLayout` the same way.
 - **Secrets never go in settings.json.** Passwords live in the system
   credential store (`internal/secret`, service "OpenLog";
   `config/secrets.go` moves them on Load/Save). A new password setting

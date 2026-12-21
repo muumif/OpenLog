@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -19,6 +20,7 @@ import (
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/qso"
+	"github.com/muumif/openlog/internal/scoring"
 )
 
 // formDialog shows form items in a scrolling confirm dialog.
@@ -75,34 +77,63 @@ func (u *UI) openLogDialog() {
 	showFileDialog(d, u.Window, u.Manager.LogDir(), append([]string{app.LogExt}, app.ForeignExts...))
 }
 
-// stationDialog edits the contest configuration: callsign, exchange and
-// Cabrillo categories.
+// stationDialog edits the log's own station (Settings → Contest and
+// station…), in the sections of app.StationLayout.
 func (v *logView) stationDialog() {
 	st := v.ses.Station()
-	rv := reflect.ValueOf(&st).Elem()
-	var items []*widget.FormItem
-	var apply []func()
-	for i := 0; i < rv.NumField(); i++ {
-		f := rv.Field(i)
-		if f.Kind() != reflect.String {
-			continue
+	content, apply := stationForm(&st)
+	d := dialog.NewCustomConfirm("Contest and station", "Save", "Cancel", content, func(ok bool) {
+		if !ok {
+			return
 		}
-		e := newTextEntry()
-		e.SetText(f.String())
-		items = append(items, widget.NewFormItem(rv.Type().Field(i).Name, e))
-		apply = append(apply, func() { f.SetString(strings.TrimSpace(e.Text)) })
-	}
-	formDialog(v.u.Window, "Contest and station", "Save", items, fyne.NewSize(560, 640), func() {
-		for _, a := range apply {
-			a()
-		}
+		apply()
 		st.Call = strings.ToUpper(st.Call)
 		if err := v.ses.SetStation(st); err != nil {
 			v.u.showError(err)
 			return
 		}
 		v.u.showLog() // exchange fields and header follow the new configuration
-	})
+	}, v.u.Window)
+	d.Resize(fyne.NewSize(600, 660))
+	d.SetOnClosed(v.u.focusCall)
+	showDialog(d, v.u.Window)
+}
+
+// stationForm lays out the station's fields by app.StationLayout; apply
+// copies the entries back into st.
+func stationForm(st *scoring.Station) (content fyne.CanvasObject, apply func()) {
+	rv := reflect.ValueOf(st).Elem()
+	var applies []func()
+	box := container.NewVBox()
+	for i, sec := range app.StationLayout {
+		if i > 0 {
+			box.Add(widget.NewSeparator())
+		}
+		box.Add(widget.NewRichText(&widget.TextSegment{Text: sec.Title,
+			Style: widget.RichTextStyle{SizeName: theme.SizeNameSubHeadingText, TextStyle: fyne.TextStyle{Bold: true}}}))
+		form := container.New(layout.NewFormLayout())
+		for _, f := range sec.Fields {
+			fv, ok := app.SettingField(rv, f.Name)
+			if !ok {
+				continue
+			}
+			e := newTextEntry()
+			e.SetText(fv.String())
+			var input fyne.CanvasObject = e
+			if f.Hint != "" {
+				input = container.NewVBox(e, hintText(f.Hint))
+			}
+			form.Add(formLabel(f.Label))
+			form.Add(input)
+			applies = append(applies, func() { fv.SetString(strings.TrimSpace(e.Text)) })
+		}
+		box.Add(form)
+	}
+	return container.NewVScroll(box), func() {
+		for _, a := range applies {
+			a()
+		}
+	}
 }
 
 // messagesDialog edits the function key messages side by side: one row

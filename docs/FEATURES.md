@@ -103,6 +103,11 @@ line; layouts are saved per log.
 - Contest calendar on the log chooser (WA7BNM, the coming week); a
   contest OpenLog knows opens a new log for it.
 - Network status and chat.
+- Settings in eight pages (General, Operating, Radios, CW and voice,
+  Recorder, Station accessories, Cluster, Network and services), each
+  reachable from the Settings menu; settings that don't apply to the
+  current choice are hidden, and the contest and station dialog groups
+  the log's station, location, category and Cabrillo contact fields.
 
 The browser UI (`openlog run`) has the same logging panels, the world map
 and solar data, for a second screen or a tablet.

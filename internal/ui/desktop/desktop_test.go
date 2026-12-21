@@ -103,7 +103,7 @@ func TestScreens(t *testing.T) {
 
 	u.showSettings("Keyer")
 	screenshot(t, u, "settings.png")
-	u.showSettings("Radio 1")
+	u.showSettings("Radios")
 	screenshot(t, u, "settings-radio.png")
 	testMessages(t, u)
 	testMenus(t, u)

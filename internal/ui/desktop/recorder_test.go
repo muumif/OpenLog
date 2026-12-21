@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/scoring"
 )
 
@@ -153,10 +154,12 @@ func findAppTabs(o fyne.CanvasObject) *container.AppTabs {
 // TestBitrateEstimate shows the disk space an hour takes next to the
 // bitrate, following the choice.
 func TestBitrateEstimate(t *testing.T) {
-	test.NewTempApp(t)
-	sel := newEscSelect([]string{"64", "128"}, nil)
-	sel.SetSelected("64")
-	in := bitrateInput(sel).(*fyne.Container)
+	a := test.NewTempApp(t)
+	cfg := config.Defaults()
+	cfg.Recorder.BitrateKbps = 64
+	ed := newSettingsEditor(a.NewWindow("s"), &cfg)
+	ed.build()
+	in := ed.rows["recorder.bitrate_kbps"][1].(*fyne.Container)
 	var est *widget.Label
 	for _, o := range in.Objects {
 		if l, ok := o.(*widget.Label); ok {
@@ -166,7 +169,7 @@ func TestBitrateEstimate(t *testing.T) {
 	if est == nil || est.Text != "about 29 MB per hour" {
 		t.Fatalf("64 kbps: %v", est)
 	}
-	sel.SetSelected("128")
+	ed.selects["recorder.bitrate_kbps"].SetSelected("128")
 	if est.Text != "about 58 MB per hour" {
 		t.Errorf("128 kbps: %q", est.Text)
 	}

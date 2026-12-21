@@ -59,7 +59,7 @@ func newLookupPanel(v *logView) *lookupPanel {
 		v.entry.focusCall()
 	})
 	p.status.Truncation = fyne.TextTruncateEllipsis
-	p.configure = widget.NewButton("Configure QRZ.com / HamQTH…", func() { v.u.showSettings("Lookup") })
+	p.configure = widget.NewButton("Configure QRZ.com / HamQTH…", func() { v.u.showSettings("Callsign lookup") })
 	p.photo = canvas.NewImageFromImage(nil)
 	p.photo.FillMode = canvas.ImageFillContain
 	p.photo.SetMinSize(photoSize)

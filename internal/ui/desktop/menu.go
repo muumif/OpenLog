@@ -317,27 +317,21 @@ func (v *logView) viewMenu() *fyne.Menu {
 	)
 }
 
-// settingsMenu opens the contest and station dialog or a settings tab.
+// settingsMenu opens the contest and station dialog or a settings page
+// (app.SettingsLayout).
 func (v *logView) settingsMenu() *fyne.Menu {
-	settings := func(tab string) func() { return func() { v.u.showSettings(tab) } }
+	settings := func(page string) func() { return func() { v.u.showSettings(page) } }
 	return fyne.NewMenu("Settings",
 		fyne.NewMenuItem("Contest and station…", v.stationDialog),
-		fyne.NewMenuItem("Log columns…", settings("Log fields")),
-		fyne.NewMenuItem("Backups…", settings("Auto backup")),
 		sep(),
-		fyne.NewMenuItem("Radios…", settings("Radio 1")),
-		fyne.NewMenuItem("Keyer…", settings("Keyer")),
-		fyne.NewMenuItem("Voice keyer…", settings("Voice keyer")),
+		fyne.NewMenuItem("Operating and log columns…", settings("Operating")),
+		fyne.NewMenuItem("Radios…", settings("Radios")),
+		fyne.NewMenuItem("CW and voice…", settings("CW and voice")),
 		fyne.NewMenuItem("Recorder…", settings("Recorder")),
-		fyne.NewMenuItem("SO2R controller…", settings("SO2R")),
-		fyne.NewMenuItem("Antenna switching…", settings("Antenna")),
-		fyne.NewMenuItem("Rotator…", settings("Rotator")),
+		fyne.NewMenuItem("Station accessories…", settings("Station accessories")),
 		sep(),
-		fyne.NewMenuItem("Network…", settings("Network")),
-		fyne.NewMenuItem("UDP broadcast…", settings("Broadcast")),
 		fyne.NewMenuItem("Cluster…", settings("Cluster")),
-		fyne.NewMenuItem("Callsign lookup…", settings("Lookup")),
-		fyne.NewMenuItem("Live score…", settings("Live score")),
+		fyne.NewMenuItem("Network and services…", settings("Network and services")),
 		sep(),
 		item("All settings…", macShortcut(fyne.KeyComma), settings("")),
 	)
