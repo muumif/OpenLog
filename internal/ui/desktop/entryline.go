@@ -526,8 +526,13 @@ func (l *entryLine) setRadio(khz float64, mode string) {
 	}
 }
 
-// scheduleCheck runs the dupe/mult/partial check 150 ms after the call
-// stops changing.
+// checkDelay is how long the call must stay the same before it is
+// checked: long enough to skip the letters of a call typed in one go.
+const checkDelay = 40 * time.Millisecond
+
+// scheduleCheck runs the dupe/mult/partial check checkDelay after the
+// call stops changing. The check runs off the UI goroutine; a result
+// overtaken by more typing is dropped.
 func (l *entryLine) scheduleCheck() {
 	l.checkSeq++
 	if l.editing != nil {
@@ -539,16 +544,35 @@ func (l *entryLine) scheduleCheck() {
 		l.showCheck(app.CheckResult{})
 		return
 	}
-	l.v.u.runAfter(150*time.Millisecond, func() {
+	l.v.u.runAfter(checkDelay, func() {
 		fyne.Do(func() {
-			if seq == l.checkSeq {
-				l.showCheck(l.v.ses.Check(l.entry()))
+			if seq != l.checkSeq {
+				return
 			}
+			e := l.entry()
+			grid, mults := l.v.checkCall.isOpen(), l.v.checkMults.isOpen()
+			l.v.u.runTask(func() {
+				r := l.v.ses.Check(e)
+				x := l.v.checkWindows(e, grid, mults)
+				fyne.Do(func() {
+					if seq == l.checkSeq {
+						l.drawCheck(r, e, x)
+					}
+				})
+			})
 		})
 	})
 }
 
+// showCheck shows a check result in the entry line and the check
+// windows, working out the windows' contents here.
 func (l *entryLine) showCheck(r app.CheckResult) {
+	e := l.v.checkEntry(r)
+	l.drawCheck(r, e, l.v.checkWindows(e, l.v.checkCall.isOpen(), l.v.checkMults.isOpen()))
+}
+
+// drawCheck shows a check result worked out for the entry e.
+func (l *entryLine) drawCheck(r app.CheckResult, e app.Entry, x checkResults) {
 	var segs []widget.RichTextSegment
 	add := func(text string, color fyne.ThemeColorName, bold bool) {
 		if len(segs) > 0 {
@@ -587,7 +611,7 @@ func (l *entryLine) showCheck(r app.CheckResult) {
 		l.row.FillColor = color.Transparent
 	}
 	l.row.Refresh()
-	l.v.showCheck(r)
+	l.v.drawCheck(r, e, x)
 	l.v.lookup.follow(r.Call)
 	l.rateCall(r.Call)
 	l.pts.SetText("")

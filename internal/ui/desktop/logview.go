@@ -482,14 +482,52 @@ func (v *logView) clusterTalk() {
 
 // showCheck fills the check windows for the call being typed.
 func (v *logView) showCheck(r app.CheckResult) {
-	v.partials.show(partialCalls(r), r.CallStatus)
-	v.nplusone.show(r.NPlusOne, r.CallStatus)
+	e := v.checkEntry(r)
+	v.drawCheck(r, e, v.checkWindows(e, v.checkCall.isOpen(), v.checkMults.isOpen()))
+}
+
+// checkEntry is the entry the check windows show for a check result:
+// none when the result is empty.
+func (v *logView) checkEntry(r app.CheckResult) app.Entry {
 	e := v.entry.entry()
 	if r.Call == "" {
 		e.Call = ""
 	}
-	v.checkCall.show(e)
-	v.checkMults.show(e)
+	return e
+}
+
+// checkResults is what the Check callsign and Check multipliers windows
+// show, nil for a closed window.
+type checkResults struct {
+	grid  *app.CallGrid
+	mults *app.MultInfo
+}
+
+// checkWindows works out the open check windows' contents. It only uses
+// the session, so it runs off the UI goroutine.
+func (v *logView) checkWindows(e app.Entry, grid, mults bool) checkResults {
+	var x checkResults
+	if grid {
+		g := v.ses.CheckCall(e)
+		x.grid = &g
+	}
+	if mults {
+		mi := v.ses.CheckMults(e)
+		x.mults = &mi
+	}
+	return x
+}
+
+// drawCheck fills the check windows.
+func (v *logView) drawCheck(r app.CheckResult, e app.Entry, x checkResults) {
+	v.partials.show(partialCalls(r), r.CallStatus)
+	v.nplusone.show(r.NPlusOne, r.CallStatus)
+	if x.grid != nil {
+		v.checkCall.draw(*x.grid)
+	}
+	if x.mults != nil {
+		v.checkMults.draw(*x.mults)
+	}
 	v.worldMap.follow(e)
 }
 

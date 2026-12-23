@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image/color"
+	"strconv"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -70,6 +71,7 @@ type checkCallPanel struct {
 	v       *logView
 	body    *fyne.Container
 	content fyne.CanvasObject
+	drawn   string // gridKey of the grid shown, to skip drawing it again
 }
 
 func newCheckCallPanel(v *logView) *checkCallPanel {
@@ -82,10 +84,24 @@ func newCheckCallPanel(v *logView) *checkCallPanel {
 // groups, columns bands or (ES-LL-KV and other per-period contests)
 // periods, and a cell shows when the QSO was made.
 func (p *checkCallPanel) show(e app.Entry) {
-	if w := p.v.wm.byID[winCheckCall]; w == nil || w.win == nil {
+	if p.isOpen() {
+		p.draw(p.v.ses.CheckCall(e))
+	}
+}
+
+// isOpen reports whether the window is open (only then is it filled).
+func (p *checkCallPanel) isOpen() bool {
+	w := p.v.wm.byID[winCheckCall]
+	return w != nil && w.win != nil
+}
+
+// draw shows a grid from CheckCall, unless it is the one shown.
+func (p *checkCallPanel) draw(g app.CallGrid) {
+	key := gridKey(g)
+	if key == p.drawn {
 		return
 	}
-	g := p.v.ses.CheckCall(e)
+	p.drawn = key
 	header := append([]string{g.Call}, g.Columns...)
 	if g.Call == "" {
 		header[0] = ""
@@ -108,6 +124,7 @@ type checkMultsPanel struct {
 	v       *logView
 	body    *fyne.Container
 	content fyne.CanvasObject
+	drawn   string // multsKey of what is shown, to skip drawing it again
 }
 
 func newCheckMultsPanel(v *logView) *checkMultsPanel {
@@ -120,10 +137,24 @@ func newCheckMultsPanel(v *logView) *checkMultsPanel {
 // its counting scope (band, period, mode…), then the DXCC information:
 // short and long path headings, sunrise and sunset there.
 func (p *checkMultsPanel) show(e app.Entry) {
-	if w := p.v.wm.byID[winCheckMults]; w == nil || w.win == nil {
+	if p.isOpen() {
+		p.draw(p.v.ses.CheckMults(e))
+	}
+}
+
+// isOpen reports whether the window is open (only then is it filled).
+func (p *checkMultsPanel) isOpen() bool {
+	w := p.v.wm.byID[winCheckMults]
+	return w != nil && w.win != nil
+}
+
+// draw shows the multipliers from CheckMults, unless they are shown.
+func (p *checkMultsPanel) draw(mi app.MultInfo) {
+	key := multsKey(mi)
+	if key == p.drawn {
 		return
 	}
-	mi := p.v.ses.CheckMults(e)
+	p.drawn = key
 	var parts []fyne.CanvasObject
 	var lastCols string
 	var rows [][]fyne.CanvasObject
@@ -174,4 +205,40 @@ func (p *checkMultsPanel) show(e app.Entry) {
 	}
 	p.body.Objects = []fyne.CanvasObject{container.NewVBox(parts...)}
 	p.body.Refresh()
+}
+
+// qsoKey is what a check window cell shows of a QSO and opens: a QSO
+// edited since keeps its id but not its time.
+func qsoKey(q *qso.QSO) string {
+	if q == nil {
+		return "-"
+	}
+	return strconv.Itoa(q.ID) + "@" + q.Time.UTC().Format("150405")
+}
+
+// gridKey identifies what the Check callsign window draws for a grid.
+func gridKey(g app.CallGrid) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%s|%s|%q|%q", g.Call, g.Row, g.Column, g.Rows, g.Columns)
+	for _, r := range g.Rows {
+		for _, c := range g.Columns {
+			b.WriteString(" " + qsoKey(g.Cell(r, c)))
+		}
+	}
+	return b.String()
+}
+
+// multsKey identifies what the Check multipliers window draws.
+func multsKey(mi app.MultInfo) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%t %.0f %.0f|%t %s %s|", mi.Country, mi.Located, mi.Bearing, mi.LongPath,
+		mi.SunKnown, mi.Sunrise.Format("1504"), mi.Sunset.Format("1504"))
+	for _, m := range mi.Mults {
+		fmt.Fprintf(&b, "%s %s %s %q", m.Name, m.Value, m.Current, m.Columns)
+		for _, c := range m.Columns {
+			b.WriteString(" " + qsoKey(m.Worked[c]))
+		}
+		b.WriteString("|")
+	}
+	return b.String()
 }

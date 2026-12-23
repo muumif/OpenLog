@@ -49,19 +49,16 @@ func (s *Session) CheckCall(e Entry) CallGrid {
 		if s.Def.General() {
 			// A general log allows every band: show the ones in use
 			// (and the entry's), so the grid stays readable.
-			used := map[string]bool{q.Band: true}
-			for _, x := range s.qsos {
-				used[x.Band] = true
-			}
-			g.Columns = slices.DeleteFunc(slices.Clone(g.Columns), func(b string) bool { return !used[b] })
+			used := s.callsLocked().bands
+			g.Columns = slices.DeleteFunc(slices.Clone(g.Columns), func(b string) bool { return !used[b] && b != q.Band })
 		}
 	}
 	g.Column = column(q)
 	if len(q.Call) < 3 {
 		return g
 	}
-	for _, x := range s.qsos {
-		if x.Call == q.Call && !x.XQSO {
+	for _, x := range s.callsLocked().byCall[q.Call] {
+		if !x.XQSO {
 			key := scoring.ModeGroup(x.Mode) + "|" + column(x)
 			if g.Cells[key] == nil {
 				g.Cells[key] = x
@@ -153,11 +150,9 @@ func (s *Session) CheckMults(e Entry) MultInfo {
 		}
 		mc := MultCheck{Name: mv.Rule.Name(), Value: mv.Value, Worked: map[string]*qso.QSO{},
 			Columns: s.scopeColumnsLocked(mv.Rule.Count), Current: s.Engine.ScopeKey(mv.Rule.Count, q)}
-		for _, x := range s.qsos {
-			if x.Calc.IsNewMult(i+1) && x.Calc.Mults[i] == mv.Value {
-				if key := s.Engine.ScopeKey(mv.Rule.Count, x); mc.Worked[key] == nil {
-					mc.Worked[key] = x
-				}
+		for _, x := range s.callsLocked().newMults[multKey{i, mv.Value}] {
+			if key := s.Engine.ScopeKey(mv.Rule.Count, x); mc.Worked[key] == nil {
+				mc.Worked[key] = x
 			}
 		}
 		info.Mults = append(info.Mults, mc)

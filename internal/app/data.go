@@ -57,6 +57,7 @@ func LoadData(dir, contestDir string) (*Data, error) {
 		d.Missing = append(d.Missing, refdata.SCPFile)
 		d.SCP = scp.New(nil)
 	}
+	go d.SCP.Prepare() // index the calls before the first check needs them
 	return d, nil
 }
 

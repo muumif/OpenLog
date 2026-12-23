@@ -154,10 +154,12 @@ func (l textTable) MinSize(objs []fyne.CanvasObject) fyne.Size {
 }
 
 // callGrid makes a coloured cell per callsign.
+// callGridLimit is the most calls a check window shows.
+const callGridLimit = app.InLogLimit
+
 func callGrid(v *logView, calls []string, status map[string]app.CallStatus) []fyne.CanvasObject {
-	const limit = 60
-	if len(calls) > limit {
-		calls = calls[:limit]
+	if len(calls) > callGridLimit {
+		calls = calls[:callGridLimit]
 	}
 	out := make([]fyne.CanvasObject, 0, len(calls))
 	for _, c := range calls {
@@ -180,6 +182,7 @@ type checkPanel struct {
 	grid    *fyne.Container
 	scroll  *container.Scroll
 	content fyne.CanvasObject
+	drawn   string // the calls and colours shown, to skip drawing them again
 }
 
 func newCheckPanel(v *logView) *checkPanel {
@@ -190,6 +193,17 @@ func newCheckPanel(v *logView) *checkPanel {
 }
 
 func (p *checkPanel) show(calls []string, status map[string]app.CallStatus) {
+	var b strings.Builder
+	for i, c := range calls {
+		if i == callGridLimit {
+			break
+		}
+		fmt.Fprintf(&b, "%s=%d ", c, status[c])
+	}
+	if b.String() == p.drawn {
+		return // the same calls in the same colours
+	}
+	p.drawn = b.String()
 	p.grid.Objects = callGrid(p.v, calls, status)
 	p.scroll.Refresh() // re-lay out from the scroll down: the grid's height changed
 }

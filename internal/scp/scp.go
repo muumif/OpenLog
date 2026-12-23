@@ -8,12 +8,18 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 )
 
-// Database is a sorted list of known contest callsigns.
+// Database is a sorted list of known contest callsigns, indexed for the
+// partial and N+1 searches. It is safe for concurrent searches once
+// loaded.
 type Database struct {
 	calls []string
 	set   map[string]bool
+
+	mu  sync.Mutex
+	idx *index // built by the first search or Prepare; nil after Add
 }
 
 // LoadFile reads a master.scp style file (one call per line, '#' comments).
@@ -58,9 +64,30 @@ func (db *Database) Add(call string) {
 	}
 	db.set[call] = true
 	db.calls = append(db.calls, call)
+	db.mu.Lock()
+	db.idx = nil
+	db.mu.Unlock()
 }
 
 func (db *Database) sort() { sort.Strings(db.calls) }
+
+// Prepare builds the search index (about 50 ms for MASTER.SCP) so the
+// first search does not wait for it.
+func (db *Database) Prepare() { db.index() }
+
+// index is the search index, built when first needed and again after
+// Add (which does not keep the calls sorted, so this sorts them).
+func (db *Database) index() *index {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.idx == nil {
+		if !sort.StringsAreSorted(db.calls) {
+			sort.Strings(db.calls)
+		}
+		db.idx = buildIndex(db.calls)
+	}
+	return db.idx
+}
 
 // Len returns the number of calls.
 func (db *Database) Len() int { return len(db.calls) }
@@ -71,20 +98,36 @@ func (db *Database) Contains(call string) bool { return db.set[strings.ToUpper(c
 // Calls returns all calls in sorted order.
 func (db *Database) Calls() []string { return db.calls }
 
-// Partial returns all calls containing the fragment (minimum 2 characters).
-// '?' in the fragment matches any single character.
+// Partial returns all calls containing the fragment (minimum 2 characters),
+// in sorted order. '?' in the fragment matches any single character.
 func (db *Database) Partial(fragment string, limit int) []string {
 	fragment = strings.ToUpper(strings.TrimSpace(fragment))
 	if len(fragment) < 2 {
 		return nil
 	}
+	idx := db.index()
 	var out []string
-	for _, c := range db.calls {
+	add := func(c string) bool {
 		if containsWild(c, fragment) {
 			out = append(out, c)
 			if limit > 0 && len(out) >= limit {
+				return false
+			}
+		}
+		return true
+	}
+	cand, ok := idx.partialCandidates(fragment)
+	if !ok {
+		for _, c := range db.calls {
+			if !add(c) {
 				break
 			}
+		}
+		return out
+	}
+	for _, e := range cand {
+		if !add(db.calls[pos(e)]) {
+			break
 		}
 	}
 	return out
@@ -109,16 +152,18 @@ func containsWild(s, pat string) bool {
 	return false
 }
 
-// NPlusOne returns calls that differ from call by exactly one substitution,
-// insertion or deletion (the "N+1" check window).
+// NPlusOne returns, in sorted order, calls that differ from call by
+// exactly one substitution, insertion or deletion (the "N+1" check
+// window).
 func (db *Database) NPlusOne(call string, limit int) []string {
 	call = strings.ToUpper(strings.TrimSpace(call))
 	if len(call) < 3 {
 		return nil
 	}
+	idx := db.index()
 	var out []string
-	for _, c := range db.calls {
-		if c != call && editDistanceOne(c, call) {
+	for _, p := range idx.nPlusOneCandidates(call) {
+		if c := db.calls[p]; c != call && editDistanceOne(c, call) {
 			out = append(out, c)
 			if limit > 0 && len(out) >= limit {
 				break

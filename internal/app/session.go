@@ -51,6 +51,7 @@ type Session struct {
 	qsos     []*qso.QSO                              // in id order
 	byID     map[int]*qso.QSO
 	byGUID   map[string]*qso.QSO
+	calls    *callIndex // callsLocked; nil when the log has changed
 }
 
 // ErrReadOnly is returned for edits of a read-only log.
@@ -215,6 +216,7 @@ func (s *Session) copiesLocked() []*qso.QSO {
 
 // index adds q to the lookup maps.
 func (s *Session) index(q *qso.QSO) {
+	s.staleLocked()
 	s.byID[q.ID] = q
 	if q.GUID != "" {
 		s.byGUID[q.GUID] = q
@@ -263,6 +265,7 @@ func (s *Session) Rescore() error {
 // rescoreLocked re-evaluates the log and stores the calc data when any
 // QSO's changed.
 func (s *Session) rescoreLocked() error {
+	s.staleLocked() // the multipliers' QSOs change
 	if err := s.fixPeriodsLocked(); err != nil {
 		return err
 	}
@@ -410,15 +413,7 @@ func (s *Session) PeriodBounds(t time.Time) (n int, start, end time.Time) {
 
 // earliestLocked is the time of the first QSO in the log (zero when it
 // is empty), the start of contests without a fixed start hour.
-func (s *Session) earliestLocked() time.Time {
-	var first time.Time
-	for _, q := range s.qsos {
-		if first.IsZero() || q.Time.Before(first) {
-			first = q.Time
-		}
-	}
-	return first
-}
+func (s *Session) earliestLocked() time.Time { return s.callsLocked().earliest }
 
 // periodFrom numbers periods from 1 at the contest start, up to
 // PERIOD_NUMBER or, for CALC_FROM_TIME, CONTEST_LENGTH / PERIOD_LENGTH.
@@ -569,10 +564,7 @@ const (
 // callStatusLocked classifies calls against the log, using the contest's
 // dupe rule for the entry's band, mode and time.
 func (s *Session) callStatusLocked(entry *qso.QSO, lists ...[]string) map[string]CallStatus {
-	inLog := map[string]bool{}
-	for _, x := range s.qsos {
-		inLog[x.Call] = true
-	}
+	byCall := s.callsLocked().byCall
 	out := map[string]CallStatus{}
 	for _, list := range lists {
 		for _, call := range list {
@@ -580,7 +572,7 @@ func (s *Session) callStatusLocked(entry *qso.QSO, lists ...[]string) map[string
 				continue
 			}
 			switch {
-			case !inLog[call]:
+			case len(byCall[call]) == 0:
 				out[call] = CallNotWorked
 			case s.Engine.Preview(&qso.QSO{Call: call, Band: entry.Band, Mode: entry.Mode, Time: entry.Time,
 				Period: entry.Period, FreqKHz: entry.FreqKHz}).Dupe:
@@ -593,6 +585,10 @@ func (s *Session) callStatusLocked(entry *qso.QSO, lists ...[]string) map[string
 	return out
 }
 
+// InLogLimit is the most log partials Check returns (the check partials
+// window shows 60 calls).
+const InLogLimit = 60
+
 // Check evaluates a partial entry without logging it.
 func (s *Session) Check(e Entry) CheckResult {
 	q := s.toQSO(e)
@@ -602,18 +598,23 @@ func (s *Session) Check(e Entry) CheckResult {
 		r.NPlusOne = s.SCP.NPlusOne(q.Call, 20)
 	}
 	s.mu.Lock()
-	for _, x := range s.qsos {
-		if len(q.Call) >= 2 && strings.Contains(x.Call, q.Call) && !slices.Contains(r.InLog, x.Call) {
-			r.InLog = append(r.InLog, x.Call)
+	idx := s.callsLocked()
+	if len(q.Call) >= 2 {
+		for _, c := range idx.calls {
+			if strings.Contains(c, q.Call) {
+				if r.InLog = append(r.InLog, c); len(r.InLog) == InLogLimit {
+					break
+				}
+			}
 		}
-		if x.Call == q.Call {
-			if !slices.Contains(r.WorkedOn, x.Band+" "+x.Mode) {
-				r.WorkedOn = append(r.WorkedOn, x.Band+" "+x.Mode)
-			}
-			r.Worked++
-			if r.Last == nil || x.Time.After(r.Last.Time) {
-				r.Last = &PastQSO{Time: x.Time, Band: x.Band, Mode: x.Mode}
-			}
+	}
+	for _, x := range idx.byCall[q.Call] {
+		if !slices.Contains(r.WorkedOn, x.Band+" "+x.Mode) {
+			r.WorkedOn = append(r.WorkedOn, x.Band+" "+x.Mode)
+		}
+		r.Worked++
+		if r.Last == nil || x.Time.After(r.Last.Time) {
+			r.Last = &PastQSO{Time: x.Time, Band: x.Band, Mode: x.Mode}
 		}
 	}
 	calc := s.Engine.Preview(q)
@@ -689,11 +690,9 @@ func (s *Session) SpotStatus(call string, khz float64) cluster.Status {
 func (s *Session) historyPrefill(call string, out map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := len(s.qsos) - 1; i >= 0; i-- {
-		q := s.qsos[i]
-		if q.Call != call {
-			continue
-		}
+	list := s.callsLocked().byCall[call]
+	for i := len(list) - 1; i >= 0; i-- {
+		q := list[i]
 		for name, fr := range s.Rules.Fields {
 			if v := q.Exchange(name); fr.Copy && v != "" {
 				out[name] = v
@@ -895,6 +894,7 @@ func (s *Session) deleteLocked(id int) error {
 
 // unindexLocked drops a QSO from the in-memory log.
 func (s *Session) unindexLocked(id int) {
+	s.staleLocked()
 	if q, ok := s.byID[id]; ok {
 		delete(s.byGUID, q.GUID)
 	}
@@ -1005,12 +1005,7 @@ func (s *Session) ApplyRemote(put []*qso.QSO, del []string) error {
 // no earlier than its last QSO: then scoring them one by one, as Log
 // does, gives what a full re-score would, at a fraction of the cost.
 func (s *Session) appendsLocked(put []*qso.QSO) bool {
-	var last time.Time
-	for _, q := range s.qsos {
-		if q.Time.After(last) {
-			last = q.Time
-		}
-	}
+	last := s.callsLocked().latest
 	for _, q := range put {
 		if _, ok := s.byGUID[q.GUID]; ok || q.GUID == "" || q.Time.Before(last) {
 			return false
@@ -1108,6 +1103,7 @@ func (s *Session) DeleteAll() error {
 		}
 	}
 	s.qsos, s.byID, s.byGUID = nil, map[int]*qso.QSO{}, map[string]*qso.QSO{}
+	s.staleLocked()
 	err := s.rescoreLocked()
 	hook := s.onLocal
 	s.mu.Unlock()
