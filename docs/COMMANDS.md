@@ -54,7 +54,12 @@ and `LSB` log as SSB but set the radio to that sideband.
 Callsigns always contain a digit, so a word of three or more letters
 without one that is not in the tables above (`SWAP`, a typo) is never
 taken as a callsign: the status line says it is not a command and the
-call field is cleared. Shorter words (`DL`, `K`) and anything with a
+call field is cleared. When a command is close it asks "Did you mean …?":
+for a typo (`REPAT` → `REPEAT`, `SETINGS` → `SETTINGS`, `RTYY` → `RTTY`),
+the start of a command (`MESS` → `MESSAGES`), or a word another logger
+uses (`OPON` → `OP`, `OPOFF` → `OPOUT`, `SNP` → `SP`, `AUTOCQ` →
+`REPEAT`, `SETUP` → `SETTINGS`, `MACROS` → `MESSAGES`; the list is
+`app.OtherLoggerWords`). Shorter words (`DL`, `K`) and anything with a
 digit or `/` are callsigns.
 
 The browser UI handles frequencies typed in the call field but not yet the

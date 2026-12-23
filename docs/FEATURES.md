@@ -28,6 +28,7 @@
   message editor, full contest keyboard (F1–F7, Ins, +, Space, Ctrl+W,
   Ctrl+Tab for run / S&P …) and call-field commands
   ([COMMANDS.md](COMMANDS.md)); the keyboard help has a search box.
+  A mistyped command, or another logger's (`OPON`), gets "Did you mean …?".
 - **Esc** closes the open dialog or menu, like its Cancel button.
 - **Edit and delete QSOs** in the entry line or an edit window; undo a
   wiped entry; X-QSOs; rescore; lock the log read-only.

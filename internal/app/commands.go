@@ -91,6 +91,9 @@ type Command struct {
 	Action CommandAction
 	Arg    string // CmdMode: the contest mode
 	Radio  string // CmdMode: the radio mode (USB, LSB, CW…)
+	// Suggest is, for CmdUnknown, the command the operator probably
+	// meant ("" when none is close): see SuggestCommand.
+	Suggest string
 }
 
 var commandActions = func() map[string]CommandAction {
@@ -123,9 +126,18 @@ func ParseCommand(text string) (Command, bool) {
 		return Command{Name: name, Action: CmdMode, Arg: mode, Radio: name}, true
 	}
 	if len(name) >= 3 && strings.IndexFunc(name, func(r rune) bool { return r < 'A' || r > 'Z' }) < 0 {
-		return Command{Name: name, Action: CmdUnknown}, true
+		return Command{Name: name, Action: CmdUnknown, Suggest: SuggestCommand(name)}, true
 	}
 	return Command{}, false
+}
+
+// UnknownCommandText is the status line for a CmdUnknown word, with the
+// command the operator probably meant.
+func UnknownCommandText(c Command) string {
+	if c.Suggest != "" {
+		return fmt.Sprintf("%s is not a command. Did you mean %s?", c.Name, c.Suggest)
+	}
+	return c.Name + " is not a command (HELP lists them)"
 }
 
 // SelectMode checks that a mode command's mode is one of the contest's,

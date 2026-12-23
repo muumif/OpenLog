@@ -109,7 +109,7 @@ func (v *logView) runCommand(c app.Command) {
 	case app.CmdMode:
 		v.selectMode(c)
 	case app.CmdUnknown:
-		status(c.Name + " is not a command (HELP lists them)")
+		status(app.UnknownCommandText(c))
 	}
 }
 

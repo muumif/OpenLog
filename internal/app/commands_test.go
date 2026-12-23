@@ -58,3 +58,44 @@ func TestCommandsDocumented(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestCommand(t *testing.T) {
+	for in, want := range map[string]string{
+		"OPON":     "OP",     // other loggers' word
+		"opoff":    "OPOUT",  // case
+		"REPAT":    "REPEAT", // a letter left out
+		"REPEATT":  "REPEAT", // one too many
+		"RSECORE":  "RESCORE",
+		"SETINGS":  "SETTINGS",
+		"SELFSOPT": "SELFSPOT", // two swapped
+		"EXPROT":   "EXPORT",
+		"RTYY":     "RTTY", // mode word
+		"MESS":     "MESSAGES",
+		"SYNCALLL": "SYNCALL",
+		"SWAP":     "", // nothing close
+		"XYZZY":    "",
+	} {
+		if got := SuggestCommand(in); got != want {
+			t.Errorf("SuggestCommand(%s) = %q, want %q", in, got, want)
+		}
+	}
+	if c, _ := ParseCommand("repat"); c.Suggest != "REPEAT" {
+		t.Errorf("ParseCommand(repat): %+v", c)
+	}
+	if got := UnknownCommandText(Command{Name: "OPON", Suggest: "OP"}); got != "OPON is not a command. Did you mean OP?" {
+		t.Errorf("UnknownCommandText: %s", got)
+	}
+}
+
+// TestOtherLoggerWords checks that every other logger's word suggests a
+// real command and is no OpenLog word itself.
+func TestOtherLoggerWords(t *testing.T) {
+	for w, s := range OtherLoggerWords {
+		if c, ok := ParseCommand(w); !ok || c.Action != CmdUnknown {
+			t.Errorf("%s is an OpenLog word or a callsign (%+v %v)", w, c, ok)
+		}
+		if c, ok := ParseCommand(s); !ok || c.Action == CmdUnknown {
+			t.Errorf("%s suggests %s, which is no command", w, s)
+		}
+	}
+}
