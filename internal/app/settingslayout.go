@@ -177,6 +177,7 @@ func buildSettingsLayout() []SettingsPage {
 		hide(check("keyer.ptt", "PTT on the other line"), keyerType, "winkeyer", "cat"),
 		hide(number("keyer.ptt_lead_ms", "PTT lead (ms)"), keyerType, "serial", "cat"),
 		hide(number("keyer.ptt_tail_ms", "PTT tail (ms)"), keyerType, "serial", "cat"),
+		hide(check("keyer.show_sent", "Show the CW being sent under the entry line"), keyerType, "cat"),
 	)
 
 	var nodes []SettingChoice

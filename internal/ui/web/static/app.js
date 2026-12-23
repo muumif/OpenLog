@@ -860,6 +860,7 @@ function connectEvents() {
       case "network": if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`); refreshNetwork(); break;
       case "warning": setStatus(ev.data); break;
       case "recorder": refreshRecorder(); break;
+      case "cw": showCW(ev.data); break;
     }
   };
   ws.onclose = () => setTimeout(connectEvents, 2000);
@@ -1236,6 +1237,18 @@ async function boot() {
   await initLog();
 }
 
+// showCW draws the CW line under the entry line, as the desktop does:
+// the message being sent with its keyed characters coloured; a finished
+// one is blanked after a moment unless another follows.
+let cwSeq = 0;
+function showCW(c) {
+  const seq = ++cwSeq;
+  const text = [...(c.text || "")], sent = Math.min(Math.max(c.sent || 0, 0), text.length);
+  $("cwSent").innerHTML = text.length
+    ? `<span class="sent">${esc(text.slice(0, sent).join(""))}</span>${esc(text.slice(sent).join(""))}` : "&nbsp;";
+  if (text.length && sent === text.length) setTimeout(() => { if (seq === cwSeq) showCW({ text: "", sent: 0 }); }, 1500);
+}
+
 async function initLog() {
   const s = await api("GET", "/api/state");
   state.contest = s.contest; state.fields = s.fields || []; state.running = s.running;
@@ -1256,6 +1269,8 @@ async function initLog() {
   onMenu($("network").closest("section"), networkMenu);
   onMenu($("worldmap").closest("section"), worldMapMenu);
   api("GET", "/api/app/bandmap").then((o) => { state.bmSort = o.sort; refreshBandmap(); }, () => {});
+  $("cwSent").hidden = !s.show_cw; // a keyer that tells what it has sent (not CAT), setting on
+  showCW({ text: "", sent: 0 });
   $("opmode").textContent = state.running ? "RUN" : "S&P";
   $("opmode").onclick = () => setRunning(!state.running);
   $("call").addEventListener("input", () => {

@@ -15,6 +15,7 @@ const (
 	EventNetwork     = "network"      // a network message (Data: network.Message)
 	EventWarning     = "warning"      // a device or service problem (Data: string)
 	EventRecorder    = "recorder"     // the recorder started, stopped or failed (Data: audio.RecorderState)
+	EventCW          = "cw"           // the CW being sent and how much of it is keyed (Data: CWSent)
 )
 
 // Event is published to UI subscribers.

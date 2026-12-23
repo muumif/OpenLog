@@ -54,6 +54,9 @@ type Keyer struct {
 	Swap      bool   `json:"swap"`
 	PTTLeadMs int    `json:"ptt_lead_ms"`
 	PTTTailMs int    `json:"ptt_tail_ms"`
+	// ShowSent shows the CW being sent under the entry line, colouring
+	// each character as it is keyed (serial and WinKeyer keyers only).
+	ShowSent bool `json:"show_sent"`
 }
 
 // WorldMap holds the world map window's options (its context menu).
@@ -183,7 +186,7 @@ type Settings struct {
 // Defaults returns a usable starting configuration.
 func Defaults() Settings {
 	var s Settings
-	s.Keyer = Keyer{Type: "none", WPM: 28, Paddle: "Iambic B", PTTLeadMs: 30, PTTTailMs: 30}
+	s.Keyer = Keyer{Type: "none", WPM: 28, Paddle: "Iambic B", PTTLeadMs: 30, PTTTailMs: 30, ShowSent: true}
 	for i := range s.Radios {
 		s.Radios[i] = Radio{PollMs: 250, Parity: ParityNone, RTS: LineDefault, DTR: LineDefault}
 	}

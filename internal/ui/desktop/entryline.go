@@ -143,6 +143,8 @@ type entryLine struct {
 	periodInfo                                    *widget.Label // "P4 11:15–11:30" for the status strip
 	curPeriod                                     int
 	info                                          *widget.RichText
+	cw                                            *widget.RichText // the CW being sent (showCW)
+	cwSeq                                         int              // increments per CW line change, for hiding a finished one
 	status                                        *widget.Label
 	content                                       fyne.CanvasObject
 
@@ -222,12 +224,14 @@ func newEntryLine(v *logView) *entryLine {
 		}
 	}
 	l.info = widget.NewRichText()
+	l.cw = widget.NewRichText()
+	l.showCW(app.CWSent{})
 	l.status = widget.NewLabel("")
 	l.status.Importance = widget.WarningImportance
 	l.status.Truncation = fyne.TextTruncateEllipsis
 	l.row = canvas.NewRectangle(color.Transparent)
 	l.row.CornerRadius = 3
-	l.content = container.NewVBox(container.NewStack(l.row, container.New(columnLayout{v.cols}, cells...)), l.info)
+	l.content = container.NewVBox(container.NewStack(l.row, container.New(columnLayout{v.cols}, cells...)), l.cw, l.info)
 	l.refreshInfo()
 	return l
 }
@@ -785,6 +789,61 @@ func (v *logView) spotEntry() {
 		return
 	}
 	v.entry.setStatus("spotted " + e.Call)
+}
+
+// cwLinger is how long a fully sent message stays on the CW line.
+const cwLinger = 1500 * time.Millisecond
+
+// cwSentColor and cwPendingColor draw the CW line: the characters keyed
+// so far, then the ones still to go.
+const (
+	cwSentColor    = theme.ColorNamePrimary
+	cwPendingColor = theme.ColorNamePlaceHolder
+)
+
+// showCW draws the CW line under the entry line: the message being sent
+// with its keyed characters coloured. An empty message blanks it; a
+// finished one is blanked after cwLinger unless another follows. The
+// line keeps its height so the entry block does not jump; with a keyer
+// that cannot tell what it has sent (CAT) or the setting off it is not
+// there at all.
+func (l *entryLine) showCW(c app.CWSent) {
+	l.cwSeq++
+	if !l.v.st.ShowsCW() {
+		l.cw.Hide()
+		return
+	}
+	l.cw.Show()
+	if c.Text == "" {
+		l.cw.Segments = []widget.RichTextSegment{&widget.TextSegment{Text: " ", Style: widget.RichTextStyleInline}}
+		l.cw.Refresh()
+		return
+	}
+	text := []rune(c.Text)
+	sent := min(max(c.Sent, 0), len(text))
+	seg := func(s string, color fyne.ThemeColorName) *widget.TextSegment {
+		st := widget.RichTextStyleInline
+		st.ColorName, st.TextStyle = color, fyne.TextStyle{Bold: true, Monospace: true}
+		return &widget.TextSegment{Text: s, Style: st}
+	}
+	l.cw.Segments = nil
+	if sent > 0 {
+		l.cw.Segments = append(l.cw.Segments, seg(string(text[:sent]), cwSentColor))
+	}
+	if sent < len(text) {
+		l.cw.Segments = append(l.cw.Segments, seg(string(text[sent:]), cwPendingColor))
+	}
+	l.cw.Refresh()
+	if sent == len(text) {
+		seq := l.cwSeq
+		l.v.u.runAfter(cwLinger, func() {
+			fyne.Do(func() {
+				if seq == l.cwSeq {
+					l.showCW(app.CWSent{})
+				}
+			})
+		})
+	}
 }
 
 // showInfo puts a plain message in the info line below the entry line.

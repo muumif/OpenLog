@@ -61,6 +61,10 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
 - **CW**: WinKeyer v2/v3, serial DTR/RTS keying with PTT, or CW through the
   radio's CAT (Icom follows OpenLog's speed and Esc stops it). Speed
   changes from the keyboard or `++`/`--` in messages.
+- **Live CW line** under the entry line: the message being sent, each
+  character coloured as it is keyed (WinKeyer, including microHAM's
+  WinKey port, and serial DTR/RTS keying; not CAT). On by default, off
+  in the keyer settings.
 - **Voice keyer** (WAV files per key).
 - **Contest recorder** (Recorder window): records the radio's audio and
   the microphone (each its own channel) to MP3 at a chosen bitrate, with

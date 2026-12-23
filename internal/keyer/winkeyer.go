@@ -66,6 +66,11 @@ type WinKeyer struct {
 	version byte
 	status  func(busy bool, breakin bool)
 	done    chan struct{}
+	// pending has a flag for each character of Plain of the texts sent
+	// and not yet echoed: true when it went to the keyer, false when it
+	// was left out (the keyer echoes only what it keys).
+	pending []bool
+	onSent  func(n int) // OnSent
 }
 
 // OpenWinKeyer opens host mode and configures speed and mode.
@@ -114,23 +119,59 @@ func (w *WinKeyer) readStatus() {
 			return
 		}
 		for _, b := range buf[:n] {
-			if b&0xC0 == 0xC0 { // status byte
+			switch {
+			case b&0xC0 == 0xC0: // status byte
 				busy, brk := b&0x04 != 0, b&0x02 != 0
 				w.mu.Lock()
 				w.busy = busy
 				fn := w.status
+				done := 0
+				if !busy { // all keyed: anything not echoed is done too
+					done, w.pending = len(w.pending), nil
+				}
+				sent := w.onSent
 				w.mu.Unlock()
 				if fn != nil {
 					fn(busy, brk)
 				}
+				if done > 0 && sent != nil {
+					sent(done)
+				}
+			case b&0xC0 == 0x80: // speed pot
+			default: // serial echo back: a character was keyed
+				w.echoed()
 			}
 		}
+	}
+}
+
+// OnSent registers the progress callback (Tracker), fed by the
+// keyer's serial echo back.
+func (w *WinKeyer) OnSent(fn func(n int)) { w.mu.Lock(); w.onSent = fn; w.mu.Unlock() }
+
+// echoed takes the next keyed character off pending, with the left-out
+// characters before it, and reports them.
+func (w *WinKeyer) echoed() {
+	w.mu.Lock()
+	n := 0
+	for n < len(w.pending) && !w.pending[n] {
+		n++
+	}
+	if n < len(w.pending) {
+		n++
+	}
+	w.pending = w.pending[n:]
+	sent := w.onSent
+	w.mu.Unlock()
+	if n > 0 && sent != nil {
+		sent(n)
 	}
 }
 
 // Send queues text; "++"/"--" become buffered speed changes.
 func (w *WinKeyer) Send(text string) error {
 	var out []byte
+	var pending []bool
 	w.mu.Lock()
 	base := w.wpm
 	w.busy = true
@@ -142,21 +183,24 @@ func (w *WinKeyer) Send(text string) error {
 			out = append(out, wkCancelSpeed)
 		}
 		for _, r := range run.text {
-			if r < 0x20 || r > 0x7E {
-				continue
+			keyed := r >= 0x20 && r <= 0x7E && r != '~' && r != '|'
+			pending = append(pending, keyed)
+			if keyed {
+				out = append(out, byte(r))
 			}
-			switch r {
-			case '~', '|':
-				continue
-			}
-			out = append(out, byte(r))
 		}
 	}
+	w.mu.Lock()
+	w.pending = append(w.pending, pending...)
+	w.mu.Unlock()
 	_, err := w.port.Write(out)
 	return err
 }
 
 func (w *WinKeyer) Abort() error {
+	w.mu.Lock()
+	w.pending = nil
+	w.mu.Unlock()
 	_, err := w.port.Write([]byte{wkClearBuffer})
 	return err
 }

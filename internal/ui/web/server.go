@@ -156,6 +156,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"station":  ses.Station(),
 		"operator": ses.Operator(),
 		"running":  s.Station.Running(),
+		"show_cw":  s.Station.ShowsCW(),
 		"readonly": ses.ReadOnly,
 		"log":      ses.Store.Path(),
 		"freq":     ses.DefaultFreqKHz(),

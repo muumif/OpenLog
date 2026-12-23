@@ -21,6 +21,27 @@ type Keyer interface {
 	Close() error
 }
 
+// Tracker is a keyer that tells, while it sends, how far it has got:
+// the serial and WinKeyer keyers. The CAT keyer cannot (the radio does
+// not say).
+type Tracker interface {
+	// OnSent registers fn, called from the keyer's own goroutine with
+	// the number of characters keyed since the last call. The
+	// characters are those of Plain of each text given to Send, in
+	// order; an Abort drops the rest of them.
+	OnSent(fn func(n int))
+}
+
+// Plain is the text a keyer sends of a message: upper case, without the
+// ++/-- speed changes. Tracker counts its characters (runes).
+func Plain(text string) string {
+	var b strings.Builder
+	for _, run := range splitSpeed(strings.ToUpper(text)) {
+		b.WriteString(run.text)
+	}
+	return b.String()
+}
+
 // MinWPM and MaxWPM bound the keyer speed.
 const (
 	MinWPM = 5
@@ -93,6 +114,10 @@ type LineKeyer struct {
 	timing Timing
 	cancel context.CancelFunc
 	busy   bool
+	queue  []string    // texts waiting behind the one being keyed
+	onSent func(n int) // OnSent
+
+	keying sync.Mutex // held by the goroutine keying, so only one keys the line
 }
 
 // NewLineKeyer creates a serial line keyer.
@@ -121,34 +146,73 @@ func (k *LineKeyer) setPTT(on bool) {
 // Send keys text asynchronously; a new Send queues after the current one.
 func (k *LineKeyer) Send(text string) error {
 	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.queue = append(k.queue, text)
+	if k.busy {
+		return nil
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	k.cancel = cancel
-	base := k.timing
-	k.busy = true
-	k.mu.Unlock()
-	go func() {
-		defer func() {
-			k.key(false)
-			k.setPTT(false)
-			k.mu.Lock()
-			k.busy = false
+	k.cancel, k.busy = cancel, true
+	go k.run(ctx)
+	return nil
+}
+
+// OnSent registers the progress callback (Tracker).
+func (k *LineKeyer) OnSent(fn func(n int)) { k.mu.Lock(); k.onSent = fn; k.mu.Unlock() }
+
+// run keys the queued texts until the queue is empty or ctx is cancelled
+// (Abort), reporting each character when its last element is keyed.
+func (k *LineKeyer) run(ctx context.Context) {
+	k.keying.Lock()
+	defer k.keying.Unlock()
+	defer func() {
+		k.key(false)
+		k.setPTT(false)
+		k.mu.Lock()
+		if ctx.Err() == nil { // an Abort already reset the state for the next Send
+			k.busy, k.queue = false, nil
+		}
+		k.mu.Unlock()
+	}()
+	k.setPTT(true)
+	sleep(ctx, k.pttLead)
+	for {
+		k.mu.Lock()
+		if len(k.queue) == 0 || ctx.Err() != nil {
 			k.mu.Unlock()
-		}()
-		k.setPTT(true)
-		sleep(ctx, k.pttLead)
-		for _, run := range splitSpeed(text) {
+			return
+		}
+		text := k.queue[0]
+		k.queue = k.queue[1:]
+		base, sent := k.timing, k.onSent
+		k.mu.Unlock()
+		for _, run := range splitSpeed(strings.ToUpper(text)) {
 			t := base
 			t.WPM = max(5, base.WPM+run.delta)
-			for _, e := range Elements(run.text, t) {
-				if ctx.Err() != nil {
-					return
+			for _, r := range run.text {
+				els := Elements(string(r), t)
+				last := -1 // the character's last key-down: then it is sent
+				for i, e := range els {
+					if e.Down {
+						last = i
+					}
 				}
-				k.key(e.Down)
-				sleep(ctx, e.Duration)
+				for i, e := range els {
+					if ctx.Err() != nil {
+						return
+					}
+					k.key(e.Down)
+					sleep(ctx, e.Duration)
+					if i == last && sent != nil && ctx.Err() == nil {
+						sent(1)
+					}
+				}
+				if last < 0 && sent != nil && ctx.Err() == nil { // a space or a character without a code
+					sent(1)
+				}
 			}
 		}
-	}()
-	return nil
+	}
 }
 
 func sleep(ctx context.Context, d time.Duration) {
@@ -166,6 +230,7 @@ func (k *LineKeyer) Abort() error {
 	if k.cancel != nil {
 		k.cancel()
 	}
+	k.busy, k.queue = false, nil
 	return k.key(false)
 }
 

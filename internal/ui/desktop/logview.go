@@ -320,6 +320,10 @@ func (v *logView) handle(ev app.Event) {
 		if s, ok := ev.Data.(audio.RecorderState); ok {
 			v.recorder.changed(s)
 		}
+	case app.EventCW:
+		if c, ok := ev.Data.(app.CWSent); ok {
+			v.entry.showCW(c)
+		}
 	}
 }
 

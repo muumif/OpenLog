@@ -44,6 +44,9 @@ input.call { font-size: 20px; width: 11em; text-transform: uppercase; font-famil
 .info .dupe { color: var(--dupe); font-weight: 700; }
 .info .mult { color: var(--mult); font-weight: 700; }
 .info .worked { color: var(--accent); font-weight: 700; }
+/* the CW being sent: keyed characters, then the ones still to go */
+.cwsent { margin-top: 6px; min-height: 1.4em; font-family: ui-monospace, monospace; font-weight: 700; color: var(--muted); white-space: pre; }
+.cwsent .sent { color: var(--accent); }
 .status { color: var(--dupe); min-height: 1.2em; }
 .fkeys { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .fkeys button { font-size: 12px; max-width: 12em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

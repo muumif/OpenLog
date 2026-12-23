@@ -51,6 +51,8 @@ type Station struct {
 	grids    map[string]gridAnswer // QRZ.com / HamQTH grids by call
 	worldMap *worldmap.Map         // keeps the drawn earth between redraws
 	radioNow [2]*RadioStatus       // each radio's last status, for views opened later
+	cw       []CWSent              // messages being keyed, the first one now; nil unless tracked
+	trackCW  bool                  // the keyer reports its progress and ShowSent is on
 	ctx      context.Context
 	cancel   context.CancelFunc
 }
@@ -299,8 +301,9 @@ func (st *Station) startKeyer(k config.Keyer) error {
 		ck := keyer.NewCATKeyer(st.Radios[0], k.WPM)
 		ck.SetSpeed(k.WPM) // the radio's keyer starts at our speed; a radio that cannot keeps its own
 		st.Keyer = ck
-		return nil
+		return nil // the radio does not say what it has sent: no CW line
 	}
+	defer st.trackKeyer(k)
 	c, err := transport.ParseConfig(k.Port)
 	if err != nil {
 		return err
@@ -525,7 +528,73 @@ func (st *Station) SendMessage(key string, e Entry) (string, error) {
 	if cw == "" {
 		return text, nil // only markers ({log}): nothing to key
 	}
+	st.cwQueued(cw)
 	return text, st.Keyer.Send(cw)
+}
+
+// CWSent is the message the keyer is sending and how many of its
+// characters (runes) are keyed; an empty Text means nothing is being
+// sent. It is published as a "cw" event.
+type CWSent struct {
+	Text string `json:"text"`
+	Sent int    `json:"sent"`
+}
+
+// trackKeyer shows the CW line for a keyer that reports its progress,
+// unless the settings turn it off.
+func (st *Station) trackKeyer(k config.Keyer) {
+	if t, ok := st.Keyer.(keyer.Tracker); ok && k.ShowSent {
+		st.trackCW = true
+		t.OnSent(st.cwKeyed)
+	}
+}
+
+// ShowsCW reports whether the CW line is shown: a keyer that reports
+// what it has sent, with Keyer → Show the CW being sent on.
+func (st *Station) ShowsCW() bool { st.mu.Lock(); defer st.mu.Unlock(); return st.trackCW }
+
+// cwQueued adds a message about to be keyed to the CW line.
+func (st *Station) cwQueued(cw string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.trackCW {
+		return
+	}
+	st.cw = append(st.cw, CWSent{Text: keyer.Plain(cw)})
+	if len(st.cw) == 1 {
+		st.Session.Events.Publish(EventCW, st.cw[0])
+	}
+}
+
+// cwKeyed takes n keyed characters off the messages being sent
+// (keyer.Tracker), publishing the progress: a finished message is
+// published complete, then the next one, if any, from its start.
+func (st *Station) cwKeyed(n int) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for n > 0 && len(st.cw) > 0 {
+		head := &st.cw[0]
+		take := min(n, len([]rune(head.Text))-head.Sent)
+		head.Sent += take
+		n -= take
+		st.Session.Events.Publish(EventCW, *head)
+		if head.Sent == len([]rune(head.Text)) {
+			st.cw = st.cw[1:]
+			if len(st.cw) > 0 {
+				st.Session.Events.Publish(EventCW, st.cw[0])
+			}
+		}
+	}
+}
+
+// cwStopped clears the CW line: Esc, or the keyer going away.
+func (st *Station) cwStopped() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.cw != nil {
+		st.cw = nil
+		st.Session.Events.Publish(EventCW, CWSent{})
+	}
 }
 
 // Errors of the station actions, for front ends to tell apart.
@@ -603,6 +672,7 @@ func (st *Station) QSY(n int, khz float64, mode string) error {
 func (st *Station) Abort() {
 	if st.Keyer != nil {
 		st.Keyer.Abort()
+		st.cwStopped()
 	}
 	if st.DVK != nil {
 		st.DVK.Stop()
@@ -652,6 +722,7 @@ func (st *Station) Close() {
 	}
 	if st.Keyer != nil {
 		st.Keyer.Close()
+		st.cwStopped()
 	}
 	st.SO2R.Close()
 	st.DisconnectCluster()
