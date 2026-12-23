@@ -8,6 +8,7 @@ How to build, test and change OpenLog. For using it, see [README.md](README.md).
 | [docs/COMMANDS.md](docs/COMMANDS.md) | call-field commands and message placeholders |
 | [docs/CONTEST-FORMAT.md](docs/CONTEST-FORMAT.md) | writing a contest definition (YAML) |
 | [docs/CONTEST-FILES.md](docs/CONTEST-FILES.md) | where contest files are found, the built-in list, the engine keys YAML is lowered into |
+| [docs/RADIOS.md](docs/RADIOS.md) | radios and station hardware tested, and what doesn't work with them |
 | [docs/NETWORK.md](docs/NETWORK.md) | the multi-op server: protocol, ordering, files, ports, security |
 
 ## Building

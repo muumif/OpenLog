@@ -47,7 +47,8 @@ The desktop app opens the last log, or the log chooser: recent logs, Open,
 New log, and the contest calendar. **Help → Keyboard and commands** lists
 the shortcut keys and the commands typed in the call field
 ([docs/COMMANDS.md](docs/COMMANDS.md)). Radios, keyer, SO2R, rotator,
-cluster, lookup and the rest are set up from the **Settings** menu.
+cluster, lookup and the rest are set up from the **Settings** menu;
+[docs/RADIOS.md](docs/RADIOS.md) lists the hardware tested so far.
 
 Logs are saved as `.opl` files. Opening a `.dxn` or `.dxl` log makes an
 `.opl` copy beside it, so the original is never changed.

@@ -1,0 +1,91 @@
+# Radios and station hardware
+
+What has been tried with OpenLog on real equipment, and what the program
+can't do with some of it. A radio missing from the tables is untested, not
+unsupported: the radio settings list every model OpenLog has commands for.
+
+- [Tested radios](#tested-radios)
+- [What each radio family can do](#what-each-radio-family-can-do)
+- [Other hardware](#other-hardware)
+- [Not supported](#not-supported)
+- [Adding a test result](#adding-a-test-result)
+
+In the test tables:
+
+| Mark | Meaning |
+|---|---|
+| ✅ | works on the real device |
+| ❌ | tried, does not work |
+| ? | not tested yet |
+| – | OpenLog can't do this with the device |
+
+## Tested radios
+
+| Radio | Read frequency | Set frequency | Read mode | Set mode | Send CW (CAT) | CW speed and stop (CAT) | PTT (CAT) | Read split |
+|---|---|---|---|---|---|---|---|---|
+| Icom IC-9700 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ? |
+| Yaesu FTDX5000 | ✅ | ✅ | ✅ | ✅ | ? | – | ? | ? |
+
+No problems reported so far.
+
+## What each radio family can do
+
+What OpenLog has commands for, from the program itself and not from tests.
+A single radio may lack some of them.
+
+| Family | Frequency and mode | VFO B | Read split | PTT (CAT) | Send CW (CAT) | CW speed and stop (CAT) |
+|---|---|---|---|---|---|---|
+| Icom CI-V | yes | if the radio answers | if the radio answers | yes | yes | yes |
+| Yaesu, modern (FT-450D, FT-710, FT-891, FT-950, FT-991, FT-2000, FTDX series, FTX-1) | yes | yes | yes | yes | yes | no |
+| Yaesu, older (FT-100D, FT-8x7, FT-818, FT-900, FT-920, FT-990, FT-1000 series) | yes | no | no | yes | no | no |
+| Kenwood, Elecraft, FlexRadio, Expert, ELAD, Thetis, QRP Labs, LAB599, RGO One, TenTec, Xiegu | yes | yes | yes | yes | yes | no |
+| TCI (Expert, Thetis, AetherSDR) | yes | yes | yes | yes | yes | no |
+
+- **CW speed and stop:** where it says "no", set the speed on the radio.
+  Esc doesn't stop a message the radio has already received.
+- **CW through CAT** uses radio 1 only.
+- **Older Yaesu radios** need a WinKeyer or serial keying for CW. All of
+  them are sent the FT-817/857/897 commands, so the others in that row are
+  the least certain to work.
+- **PTT through CAT** is used by the voice keyer.
+- **Split** is only read: OpenLog doesn't switch it on or off.
+- **Yaesu, modern:** the default is 4800 baud with RTS on, as the radios
+  leave the factory. If the radio's CAT rate was changed, set the same
+  rate under the radio's connection details.
+- **Icom:** the default is the model's factory CI-V address. If it was
+  changed in the radio, enter it under the connection details.
+
+## Other hardware
+
+| Type | Supported | Tested with | Result |
+|---|---|---|---|
+| CW keyer | WinKeyer v2/v3 | – | ? |
+| CW keying by serial port | DTR or RTS, PTT on the other line | – | ? |
+| SO2R controller | OTRSP devices: connects only, see below | – | ? |
+| Rotator | PstRotator (UDP) | – | ? |
+| Rotator | Yaesu GS-232 and compatible controllers | – | ? |
+| Antenna switching | setting only, see below | – | – |
+| Voice keyer | the computer's sound output | – | ? |
+| Contest recorder | sound inputs, through ffmpeg | – | ? |
+
+- **SO2R:** OpenLog opens the controller, but no window, menu or key
+  switches radios with it yet.
+- **Antenna switching:** the antenna server address can be set, but
+  OpenLog doesn't connect to it yet.
+
+## Not supported
+
+OmniRig, LPT ports, microHAM / EZMaster / MOAS SO2R, EA4TX rotators and
+TCI audio. The full list is in [FEATURES.md](FEATURES.md#not-yet).
+
+## Adding a test result
+
+Open an issue or a pull request with:
+
+- the device, and its firmware version if you know it;
+- the OpenLog version (Help → About) and operating system;
+- how it is connected: USB, serial or network, and the baud rate;
+- which columns of the table you tried, and what happened in each.
+
+Only mark what was tried on the real device. Describe anything marked ❌
+in a line under the table.

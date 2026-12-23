@@ -22,6 +22,8 @@ Update in the same change:
 - `docs/CONTEST-FORMAT.md` for a new YAML key; `docs/CONTEST-FILES.md` for
   a new engine key or built-in contest (its table is the one contest list;
   README and FEATURES only give the count and names).
+- `docs/RADIOS.md` when a radio or device is tested, or what a radio family
+  can do changes; mark only what was tried on the real device.
 - `docs/NETWORK.md` when a message kind or sync rule changes.
 - `README.md` is for operators (install and run); developer material goes
   in `CONTRIBUTING.md`.

@@ -52,6 +52,8 @@
 
 ## Station hardware
 
+What has been tested on real equipment: [RADIOS.md](RADIOS.md).
+
 - **Radios (CAT)** over serial, TCP or UDP: Kenwood, Elecraft, Flex,
   Expert, ELAD, QRP Labs, TenTec, Xiegu, Yaesu (modern and legacy), Icom
   CI-V, and TCI (Expert, Thetis, AetherSDR); 119 models, found with a
