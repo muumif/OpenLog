@@ -72,7 +72,7 @@ func WithPort(addr string) string {
 	return addr
 }
 
-// Dial connects to a server and runs the handshake. It returns the open
+// Dial connects to a server and runs the handshake, unless ctx ends first. It returns the open
 // connection and the welcome message.
 func Dial(ctx context.Context, addr string, h Hello) (*Conn, Message, error) {
 	if !ValidStationID(h.Station) {
@@ -84,6 +84,8 @@ func Dial(ctx context.Context, addr string, h Hello) (*Conn, Message, error) {
 		return nil, Message{}, err
 	}
 	c := NewConn(nc)
+	// The handshake ends with ctx too, not only the dialling.
+	defer context.AfterFunc(ctx, func() { c.Close() })()
 	fail := func(err error) (*Conn, Message, error) {
 		c.Close()
 		return nil, Message{}, err

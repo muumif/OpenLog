@@ -1253,3 +1253,29 @@ func TestJoinAtNewAddress(t *testing.T) {
 	a.waitOnline(t)
 	sameEverywhere(t, srv, a)
 }
+
+// TestOfflineWhileConnecting: OFFLINE ends a connection attempt.
+func TestOfflineWhileConnecting(t *testing.T) {
+	srv := newTestServer(t, "")
+	var delay atomic.Int64
+	addr := forward(t, srv, &delay)
+	a := join(t, srv, "RUN", "")
+	if err := a.m.Join(context.Background(), addr, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.waitOnline(t)
+	a.net().SetOnline(false)
+	waitFor(t, "offline", func() bool { return !a.net().Connected() && a.net().Status().State == app.NetOffline })
+	delay.Store(int64(500 * time.Millisecond))
+	a.net().SetOnline(true)
+	waitFor(t, "connecting", func() bool { return a.net().Status().State == app.NetConnecting })
+	a.net().SetOnline(false)
+	waitFor(t, "offline at once", func() bool { return a.net().Status().State == app.NetOffline })
+	time.Sleep(time.Second)
+	if st := a.net().Status(); st.State != app.NetOffline || srv.Status().Stations != 0 {
+		t.Errorf("OFFLINE, but %q with %d stations on the server", st.State, srv.Status().Stations)
+	}
+	delay.Store(0)
+	a.net().SetOnline(true)
+	a.waitOnline(t)
+}

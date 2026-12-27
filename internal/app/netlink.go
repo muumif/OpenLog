@@ -135,8 +135,9 @@ type NetLink struct {
 	stations  []network.StationInfo
 	chat      []network.ChatMsg
 	conflicts []Conflict
-	online    bool // false after OFFLINE
-	digest    bool // send a full digest on the next connect (SYNCALL)
+	online    bool               // false after OFFLINE
+	stopDial  context.CancelFunc // ends the connection attempt under way, or nil
+	digest    bool               // send a full digest on the next connect (SYNCALL)
 	saveTimer *time.Timer
 	retry     *time.Timer // sends refused changes again; nil when none are
 	syncRetry *time.Timer // asks for the server's changes again (syncFailedLocked)
@@ -271,6 +272,9 @@ func (nl *NetLink) SetOnline(on bool) {
 	nl.mu.Lock()
 	nl.online = on
 	c := nl.conn
+	if !on && nl.stopDial != nil {
+		nl.stopDial()
+	}
 	nl.mu.Unlock()
 	if !on && c != nil {
 		c.Close()
@@ -353,7 +357,18 @@ func (nl *NetLink) run(ctx context.Context) {
 			}
 		}
 		nl.setStatus(NetConnecting, "")
-		c, w, err := network.Dial(ctx, addr, nl.hello)
+		nl.mu.Lock()
+		dctx, stop := context.WithCancel(ctx)
+		if !nl.online {
+			stop() // OFFLINE just now
+		}
+		nl.stopDial = stop
+		nl.mu.Unlock()
+		c, w, err := network.Dial(dctx, addr, nl.hello)
+		nl.mu.Lock()
+		nl.stopDial = nil
+		nl.mu.Unlock()
+		stop()
 		if err == nil {
 			backoff = time.Second
 			err = nl.serve(ctx, c, w)
@@ -382,6 +397,12 @@ func (nl *NetLink) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		nl.mu.Lock()
+		on = nl.online
+		nl.mu.Unlock()
+		if !on {
+			continue
+		}
 		msg := ""
 		if err != nil {
 			msg = err.Error()
@@ -403,6 +424,10 @@ var errWrongLog = errors.New("the server has another log open now; open or join 
 // serve runs one connection until it fails.
 func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message) error {
 	nl.mu.Lock()
+	if !nl.online {
+		nl.mu.Unlock()
+		return nil // OFFLINE while connecting
+	}
 	if nl.ss.Epoch != "" && nl.ss.Epoch != w.Server.Epoch {
 		nl.mu.Unlock()
 		return errWrongLog
