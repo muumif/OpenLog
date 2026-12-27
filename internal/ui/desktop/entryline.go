@@ -37,7 +37,13 @@ type fieldEntry struct {
 	flat    bool // drawn without box or border (the entry line)
 	// keepCase: typed as is (note fields), not turned to upper case.
 	keepCase bool
+	// ownTab: Tab and Shift+Tab go to onKey instead of moving the focus
+	// through the window (the entry line keeps them among its fields).
+	ownTab bool
 }
+
+// AcceptsTab makes Fyne hand Tab to TypedKey when ownTab is set.
+func (e *fieldEntry) AcceptsTab() bool { return e.ownTab }
 
 // CreateRenderer draws flat fields as just their text and cursor; the
 // column headers above name the fields.
@@ -134,6 +140,7 @@ type entryLine struct {
 	call, rstSnt, rstRcv, freq *fieldEntry
 	fields                     map[string]*fieldEntry // visible exchange fields by name
 	order                      []*fieldEntry          // Space order: call, exchange fields
+	tabOrder                   []*fieldEntry          // Tab order: the text fields in column order
 	mandatory                  []*fieldEntry
 	mode                       *widget.Select
 	lastMode                   string // mode whose default reports are filled in
@@ -225,6 +232,9 @@ func newEntryLine(v *logView) *entryLine {
 		if f := l.fields[c.ID]; f != nil {
 			cells[i] = f
 		}
+		if f, ok := cells[i].(*fieldEntry); ok {
+			l.tabOrder = append(l.tabOrder, f)
+		}
 	}
 	l.info = widget.NewRichText()
 	l.cw = widget.NewRichText()
@@ -279,6 +289,7 @@ func (l *entryLine) refreshInfo() {
 func (l *entryLine) input(allowed func(rune) bool, placeholder string) *fieldEntry {
 	e := newFieldEntry(allowed)
 	e.flat = true
+	e.ownTab = true
 	e.SetPlaceHolder(placeholder)
 	e.onKey = l.key
 	e.onChord = l.v.runChord
@@ -401,6 +412,29 @@ func (l *entryLine) nextField() {
 	for i, f := range l.order {
 		if f == focused {
 			l.focus(l.order[(i+1)%len(l.order)])
+			return
+		}
+	}
+	l.focusCall()
+}
+
+// tab moves to the next field of the entry line on Tab, the one before on
+// Shift+Tab, going round from the last field to the first: the focus never
+// leaves the line for the windows around it. Leaving the call fills in the
+// reports, as Space does.
+func (l *entryLine) tab(back bool) {
+	focused := l.v.u.Window.Canvas().Focused()
+	if focused == l.call && l.call.Text != "" {
+		l.fillReports()
+	}
+	n := len(l.tabOrder)
+	for i, f := range l.tabOrder {
+		if f == focused {
+			step := 1
+			if back {
+				step = n - 1
+			}
+			l.focus(l.tabOrder[(i+step)%n])
 			return
 		}
 	}

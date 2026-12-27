@@ -288,6 +288,16 @@ function nextField() {
   $(order[(i + 1) % order.length]).focus();
 }
 
+// tabField moves to the next entry-line input on Tab, the one before on
+// Shift+Tab, going round from the last to the first, so the focus stays in
+// the line; leaving the call fills in the reports, as Space does.
+function tabField(back) {
+  if (document.activeElement.id === "call" && $("call").value.trim()) fillReports();
+  const order = [...document.querySelectorAll("#entryForm input")];
+  const i = order.indexOf(document.activeElement);
+  order[(i + (back ? order.length - 1 : 1)) % order.length].focus();
+}
+
 document.addEventListener("keydown", async (ev) => {
   if ($("logView").hidden || document.querySelector("dialog[open]")) return;
   const k = ev.key;
@@ -304,6 +314,7 @@ document.addEventListener("keydown", async (ev) => {
     return ev.ctrlKey ? logQSO() : enterPressed();
   }
   if (k === " " && !inNote && document.activeElement.closest("#entryForm") && document.activeElement.tagName === "INPUT") { ev.preventDefault(); return nextField(); }
+  if (k === "Tab" && !ev.ctrlKey && !ev.altKey && !ev.metaKey && document.activeElement.closest("#entryForm") && document.activeElement.tagName === "INPUT") { ev.preventDefault(); return tabField(ev.shiftKey); }
   if (alt("W")) { ev.preventDefault(); return wipe(); }
   if (alt("R")) { ev.preventDefault(); return setRunning(!state.running); }
   if (alt("P")) { ev.preventDefault(); const e = entry(); return api("POST", "/api/spot", { call: e.call, freq: e.freq }).then(() => setStatus("spotted " + e.call), (x) => setStatus(x.message)); }

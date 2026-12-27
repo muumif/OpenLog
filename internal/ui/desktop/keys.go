@@ -107,6 +107,8 @@ func (l *entryLine) key(name fyne.KeyName) bool {
 		}
 	case fyne.KeyInsert:
 		v.send("INS")
+	case fyne.KeyTab:
+		l.tab(heldModifiers()&fyne.KeyModifierShift != 0)
 	case fyne.KeyReturn, fyne.KeyEnter:
 		l.enterPressed()
 	case fyne.KeyEscape:
@@ -167,6 +169,7 @@ func keyHelpSections() []helpSection {
 		{"Enter", "Enter Sends Message (ESM)"},
 		{"Ctrl+Enter", "log without sending"},
 		{"Space", "fill RST, next field"},
+		{"Tab / Shift+Tab", "next / previous field, round the entry line"},
 		{"Esc", "stop transmitting / repeat loop; close a dialog"},
 		{"Ctrl+W  Alt+W  F11", "initialize QSO (wipe)"},
 		{"Ctrl+Z", "restore the wiped QSO"},
