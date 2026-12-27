@@ -1,6 +1,7 @@
 package serverdesktop
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -66,6 +67,28 @@ func TestServerWindow(t *testing.T) {
 	}
 	if len(u.clusters.Objects) != 1 {
 		t.Errorf("%d cluster rows", len(u.clusters.Objects))
+	}
+
+	// A refresh leaves what did not change: the buttons of the cluster
+	// rows and, once scrolled back, the chat.
+	for i := range 60 {
+		srv.SendChat("", fmt.Sprintf("line %d", i))
+	}
+	u.refresh()
+	row := u.clusters.Objects[0]
+	u.chatBox.Resize(fyne.NewSize(600, 200))
+	u.chatBox.ScrollToTop()
+	u.refresh()
+	if u.clusters.Objects[0] != row {
+		t.Error("the cluster rows were made again")
+	}
+	if u.chatBox.Offset.Y != 0 {
+		t.Error("the chat scrolled without a new line")
+	}
+	srv.SendChat("", "a new line")
+	u.refresh()
+	if u.chatBox.Offset.Y == 0 || !strings.HasSuffix(u.chat.Text, "a new line") {
+		t.Error("a new chat line is not shown")
 	}
 
 	// The Clusters tab's settings menu chooses the modes passed on.

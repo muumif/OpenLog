@@ -53,6 +53,8 @@ type UI struct {
 	logInfo     *widget.Label
 	stations    *widget.Label
 	clusters    *fyne.Container
+	clusterRows []*widget.Label        // the text of each row of clusters
+	clusterCfgs []server.ClusterConfig // what the rows were made for
 	clusterOut  *desktop.LineOutput
 	cmdNode     *widget.Select
 	spotModes   *widget.Button // the Clusters tab's settings menu: the modes passed on
@@ -405,20 +407,15 @@ func (u *UI) changeClusters(change func([]server.ClusterConfig) []server.Cluster
 	u.refresh()
 }
 
+// refreshClusters shows the state of the nodes.
 func (u *UI) refreshClusters() {
-	cfgs := u.srv.Config().Clusters
-	sts := u.srv.Clusters()
-	u.clusters.RemoveAll()
-	if len(cfgs) == 0 {
-		hint := widget.NewLabel("No cluster yet: add one below. Every enabled cluster is connected at once; their spots reach the stations once.")
-		hint.Wrapping = fyne.TextWrapWord
-		hint.Importance = widget.LowImportance
-		u.clusters.Add(hint)
+	cfg := u.srv.Config()
+	cfgs, sts := cfg.Clusters, u.srv.Clusters()
+	if u.clusterCfgs == nil || !slices.Equal(cfgs, u.clusterCfgs) {
+		u.buildClusterRows(cfgs)
 	}
-	nodes := []string{"first connected"}
-	for i, c := range cfgs {
-		i := i
-		st := server.ClusterStatus{State: server.ClusterOff}
+	for i, label := range u.clusterRows {
+		c, st := cfgs[i], server.ClusterStatus{State: server.ClusterOff}
 		if i < len(sts) {
 			st = sts[i]
 		}
@@ -430,11 +427,36 @@ func (u *UI) refreshClusters() {
 		if st.Err != "" {
 			text += " — " + st.Err
 		}
-		label := widget.NewLabel(text)
-		label.Truncation = fyne.TextTruncateEllipsis
+		label.Importance = widget.MediumImportance
 		if st.State == server.ClusterWaiting {
 			label.Importance = widget.WarningImportance
 		}
+		setText(label, text)
+	}
+	if t := spotModesText(cfg.HideSpotModes); u.spotModes.Text != t {
+		u.spotModes.SetText(t)
+	}
+}
+
+// buildClusterRows makes a row with its buttons for every configured
+// node. The rows stay until the configuration changes, so that a button
+// is not replaced while it is being clicked.
+func (u *UI) buildClusterRows(cfgs []server.ClusterConfig) {
+	u.clusterCfgs = append([]server.ClusterConfig{}, cfgs...)
+	u.clusterRows = nil
+	u.clusters.RemoveAll()
+	if len(cfgs) == 0 {
+		hint := widget.NewLabel("No cluster yet: add one below. Every enabled cluster is connected at once; their spots reach the stations once.")
+		hint.Wrapping = fyne.TextWrapWord
+		hint.Importance = widget.LowImportance
+		u.clusters.Add(hint)
+	}
+	nodes := []string{"first connected"}
+	for i, c := range cfgs {
+		i := i
+		label := widget.NewLabel("")
+		label.Truncation = fyne.TextTruncateEllipsis
+		u.clusterRows = append(u.clusterRows, label)
 		toggle := "Disable"
 		if !c.Enabled {
 			toggle = "Enable"
@@ -449,7 +471,6 @@ func (u *UI) refreshClusters() {
 		), label))
 		nodes = append(nodes, c.Node)
 	}
-	u.spotModes.SetText(spotModesText(u.srv.Config().HideSpotModes))
 	sel := u.cmdNode.Selected
 	u.cmdNode.SetOptions(nodes)
 	if sel == "" {
@@ -504,7 +525,18 @@ func (u *UI) chatTab() fyne.CanvasObject {
 // warnFor is how long a problem stays in the status line.
 const warnFor = time.Minute
 
-// refresh shows the server's current state.
+// setText changes a label's text if it is different, and reports whether
+// it was: laying out a long text again takes tens of milliseconds.
+func setText(l *widget.Label, text string) bool {
+	if l.Text == text {
+		return false
+	}
+	l.SetText(text)
+	return true
+}
+
+// refresh shows the server's current state. It runs whenever a station
+// tunes, so it touches only what changed.
 func (u *UI) refresh() {
 	st := u.srv.Status()
 	switch {
@@ -522,16 +554,16 @@ func (u *UI) refresh() {
 	if u.warning != "" && time.Since(u.warnedAt) < warnFor {
 		u.status.SetText(u.warning)
 	}
-	if st.Running {
-		u.startStop.SetText("Stop server")
-		u.startStop.SetIcon(theme.MediaStopIcon())
+	switch {
+	case st.Running && u.startStop.Text != "Stop server":
+		u.startStop.Text, u.startStop.Icon = "Stop server", theme.MediaStopIcon()
 		u.startStop.Importance = widget.MediumImportance
-	} else {
-		u.startStop.SetText("Start server")
-		u.startStop.SetIcon(theme.MediaPlayIcon())
+		u.startStop.Refresh()
+	case !st.Running && u.startStop.Text != "Start server":
+		u.startStop.Text, u.startStop.Icon = "Start server", theme.MediaPlayIcon()
 		u.startStop.Importance = widget.HighImportance
+		u.startStop.Refresh()
 	}
-	u.startStop.Refresh()
 	if st.Log == "" {
 		u.logPath.SetText("No log open.")
 		u.logInfo.SetText("")
@@ -558,7 +590,7 @@ func (u *UI) refresh() {
 	if len(u.srv.Stations()) == 0 {
 		b.WriteString("No station has joined yet. Stations join from their log chooser (Network servers).\n")
 	}
-	u.stations.SetText(strings.TrimRight(b.String(), "\n"))
+	setText(u.stations, strings.TrimRight(b.String(), "\n"))
 
 	var cb strings.Builder
 	for _, m := range u.srv.Chat() {
@@ -568,9 +600,10 @@ func (u *UI) refresh() {
 		}
 		fmt.Fprintf(&cb, "%s %s%s: %s\n", m.Time.UTC().Format("15:04"), m.From, to, m.Text)
 	}
-	u.chat.SetText(strings.TrimRight(cb.String(), "\n"))
-	u.chatBox.Refresh()
-	u.chatBox.ScrollToBottom()
+	if setText(u.chat, strings.TrimRight(cb.String(), "\n")) {
+		u.chatBox.Refresh()
+		u.chatBox.ScrollToBottom()
+	}
 
 	u.refreshUpdate()
 	u.refreshClusters()
