@@ -1336,3 +1336,42 @@ func TestPrivateChatStaysPrivate(t *testing.T) {
 		t.Errorf("THIRD got %+v", c)
 	}
 }
+
+// TestQSOsWithoutGUID: QSOs of a log without GUIDs reach the stations,
+// and keep the GUID they get.
+func TestQSOsWithoutGUID(t *testing.T) {
+	srv := newTestServer(t, "")
+	path := filepath.Join(t.TempDir(), "old.opl")
+	old, err := app.NewLog(refData(t), path, "CQWPX", scoring.Station{Call: "K1ABC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []string{"DL1ABC", "OH2AB"} {
+		if _, err := old.Log(app.Entry{Call: call, FreqKHz: 14025, Mode: "CW", Rcvd: "1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old.Close()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("update qsodata set qsoguid=null"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if err := srv.OpenLog(path); err != nil {
+		t.Fatal(err)
+	}
+	guids := srv.Session().GUIDs()
+	a := join(t, srv, "RUN", "")
+	if got := calls(a.ses()); got != "DL1ABC/1 OH2AB/1" {
+		t.Errorf("station has %q", got)
+	}
+	if err := srv.OpenLog(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.Session().GUIDs(); !slices.Equal(got, guids) || got[0] == "" {
+		t.Errorf("GUIDs %q, then %q", guids, got)
+	}
+}

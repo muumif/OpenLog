@@ -1124,6 +1124,33 @@ func (s *Session) appendLocked(put []*qso.QSO) error {
 	return nil
 }
 
+// AssignGUIDs gives the QSOs that have no GUID one (logs of some other
+// programs have none): stations on a network know a QSO by it.
+func (s *Session) AssignGUIDs() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var fixed []*qso.QSO
+	for _, q := range s.qsos {
+		if q.GUID == "" {
+			c := *q
+			c.GUID = logstore.NewGUID()
+			fixed = append(fixed, &c)
+		}
+	}
+	if len(fixed) == 0 {
+		return nil
+	}
+	if err := s.Store.SaveAll(fixed); err != nil {
+		return err
+	}
+	for _, c := range fixed {
+		q := s.byID[c.ID]
+		q.GUID = c.GUID
+		s.index(q)
+	}
+	return nil
+}
+
 // GUIDs lists the GUIDs of the log's QSOs.
 func (s *Session) GUIDs() []string {
 	s.mu.Lock()

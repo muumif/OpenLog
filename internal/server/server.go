@@ -256,6 +256,10 @@ func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 	if err != nil {
 		return err
 	}
+	if err := ses.AssignGUIDs(); err != nil {
+		ses.Close()
+		return err
+	}
 	jr, toDelete, err := openJournal(path+JournalExt, ses.GUIDs())
 	if err != nil {
 		ses.Close()
