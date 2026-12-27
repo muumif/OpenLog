@@ -1477,3 +1477,24 @@ func TestEditOpenedBeforeAChange(t *testing.T) {
 		t.Errorf("A has %q", got)
 	}
 }
+
+// TestSecondServerIsRefused: two servers cannot serve one log.
+func TestSecondServerIsRefused(t *testing.T) {
+	srv := newTestServer(t, "")
+	path := srv.Status().Log
+	other, err := New(filepath.Join(t.TempDir(), "server.json"), refData(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	if err := other.OpenLog(path); err == nil || !strings.Contains(err.Error(), "another OpenLog server") {
+		t.Fatalf("second server: %v", err)
+	}
+	if err := srv.OpenLog(path); err != nil { // the same server may, again
+		t.Fatal(err)
+	}
+	srv.Close()
+	if err := other.OpenLog(path); err != nil {
+		t.Errorf("after the first closed: %v", err)
+	}
+}

@@ -73,6 +73,7 @@ type Server struct {
 	cfg      Config
 	ses      *app.Session
 	jr       *journal
+	unlock   func() // frees the log's lock file (LockExt)
 	chat     *chatLog
 	clients  map[*client]bool
 	known    map[string]network.StationInfo // every station seen, by ID
@@ -234,6 +235,11 @@ func (s *Server) CreateLog(path, contestID string, st scoring.Station) error {
 	return s.attach(path, func() (*app.Session, error) { return app.NewLog(s.data, path, contestID, st) })
 }
 
+// LockExt is the suffix of the file that a server locks while it has the
+// master log open. A second server on the same log would number the
+// changes on its own, and the stations' copies would drift apart.
+const LockExt = ".lock"
+
 func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 	if s.data == nil {
 		return errors.New("reference data not loaded")
@@ -252,6 +258,18 @@ func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 		s.Stop()
 		s.closeLog()
 	}
+	unlock, err := fsutil.Lock(path + LockExt)
+	if errors.Is(err, fsutil.ErrLocked) {
+		return fmt.Errorf("%s is open in another OpenLog server", path)
+	}
+	if err != nil {
+		return fmt.Errorf("locking the log: %w", err)
+	}
+	defer func() {
+		if unlock != nil {
+			unlock() // not opened
+		}
+	}()
 	ses, err := open()
 	if err != nil {
 		return err
@@ -284,6 +302,7 @@ func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 	}
 	s.mu.Lock()
 	s.ses, s.jr, s.chat, s.ctx, s.cancel = ses, jr, chat, ctx, cancel
+	s.unlock, unlock = unlock, nil
 	s.numbers = nil
 	s.cfg.Log = path
 	s.mu.Unlock()
@@ -329,7 +348,8 @@ func (s *Server) closeLog() {
 	s.jr.close()
 	s.chat.close()
 	s.ses.Close()
-	s.ses, s.jr, s.chat = nil, nil, nil
+	s.unlock()
+	s.ses, s.jr, s.chat, s.unlock = nil, nil, nil, nil
 }
 
 // Session is the master log, or nil.

@@ -80,7 +80,7 @@ func cmdNew(args []string) error {
 	fs.StringVar(&f.Category, "category", "MULTI-OP", "category")
 	fs.StringVar(&f.Path, "log", "", "log file (default: in the log folder)")
 	fs.Parse(args)
-	s, err := server.Boot(c.config, c.data)
+	s, err := server.Load(c.config, c.data)
 	if err != nil {
 		return err
 	}

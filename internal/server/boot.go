@@ -9,11 +9,25 @@ import (
 	"github.com/muumif/openlog/internal/refdata"
 )
 
-// Boot is how both server programs start: it reads the configuration at
-// cfgPath, downloads missing reference files (country files, call
-// database) into dataDir (or the configured data folder), loads them and
-// reopens the last log. It does not start serving.
+// Boot is how both server programs start: Load, then the last log is
+// reopened. It does not start serving.
 func Boot(cfgPath, dataDir string) (*Server, error) {
+	s, err := Load(cfgPath, dataDir)
+	if err != nil {
+		return nil, err
+	}
+	if path := s.Config().Log; path != "" {
+		if err := s.OpenLog(path); err != nil {
+			log.Printf("openlog-server: reopening %s: %v", path, err)
+		}
+	}
+	return s, nil
+}
+
+// Load makes a server with no log open: it reads the configuration at
+// cfgPath, downloads missing reference files (country files, call
+// database) into dataDir (or the configured data folder) and loads them.
+func Load(cfgPath, dataDir string) (*Server, error) {
 	cfg, err := LoadConfig(cfgPath)
 	if err != nil {
 		return nil, err
@@ -33,14 +47,5 @@ func Boot(cfgPath, dataDir string) (*Server, error) {
 	if note := data.MissingNote(); note != "" {
 		log.Print("openlog-server: ", note)
 	}
-	s, err := New(cfgPath, data)
-	if err != nil {
-		return nil, err
-	}
-	if cfg.Log != "" {
-		if err := s.OpenLog(cfg.Log); err != nil {
-			log.Printf("openlog-server: reopening %s: %v", cfg.Log, err)
-		}
-	}
-	return s, nil
+	return New(cfgPath, data)
 }

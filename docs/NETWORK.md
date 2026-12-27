@@ -277,6 +277,7 @@ copy of the log.
 | `spots.json` | beside `server.json` | the spots of the last 30 minutes, saved every minute and on exit, so a restarted server still has them for stations that connect |
 | `openlog-server.log` | beside `server.json` | log output of `openlog-server-desktop`; the previous run's is kept as `openlog-server.old.log` |
 | `<log>.journal.jsonl` | beside the master log | first line `{epoch, seq}`, then one `{seq, guid, del}` per change, deletes included; `{clean}` at the end when it was closed in order |
+| `<log>.lock` | beside the master log | locked while a server has the log open, so that a second server refuses it; the lock goes with the program, also after a crash |
 | `<log>.chat.jsonl` | beside the master log | the chat, one message per line of at most 1000 characters |
 | `<log>_auto_<time>.opl` | the backup folder, or beside the master log | automatic backups, made when the log changed: the newest 24 are kept, and the last of each hour before; other files, such as copies made by hand, are never deleted |
 | `<copy>.sync.json` | beside a station's copy | `epoch`, `client`, last `seq`, every QSO's `rev`, and the changes not yet acknowledged |
