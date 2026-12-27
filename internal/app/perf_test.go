@@ -202,7 +202,7 @@ func TestAutoBackupOnlyWhenChanged(t *testing.T) {
 	s := bigLog(t, 20)
 	backup := func() string {
 		t.Helper()
-		path, err := s.AutoBackup(t.TempDir())
+		path, err := s.AutoBackup(t.TempDir(), "auto")
 		if err != nil {
 			t.Fatal(err)
 		}

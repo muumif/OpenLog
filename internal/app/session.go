@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1341,8 +1342,9 @@ func (s *Session) ImportCabrillo(r io.Reader) (int, []string, error) {
 }
 
 // AutoBackup is Backup, unless nothing was written to the log since the
-// last AutoBackup: then it does nothing and returns "".
-func (s *Session) AutoBackup(dir string) (string, error) {
+// last AutoBackup: then it does nothing and returns "". tag, when not
+// "", goes in the file name (BackupName).
+func (s *Session) AutoBackup(dir, tag string) (string, error) {
 	s.mu.Lock()
 	s.scoredLocked()
 	last := s.backedUp
@@ -1354,7 +1356,7 @@ func (s *Session) AutoBackup(dir string) (string, error) {
 	if last != nil && *last == n {
 		return "", nil
 	}
-	path, err := s.Backup(dir)
+	path, err := s.backup(dir, tag)
 	if err == nil {
 		s.mu.Lock()
 		s.backedUp = &n // counted before the copy, so nothing is missed
@@ -1364,14 +1366,37 @@ func (s *Session) AutoBackup(dir string) (string, error) {
 }
 
 // Backup copies the log file to dir with a timestamped name.
-func (s *Session) Backup(dir string) (string, error) {
-	name := strings.TrimSuffix(filepath.Base(s.Store.Path()), filepath.Ext(s.Store.Path()))
-	dst := filepath.Join(dir, name+"_"+time.Now().UTC().Format("20060102_150405")+filepath.Ext(s.Store.Path()))
+func (s *Session) Backup(dir string) (string, error) { return s.backup(dir, "") }
+
+// BackupTime is the time in a backup's file name, in UTC.
+const BackupTime = "20060102_150405"
+
+// BackupName is the file name of a backup of the log at path made at t:
+// LOG_TIME.opl, or LOG_TAG_TIME.opl.
+func BackupName(path, tag string, t time.Time) string {
+	ext := filepath.Ext(path)
+	name := strings.TrimSuffix(filepath.Base(path), ext)
+	if tag != "" {
+		name += "_" + tag
+	}
+	return name + "_" + t.UTC().Format(BackupTime) + ext
+}
+
+func (s *Session) backup(dir, tag string) (path string, err error) {
+	dst := filepath.Join(dir, BackupName(s.Store.Path(), tag, time.Now()))
+	if _, err := os.Stat(dst); err == nil {
+		return "", fmt.Errorf("%s already exists", dst)
+	}
 	out, err := logstore.Open(dst)
 	if err != nil {
 		return "", err
 	}
-	defer out.Close()
+	defer func() {
+		if err = errors.Join(err, out.Close()); err != nil {
+			os.Remove(dst) // half a copy is no backup
+			path = ""
+		}
+	}()
 	h, _ := s.Store.Header()
 	if err := out.SetHeader(h); err != nil {
 		return "", err

@@ -940,7 +940,11 @@ func (s *Server) housekeeping(ctx context.Context) {
 				if dir == "" {
 					dir = filepath.Dir(cfg.Log)
 				}
-				if _, err := ses.AutoBackup(dir); err != nil {
+				path, err := ses.AutoBackup(dir, backupTag)
+				if err == nil && path != "" {
+					err = pruneBackups(dir, ses.Store.Path())
+				}
+				if err != nil {
 					s.Events.Publish(EventWarning, "backup: "+err.Error())
 				}
 				lastBackup = now

@@ -368,7 +368,7 @@ func (st *Station) housekeeping(cfg config.Settings) {
 				if dir == "" {
 					dir = filepath.Dir(st.Session.Store.Path())
 				}
-				if _, err := st.Session.AutoBackup(dir); err != nil {
+				if _, err := st.Session.AutoBackup(dir, ""); err != nil {
 					st.Session.Events.Publish(EventWarning, "backup: "+err.Error())
 				}
 				lastBackup = now
