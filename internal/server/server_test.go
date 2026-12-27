@@ -1075,3 +1075,18 @@ func TestPasswordStoreDoesNotBlock(t *testing.T) {
 		t.Errorf("configuration file: %s", b)
 	}
 }
+
+func TestClusterReconnectPause(t *testing.T) {
+	for _, tt := range []struct{ last, up, want time.Duration }{
+		{0, 0, firstWait},
+		{firstWait, 0, 2 * firstWait},
+		{firstWait, time.Second, 2 * firstWait}, // connected and dropped at once
+		{40 * time.Second, time.Second, maxWait},
+		{maxWait, 0, maxWait},
+		{maxWait, time.Hour, firstWait},
+	} {
+		if got := nextWait(tt.last, tt.up); got != tt.want {
+			t.Errorf("after %v and %v connected: %v, want %v", tt.last, tt.up, got, tt.want)
+		}
+	}
+}

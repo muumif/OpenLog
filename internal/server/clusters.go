@@ -186,10 +186,30 @@ func (cc *clusterConn) set(state, errText string) {
 	cc.mu.Unlock()
 }
 
+// The pause before a node is connected again doubles from firstWait to
+// maxWait. A connection that lasted steadyAfter starts it over; a node
+// that takes the connection and drops it at once (a login used elsewhere,
+// a full node) is not steady, and would block a station that keeps
+// knocking.
+const (
+	firstWait   = 5 * time.Second
+	maxWait     = time.Minute
+	steadyAfter = time.Minute
+)
+
+// nextWait is the pause after a connection that lasted for up (0: none),
+// where the one before was last (0: none).
+func nextWait(last, up time.Duration) time.Duration {
+	if last == 0 || up >= steadyAfter {
+		return firstWait
+	}
+	return min(last*2, maxWait)
+}
+
 // run keeps one node connected until ctx ends, reconnecting after a
 // growing pause.
 func (cs *clusterSet) run(ctx context.Context, cc *clusterConn, login string) {
-	wait := 5 * time.Second
+	var wait time.Duration
 	for ctx.Err() == nil {
 		cc.set(ClusterConnecting, "")
 		cs.changed()
@@ -199,14 +219,16 @@ func (cs *clusterSet) run(ctx context.Context, cc *clusterConn, login string) {
 		if ok {
 			c, err = cluster.Connect(ctx, node, login)
 		}
+		var up time.Duration
 		if err == nil {
-			wait = 5 * time.Second
+			opened := time.Now()
 			cc.mu.Lock()
 			cc.client = c
 			cc.mu.Unlock()
 			cc.set(ClusterConnected, "")
 			cs.changed()
 			cs.read(ctx, cc, c)
+			up = time.Since(opened)
 			cc.mu.Lock()
 			cc.client = nil
 			cc.mu.Unlock()
@@ -218,12 +240,12 @@ func (cs *clusterSet) run(ctx context.Context, cc *clusterConn, login string) {
 		}
 		cc.set(ClusterWaiting, err.Error())
 		cs.changed()
+		wait = nextWait(wait, up)
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		wait = min(wait*2, time.Minute)
 	}
 }
 
