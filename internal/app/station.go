@@ -378,7 +378,7 @@ func (st *Station) housekeeping(cfg config.Settings) {
 				if url == "" {
 					url = livescore.DefaultURL
 				}
-				rep := livescore.Build(st.Session.Def, st.Session.Engine, now)
+				rep := st.Session.LiveScore(now)
 				if err := livescore.Post(st.ctx, url, rep); err != nil {
 					st.Session.Events.Publish(EventWarning, "live score: "+err.Error())
 				}

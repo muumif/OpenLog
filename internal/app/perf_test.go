@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/muumif/openlog/internal/logstore"
 	"github.com/muumif/openlog/internal/qso"
 	"github.com/muumif/openlog/internal/scoring"
 )
@@ -139,5 +140,59 @@ func TestApplyRemoteAppendScoresLikeRescore(t *testing.T) {
 	}
 	if q, _ := s.QSOByGUID(in[2].GUID); !q.Calc.Dupe {
 		t.Error("the second DL1ABC on 20 m should be a dupe")
+	}
+}
+
+// TestApplyRemoteScoresTogether: older QSOs, edits and deletes from the
+// network are scored together; whoever asks for the score gets it right.
+func TestApplyRemoteScoresTogether(t *testing.T) {
+	s := bigLog(t, 200)
+	first := s.QSOs()[0]
+	rescored := s.Events.Subscribe()
+	for i := range 20 {
+		q := *first
+		q.ID, q.GUID, q.Call = 0, logstore.NewGUID(), fmt.Sprintf("VK%dXYZ", i%10)
+		q.Time = first.Time.Add(-time.Duration(i+1) * time.Minute)
+		if err := s.ApplyRemote([]*qso.QSO{&q}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.ApplyRemote(nil, []string{first.GUID}); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Summary()
+	n := 0
+	for len(rescored) > 0 {
+		if (<-rescored).Type == EventRescore {
+			n++
+		}
+	}
+	if n > 5 { // one per scoreDelay, however slow the machine
+		t.Errorf("scored %d times for 21 changes", n)
+	}
+	if err := s.Rescore(); err != nil {
+		t.Fatal(err)
+	}
+	if want := s.Summary(); got.Score != want.Score || got.Total.QSOs != want.Total.QSOs {
+		t.Errorf("score %v of %d QSOs, a full re-score gives %v of %d", got.Score, got.Total.QSOs, want.Score, want.Total.QSOs)
+	}
+	// Without anyone asking, the timer scores the log and says so.
+	q := *first
+	q.GUID, q.Call = logstore.NewGUID(), "ZL1ABC"
+	if err := s.ApplyRemote([]*qso.QSO{&q}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for timeout := time.After(5 * time.Second); ; {
+		select {
+		case ev := <-rescored:
+			if ev.Type == EventRescore {
+				if stored, _ := s.QSOByGUID(q.GUID); stored.Calc.DXCC == "" {
+					t.Error("not scored")
+				}
+				return
+			}
+		case <-timeout:
+			t.Fatal("the log was not scored")
+		}
 	}
 }

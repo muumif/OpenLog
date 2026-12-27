@@ -11,6 +11,7 @@ import (
 func (s *Session) Rate(now time.Time) stats.Rate {
 	s.mu.Lock()
 	qs := append(s.qsos[:0:0], s.qsos...)
+	s.scoredLocked()
 	sum := s.Engine.Summary()
 	hasMults := len(s.Engine.Rules.Mults) > 0
 	s.mu.Unlock()

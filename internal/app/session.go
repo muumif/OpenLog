@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/muumif/openlog/internal/cty"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/geo"
+	"github.com/muumif/openlog/internal/livescore"
 	"github.com/muumif/openlog/internal/logstore"
 	"github.com/muumif/openlog/internal/macro"
 	"github.com/muumif/openlog/internal/prefill"
@@ -52,6 +54,12 @@ type Session struct {
 	byID     map[int]*qso.QSO
 	byGUID   map[string]*qso.QSO
 	calls    *callIndex // callsLocked; nil when the log has changed
+
+	// scoreDue: ApplyRemote stored changes that are not scored yet;
+	// scoreTimer does it (scoreLaterLocked).
+	scoreDue   bool
+	scoreTimer *time.Timer
+	closed     bool
 }
 
 // ErrReadOnly is returned for edits of a read-only log.
@@ -163,7 +171,13 @@ func (s *Session) configure(st scoring.Station) error {
 }
 
 // Close closes the log file.
-func (s *Session) Close() error { return s.Store.Close() }
+func (s *Session) Close() error {
+	s.mu.Lock()
+	s.scoredLocked()
+	s.closed = true
+	s.mu.Unlock()
+	return s.Store.Close()
+}
 
 // Station returns the configured station.
 func (s *Session) Station() scoring.Station { return s.Engine.Station() }
@@ -205,6 +219,7 @@ func (s *Session) QSOs() []*qso.QSO {
 }
 
 func (s *Session) copiesLocked() []*qso.QSO {
+	s.scoredLocked()
 	all := make([]qso.QSO, len(s.qsos))
 	out := make([]*qso.QSO, len(s.qsos))
 	for i, q := range s.qsos {
@@ -239,13 +254,57 @@ func (s *Session) QSO(id int) (*qso.QSO, bool) {
 func (s *Session) Summary() scoring.Summary {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.scoredLocked()
 	return s.Engine.Summary()
+}
+
+// LiveScore is the score report for the online scoreboards.
+func (s *Session) LiveScore(now time.Time) livescore.Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scoredLocked()
+	return livescore.Build(s.Def, s.Engine, now)
+}
+
+// scoreDelay is how long changes from the network wait to be scored
+// together. Scoring goes over the whole log, so a station back from
+// offline would otherwise have it done for each of its QSOs.
+const scoreDelay = 200 * time.Millisecond
+
+// scoreLaterLocked has the log re-scored within scoreDelay, or as soon as
+// a score is asked for (scoredLocked).
+func (s *Session) scoreLaterLocked() {
+	s.staleLocked()
+	if s.scoreDue {
+		return
+	}
+	s.scoreDue = true
+	s.scoreTimer = time.AfterFunc(scoreDelay, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.scoredLocked()
+	})
+}
+
+// scoredLocked re-scores the log now if that is due.
+func (s *Session) scoredLocked() {
+	if !s.scoreDue || s.closed {
+		return
+	}
+	s.scoreTimer.Stop()
+	s.scoreDue = false
+	if err := s.rescoreLocked(); err != nil {
+		// Only the stored copy of the scores is behind: they are worked
+		// out again whenever the log is opened.
+		log.Printf("storing scores: %v", err)
+	}
 }
 
 // ScoreAt returns the score of the QSOs logged before t (statistics).
 func (s *Session) ScoreAt(t time.Time) float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.scoredLocked()
 	var before []*qso.QSO
 	for _, q := range s.qsos {
 		if q.Time.Before(t) {
@@ -266,6 +325,10 @@ func (s *Session) Rescore() error {
 // QSO's changed.
 func (s *Session) rescoreLocked() error {
 	s.staleLocked() // the multipliers' QSOs change
+	if s.scoreDue {
+		s.scoreTimer.Stop()
+		s.scoreDue = false
+	}
 	if err := s.fixPeriodsLocked(); err != nil {
 		return err
 	}
@@ -927,6 +990,15 @@ func (s *Session) Merge(in []*qso.QSO) (added int, err error) {
 }
 
 func (s *Session) mergeLocked(in []*qso.QSO) (added int, saved []*qso.QSO, err error) {
+	if added, saved, err = s.storeLocked(in); err != nil {
+		return 0, nil, err
+	}
+	return added, saved, s.rescoreLocked()
+}
+
+// storeLocked adds or replaces QSOs, matching by GUID, without scoring
+// the log again.
+func (s *Session) storeLocked(in []*qso.QSO) (added int, saved []*qso.QSO, err error) {
 	var toSave []*qso.QSO
 	for _, q := range in {
 		c := *q
@@ -954,7 +1026,7 @@ func (s *Session) mergeLocked(in []*qso.QSO) (added int, saved []*qso.QSO, err e
 		}
 		s.index(toSave[i])
 	}
-	return added, toSave, s.rescoreLocked()
+	return added, toSave, nil
 }
 
 // LocalChange is a change made on this computer (logged, edited,
@@ -976,8 +1048,9 @@ func (s *Session) SetChangeHook(f func(LocalChange)) {
 
 // ApplyRemote stores changes decided elsewhere (by the network server):
 // put replaces the QSO with the same GUID or adds it, del removes QSOs
-// by GUID. It skips the read-only check and the change hook, and
-// re-scores once. When it fails, applying the same change again is safe.
+// by GUID. It skips the read-only check and the change hook. QSOs that
+// follow the log in time are scored at once, anything else within
+// scoreDelay, together with what follows. When it fails, applying the same change again is safe.
 func (s *Session) ApplyRemote(put []*qso.QSO, del []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -990,18 +1063,19 @@ func (s *Session) ApplyRemote(put []*qso.QSO, del []string) error {
 			return err
 		}
 		s.unindexLocked(q.ID)
+		s.scoreLaterLocked()
 	}
 	if len(put) == 0 {
-		if len(del) == 0 {
-			return nil
-		}
-		return s.rescoreLocked()
+		return nil
 	}
 	if len(del) == 0 && s.appendsLocked(put) {
 		return s.appendLocked(put)
 	}
-	_, _, err := s.mergeLocked(put)
-	return err
+	if _, _, err := s.storeLocked(put); err != nil {
+		return err
+	}
+	s.scoreLaterLocked()
+	return nil
 }
 
 // appendsLocked reports whether every QSO in put is new to the log and

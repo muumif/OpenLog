@@ -26,6 +26,7 @@ type MultTable struct {
 func (s *Session) WorkedMults() []MultTable {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.scoredLocked()
 	var out []MultTable
 	for i, m := range s.Rules.Mults {
 		if i >= 3 {

@@ -950,9 +950,7 @@ func (s *Server) housekeeping(ctx context.Context) {
 				if url == "" {
 					url = livescore.DefaultURL
 				}
-				s.mu.Lock()
-				rep := livescore.Build(ses.Def, ses.Engine, now)
-				s.mu.Unlock()
+				rep := ses.LiveScore(now)
 				if err := livescore.Post(ctx, url, rep); err != nil {
 					s.Events.Publish(EventWarning, "live score: "+err.Error())
 				}
