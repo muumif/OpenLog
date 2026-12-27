@@ -1448,3 +1448,32 @@ func TestSentSerialIsLogged(t *testing.T) {
 		t.Errorf("next number %d", got)
 	}
 }
+
+// TestEditOpenedBeforeAChange: an edit opened before another station's
+// change arrived does not overwrite it unseen.
+func TestEditOpenedBeforeAChange(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a, b)
+	base := b.ses().QSOs()[0] // B opens the edit window
+	theirs := a.ses().QSOs()[0]
+	theirs.Rcvd = "111"
+	if err := a.ses().Update(theirs); err != nil {
+		t.Fatal(err)
+	}
+	sameEverywhere(t, srv, a, b)
+	mine := *base
+	mine.Call = "DL1ABD"
+	var c *app.EditConflict
+	if err := b.ses().UpdateFrom(base, &mine); !errors.As(err, &c) || c.Now.Rcvd != "111" {
+		t.Fatalf("overwrote A's change: %v", err)
+	}
+	if err := b.ses().UpdateFrom(&c.Now, &mine); err != nil {
+		t.Fatal(err)
+	}
+	sameEverywhere(t, srv, a, b)
+	if got := calls(a.ses()); got != "DL1ABD/1" {
+		t.Errorf("A has %q", got)
+	}
+}

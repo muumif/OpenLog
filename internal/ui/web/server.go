@@ -113,9 +113,13 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func fail(w http.ResponseWriter, code int, err error) {
+	writeStatus(w, code, map[string]string{"error": err.Error()})
+}
+
+func writeStatus(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	json.NewEncoder(w).Encode(v)
 }
 
 // readJSON decodes the request body into v; an empty body (the bodiless
@@ -231,12 +235,21 @@ func (s *Server) contestClock(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updateQSO(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.Atoi(r.PathValue("id"))
-	var q qso.QSO
-	if !readJSON(w, r, &q) {
+	var req struct {
+		qso.QSO
+		Base *qso.QSO // the QSO as it was when the edit was opened
+	}
+	if !readJSON(w, r, &req) {
 		return
 	}
+	q := req.QSO
 	q.ID = id
-	if err := s.Session.Update(&q); err != nil {
+	if err := s.Session.UpdateFrom(req.Base, &q); err != nil {
+		var c *app.EditConflict
+		if errors.As(err, &c) {
+			writeStatus(w, http.StatusConflict, map[string]any{"error": err.Error(), "now": c.Now})
+			return
+		}
 		fail(w, 422, err)
 		return
 	}

@@ -82,7 +82,7 @@ func (v *logView) rowMenu(q *qso.QSO) *fyne.Menu {
 func (v *logView) setXQSO(q *qso.QSO, on bool) {
 	edit := *q
 	edit.XQSO = on
-	if err := v.ses.Update(&edit); err != nil {
+	if err := v.ses.UpdateFrom(q, &edit); err != nil {
 		v.entry.setStatus(err.Error())
 		return
 	}

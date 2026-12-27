@@ -24,6 +24,7 @@ import (
 	"github.com/muumif/openlog/internal/livescore"
 	"github.com/muumif/openlog/internal/logstore"
 	"github.com/muumif/openlog/internal/macro"
+	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/prefill"
 	"github.com/muumif/openlog/internal/qso"
 	"github.com/muumif/openlog/internal/scoring"
@@ -913,8 +914,27 @@ func (s *Session) checkMandatory(q *qso.QSO) error {
 	return nil
 }
 
-// Update replaces an edited QSO and re-scores.
-func (s *Session) Update(q *qso.QSO) error {
+// EditConflict is returned by UpdateFrom when the QSO changed since the
+// edit was opened. Nothing was saved.
+type EditConflict struct {
+	Now qso.QSO // the QSO as it is in the log now
+}
+
+func (e *EditConflict) Error() string {
+	q := &e.Now
+	return strings.Join(strings.Fields(fmt.Sprintf("Not saved: the QSO was changed meanwhile, to %s %s %s %s %s %s %s. Save again to replace that with yours",
+		q.Call, q.RST, q.RSTRcvd, q.Rcvd, q.RecInfo, q.RecInfo2, q.RecInfo3)), " ")
+}
+
+// Update replaces a QSO and re-scores.
+func (s *Session) Update(q *qso.QSO) error { return s.update(nil, q) }
+
+// UpdateFrom is Update for an edit that was opened when the QSO was base:
+// it refuses with an EditConflict when the QSO changed since, at another
+// station or in another window.
+func (s *Session) UpdateFrom(base, q *qso.QSO) error { return s.update(base, q) }
+
+func (s *Session) update(base, q *qso.QSO) error {
 	if s.ReadOnly {
 		return ErrReadOnly
 	}
@@ -923,6 +943,19 @@ func (s *Session) Update(q *qso.QSO) error {
 	if !ok {
 		s.mu.Unlock()
 		return fmt.Errorf("no QSO %d", q.ID)
+	}
+	if base != nil {
+		now := *old
+		if now.GUID != base.GUID { // another QSO has got its number
+			s.mu.Unlock()
+			return errors.New("the QSO was deleted meanwhile")
+		}
+		was := *base
+		was.Period = now.Period // follows from the other QSOs' times
+		if !network.ToWire(&was).SameContact(network.ToWire(&now)) {
+			s.mu.Unlock()
+			return &EditConflict{Now: now}
+		}
 	}
 	if q.FreqKHz != old.FreqKHz {
 		if b, ok := band.FromKHz(q.FreqKHz); ok {

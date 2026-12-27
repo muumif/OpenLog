@@ -601,6 +601,17 @@ func TestLocalContestLayout(t *testing.T) {
 	if qsos[1].Call != "ES3M" || v.entry.call.Text != "ES9" || v.log.cursor != 0 {
 		t.Errorf("Esc: logged call %q, entry %q", qsos[1].Call, v.entry.call.Text)
 	}
+	key(fyne.KeyUp) // an edit of a QSO that changes meanwhile
+	changed := *v.entry.editing
+	changed.RST = "559"
+	if err := v.ses.Update(&changed); err != nil {
+		t.Fatal(err)
+	}
+	key(fyne.KeyReturn)
+	if v.entry.editing == nil || v.ses.QSOs()[1].RST != "559" || !strings.Contains(v.entry.status.Text, "changed meanwhile") {
+		t.Errorf("stale edit saved: %q", v.entry.status.Text)
+	}
+	key(fyne.KeyEscape)
 	key(fyne.KeyUp)
 	key(fyne.KeyDown) // past the newest QSO: back to the new one
 	if v.entry.editing != nil || v.entry.call.Text != "ES9" {

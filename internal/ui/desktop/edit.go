@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -119,7 +120,11 @@ func (l *entryLine) saveEdit() {
 	if e.Mode != "" {
 		edit.Mode = e.Mode
 	}
-	if err := l.v.ses.Update(&edit); err != nil {
+	if err := l.v.ses.UpdateFrom(q, &edit); err != nil {
+		var c *app.EditConflict
+		if errors.As(err, &c) {
+			l.editing = &c.Now // Enter again replaces it
+		}
 		l.setStatus(err.Error())
 		return
 	}

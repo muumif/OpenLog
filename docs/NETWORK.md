@@ -206,6 +206,10 @@ is shorter), oldest first, the latest of each call on each band. The
 station's band map therefore starts full, and spots age by their own
 time. The station receives later spots live.
 
+An edit window remembers the QSO it was opened on. If another station's
+change arrives before the operator saves, the edit is not saved over it:
+the operator sees what the QSO is now and can save again to replace it.
+
 A station that cannot store the server's changes (its log file is locked,
 the disk full) warns its operator and does not count them as received: it
 asks for them again after 3 s, from the last one it stored.

@@ -5,12 +5,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/cluster"
+	"github.com/muumif/openlog/internal/qso"
 	"github.com/muumif/openlog/internal/scoring"
 )
 
@@ -55,6 +57,30 @@ func TestBandChangeEndpoints(t *testing.T) {
 	}
 	if got := st.SerialFor(app.Entry{FreqKHz: 14025, Mode: "CW", Sent: &app.SentSerial{Nr: 9, Key: msg.Sent.Key}}); got.Nr != 9 {
 		t.Errorf("sent 9, logs %d", got.Nr)
+	}
+
+	// An edit opened before the QSO changed is refused, with the QSO now.
+	if code := do("POST", "/api/log", `{"call":"N5KO","freq":14025,"mode":"CW","rcvd":"30"}`, nil); code != 200 {
+		t.Fatalf("log: %d", code)
+	}
+	base := st.Session.QSOs()[0]
+	other := *base
+	other.Rcvd = "31"
+	if err := st.Session.Update(&other); err != nil {
+		t.Fatal(err)
+	}
+	put := func(b *qso.QSO) int {
+		body, _ := json.Marshal(struct {
+			*qso.QSO
+			Base *qso.QSO
+		}{base, b})
+		return do("PUT", "/api/qso/"+strconv.Itoa(base.ID), string(body), nil)
+	}
+	if code := put(base); code != 409 || st.Session.QSOs()[0].Rcvd != "31" {
+		t.Errorf("stale edit: %d, %+v", code, st.Session.QSOs()[0])
+	}
+	if code := put(&other); code != 200 || st.Session.QSOs()[0].Rcvd != "30" {
+		t.Errorf("saved again: %d, %+v", code, st.Session.QSOs()[0])
 	}
 
 	now := time.Now().UTC()

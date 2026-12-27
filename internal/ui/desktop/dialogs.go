@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -222,7 +223,7 @@ func (v *logView) rescore() {
 
 // editQSO is the QSO edit window.
 func (v *logView) editQSO(q *qso.QSO) {
-	edit := *q
+	edit, base := *q, *q
 	text := func(s string) *fieldEntry { e := newTextEntry(); e.SetText(s); return e }
 	call, tm := text(q.Call), text(q.Time.UTC().Format("2006-01-02 15:04:05"))
 	freq, mode := text(strconv.FormatFloat(q.FreqKHz, 'f', -1, 64)), text(q.Mode)
@@ -262,7 +263,11 @@ func (v *logView) editQSO(q *qso.QSO) {
 		for name, e := range exchEntries {
 			*edit.ExchangeRef(name) = strings.ToUpper(strings.TrimSpace(e.Text))
 		}
-		if err := v.ses.Update(&edit); err != nil {
+		if err := v.ses.UpdateFrom(&base, &edit); err != nil {
+			var c *app.EditConflict
+			if errors.As(err, &c) {
+				edit, base = c.Now, c.Now // Save again replaces it
+			}
 			v.u.showError(err)
 			return
 		}

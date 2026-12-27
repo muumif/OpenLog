@@ -11,7 +11,7 @@ const api = async (method, path, body) => {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { data });
   return data;
 };
 
@@ -358,17 +358,18 @@ async function refreshLog() {
 // Exchange columns of a QSO and the contest field each one shows.
 const exchangeColumns = { Rcvd: "RCVD", RecInfo: "RECINFO", RecInfo2: "RECINFO2", RecInfo3: "RECINFO3" };
 
-// editQSO is the QSO edit window.
-function editQSO(q) {
+// editQSO is the QSO edit window. After a conflict it opens again with
+// what was typed and a note.
+function editQSO(q, typed = q, note = "") {
   const label = Object.fromEntries(state.fields.map((f) => [f.name, f.label]));
   const rows = [["Call", "Call"], ["Time", "Time (UTC)"], ["FreqKHz", "Freq kHz"], ["Mode", "Mode"], ["RST", "RST sent"], ["RSTRcvd", "RST rcvd"], ["Nr", "Nr sent"]];
   for (const [col, field] of Object.entries(exchangeColumns)) if (label[field] || q[col]) rows.push([col, label[field] || col]);
   rows.push(["Operator", "Operator"]);
-  const value = (k) => (k === "Time" ? q.Time.slice(0, 19).replace("T", " ") : q[k]);
+  const value = (k) => (k === "Time" ? typed.Time.slice(0, 19).replace("T", " ") : typed[k]);
   const f = $("qsoForm");
-  f.innerHTML = `<h2 class="span2">QSO ${q.ID}</h2>` +
+  f.innerHTML = `<h2 class="span2">QSO ${q.ID}</h2>` + (note ? `<p class="span2">${esc(note)}</p>` : "") +
     rows.map(([k, l]) => `<label>${esc(l)}<input name="${k}" value="${esc(value(k))}"></label>`).join("") +
-    `<label class="check span2"><input type="checkbox" name="XQSO" ${q.XQSO ? "checked" : ""}> X-QSO (not counted)</label>` +
+    `<label class="check span2"><input type="checkbox" name="XQSO" ${typed.XQSO ? "checked" : ""}> X-QSO (not counted)</label>` +
     '<div class="span2 buttons"><button value="save" class="primary">Save</button><button value="cancel">Cancel</button>' +
     '<button type="button" id="qsoDelete" class="danger">Delete</button></div>';
   const dlg = $("qsoDlg");
@@ -395,7 +396,12 @@ function editQSO(q) {
       const t = new Date(out.Time.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(out.Time) ? "" : "Z"));
       if (isNaN(t)) throw new Error("time must be YYYY-MM-DD HH:MM:SS");
       out.Time = t.toISOString().replace(".000", "");
-      await api("PUT", "/api/qso/" + q.ID, out);
+      try {
+        await api("PUT", "/api/qso/" + q.ID, { ...out, Base: q });
+      } catch (e) {
+        if (!e.data || !e.data.now) throw e;
+        editQSO(e.data.now, out, e.message); // Save again replaces it
+      }
     } catch (e) { setStatus(e.message); }
   };
 }
