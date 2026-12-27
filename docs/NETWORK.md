@@ -260,7 +260,7 @@ copy of the log.
 | `spots.json` | beside `server.json` | the spots of the last 30 minutes, saved every minute and on exit, so a restarted server still has them for stations that connect |
 | `openlog-server.log` | beside `server.json` | log output of `openlog-server-desktop` |
 | `<log>.journal.jsonl` | beside the master log | first line `{epoch, seq}`, then one `{seq, guid, del}` per change, deletes included; `{clean}` at the end when it was closed in order |
-| `<log>.chat.jsonl` | beside the master log | the chat, one message per line |
+| `<log>.chat.jsonl` | beside the master log | the chat, one message per line of at most 1000 characters |
 | `<copy>.sync.json` | beside a station's copy | `epoch`, `client`, last `seq`, every QSO's `rev`, and the changes not yet acknowledged |
 
 The journal is a separate file and not a table in the log. The log stays

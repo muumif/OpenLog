@@ -16,6 +16,9 @@ const ChatExt = ".chat.jsonl"
 // when it joins.
 const chatKeep = 200
 
+// maxChatText is the most characters of a chat line; the rest is cut.
+const maxChatText = 1000
+
 // chatLog is the network chat: appended to a file beside the log, the
 // latest lines kept in memory.
 type chatLog struct {
@@ -25,12 +28,18 @@ type chatLog struct {
 
 func openChat(path string) (*chatLog, error) {
 	c := &chatLog{}
+	torn := false // the last line was cut short by a crash
 	if f, err := os.Open(path); err == nil {
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
+		rd := bufio.NewReader(f)
+		for {
+			line, err := rd.ReadBytes('\n') // of any length
 			var m network.ChatMsg
-			if json.Unmarshal(sc.Bytes(), &m) == nil {
+			if json.Unmarshal(line, &m) == nil {
 				c.keep(m)
+			}
+			if err != nil {
+				torn = len(line) > 0
+				break
 			}
 		}
 		f.Close()
@@ -40,6 +49,9 @@ func openChat(path string) (*chatLog, error) {
 		return nil, err
 	}
 	c.f = f
+	if torn {
+		f.WriteString("\n") // so that the next line stands alone
+	}
 	return c, nil
 }
 

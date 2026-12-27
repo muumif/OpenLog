@@ -987,3 +987,34 @@ func TestStopDuringHandshake(t *testing.T) {
 		t.Errorf("%d stations on a stopped server", n)
 	}
 }
+
+// TestLongChatLine: a long line is cut and hides no other, also in a chat
+// file written before lines were cut.
+func TestLongChatLine(t *testing.T) {
+	srv := newTestServer(t, "")
+	srv.SendChat("", "before")
+	srv.SendChat("", strings.Repeat("é", 70000))
+	if c := srv.Chat(); len([]rune(c[1].Text)) != maxChatText+1 {
+		t.Errorf("%d characters kept", len([]rune(c[1].Text)))
+	}
+	path := srv.Status().Log
+	f, err := os.OpenFile(path+ChatExt, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, `{"from":"RUN","text":"%s"}`+"\n"+`{"from":"RUN","te`, strings.Repeat("x", 100000)) // the last one torn
+	f.Close()
+	if err := srv.OpenLog(path); err != nil {
+		t.Fatal(err)
+	}
+	srv.SendChat("", "after")
+	for range 2 {
+		c := srv.Chat()
+		if len(c) != 4 || c[0].Text != "before" || c[3].Text != "after" {
+			t.Fatalf("%d chat lines", len(c))
+		}
+		if err := srv.OpenLog(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -639,6 +639,9 @@ func (s *Server) SendChat(to, text string) error {
 
 func (s *Server) chatFrom(m network.ChatMsg) error {
 	m.Time = time.Now().UTC()
+	if r := []rune(m.Text); len(r) > maxChatText {
+		m.Text = string(r[:maxChatText]) + "…"
+	}
 	s.mu.Lock()
 	if s.chat == nil {
 		s.mu.Unlock()
