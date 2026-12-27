@@ -67,15 +67,15 @@ async function check() {
   $("entryForm").classList.toggle("dupe", !!r.dupe); // the whole entry line goes red
   const parts = [];
   if (r.dupe) parts.push('<span class="dupe">DUPE</span>');
-  if (r.new_mults && r.new_mults.length) parts.push('<span class="mult">NEW MULT ' + r.new_mults.join(" ") + "</span>");
-  if (r.invalid) parts.push('<span class="dupe">' + r.invalid + "</span>");
-  if (r.country) parts.push(`${r.country} (${r.dxcc}) ${r.continent} CQ${r.cq_zone} ITU${r.itu_zone} · ${Math.round(r.bearing)}° · ${Math.round(r.distance_km)} km`);
+  if (r.new_mults && r.new_mults.length) parts.push('<span class="mult">NEW MULT ' + esc(r.new_mults.join(" ")) + "</span>");
+  if (r.invalid) parts.push('<span class="dupe">' + esc(r.invalid) + "</span>");
+  if (r.country) parts.push(`${esc(r.country)} (${esc(r.dxcc)}) ${esc(r.continent)} CQ${esc(r.cq_zone)} ITU${esc(r.itu_zone)} · ${Math.round(r.bearing)}° · ${Math.round(r.distance_km)} km`);
   if (state.contest.general && r.worked && r.last) {
     const times = r.worked > 1 ? r.worked + "×" : "once";
     parts.push(`<span class="worked">WORKED BEFORE ${times}, last ${r.last.time.slice(0, 16).replace("T", " ")} ${esc(r.last.band)} ${esc(r.last.mode)}</span>`);
   }
-  if (r.worked_on && r.worked_on.length) parts.push("worked: " + r.worked_on.join(", "));
-  if (r.warning) parts.push('<span class="dupe">' + r.warning + "</span>");
+  if (r.worked_on && r.worked_on.length) parts.push("worked: " + esc(r.worked_on.join(", ")));
+  if (r.warning) parts.push('<span class="dupe">' + esc(r.warning) + "</span>");
   $("info").innerHTML = parts.join(" · ");
   for (const [id, list] of [["partials", r.partials], ["nplus", r.n_plus_one], ["inlog", r.in_log]]) renderCalls(id, list, r.call_status);
   // prefill empty exchange fields
@@ -411,8 +411,8 @@ async function refreshSummary() {
   const t = $("summary");
   const head = ["", "QSO", "Dup", ...s.mult_names, "Pts", "Avg"];
   const row = (r) => [r.Key, r.QSOs, r.Dupes, ...r.Mults.map((m) => Math.round(m)), Math.round(r.Points), r.avg.toFixed(2)];
-  t.innerHTML = "<tr>" + head.map((h) => `<th>${h}</th>`).join("") + "</tr>" +
-    [...s.rows, s.total].map((r) => "<tr>" + row(r).map((v) => `<td>${v}</td>`).join("") + "</tr>").join("");
+  t.innerHTML = "<tr>" + head.map((h) => `<th>${esc(h)}</th>`).join("") + "</tr>" +
+    [...s.rows, s.total].map((r) => "<tr>" + row(r).map((v) => `<td>${esc(v)}</td>`).join("") + "</tr>").join("");
   $("score").textContent = "Score " + Math.round(s.score).toLocaleString();
 }
 
@@ -622,7 +622,7 @@ async function networkMenu() {
 
 async function refreshNetwork() {
   const st = await api("GET", "/api/network");
-  $("network").innerHTML = st.length ? "<table>" + st.map((s) => `<tr><td>${s.id}</td><td>${s.op}</td><td>${s.band}</td><td>${s.mode}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td></tr>`).join("") + "</table>" : "Not on a network server (join one from the desktop program)";
+  $("network").innerHTML = st.length ? "<table>" + st.map((s) => `<tr><td>${esc(s.id)}</td><td>${esc(s.op)}</td><td>${esc(s.band)}</td><td>${esc(s.mode)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${esc(s.qsos)}</td></tr>`).join("") + "</table>" : "Not on a network server (join one from the desktop program)";
 }
 
 // ---------- world map ----------
@@ -838,7 +838,7 @@ async function openMessages() {
   const f = $("msgForm");
   const input = (k) => `<input name="${k}" value="${esc(msgs[k])}">`;
   f.innerHTML = '<span></span><h3>CQ (Run)</h3><h3>S&amp;P</h3>' +
-    messageKeys.map(([k, name]) => `<b class="key">${name}</b>${input("CWMessage" + k)}${input("SP_CWMessage" + k)}`).join("") +
+    messageKeys.map(([k, name]) => `<b class="key">${esc(name)}</b>${input("CWMessage" + k)}${input("SP_CWMessage" + k)}`).join("") +
     '<span></span><button value="cancel">Cancel</button><button value="save" class="primary">Save</button>';
   $("msgDlg").showModal();
   $("msgDlg").onclose = async () => {
@@ -1311,10 +1311,10 @@ async function initLog() {
   $("logname").textContent = s.log;
   $("operator").value = s.operator || s.station.Call;
   $("fields").innerHTML = state.fields.map((f) =>
-    `<label>${f.label}<input id="f_${f.name}"${f.note ? ' class="note"' : ""} ${f.max_length ? `maxlength="${f.max_length}"` : ""}></label>`).join("");
-  $("mode").innerHTML = (s.contest.modes || ["CW", "SSB"]).map((m) => `<option>${m}</option>`).join("");
+    `<label>${esc(f.label)}<input id="f_${esc(f.name)}"${f.note ? ' class="note"' : ""} ${f.max_length ? `maxlength="${f.max_length}"` : ""}></label>`).join("");
+  $("mode").innerHTML = (s.contest.modes || ["CW", "SSB"]).map((m) => `<option>${esc(m)}</option>`).join("");
   if (s.freq) $("freq").value = s.freq.toFixed(1); // without a radio the band comes from here
-  $("bmBand").innerHTML = '<option value="">radio</option>' + (s.contest.bands || []).map((b) => `<option>${b}</option>`).join("");
+  $("bmBand").innerHTML = '<option value="">radio</option>' + (s.contest.bands || []).map((b) => `<option>${esc(b)}</option>`).join("");
   $("bmBand").onchange = () => { state.bmBand = $("bmBand").value; refreshBandmap(); };
   onMenu($("bandmap").closest("section"), bandmapMenu);
   onMenu($("mults").closest("section"), multsMenu);
