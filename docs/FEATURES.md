@@ -80,8 +80,8 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
 
 - **DX cluster** over telnet with a built-in node list (RBN, VE7CC,
   W3LPL …); skimmer SNR and WPM; self-spotting where the contest allows.
-- **Band map** with dupe and multiplier colours, aging, sorting and a mode
-  filter; Ctrl+Up / Ctrl+Down tunes to the next spot still to work.
+- **Band map** in sections by mode (CW, SSB, RTTY, digital), with dupe and
+  multiplier colours, aging, sorting and a mode filter; Ctrl+Up / Ctrl+Down tunes to the next spot still to work.
 - **Multi-op network** ([NETWORK.md](NETWORK.md)): a server program (with
   a window, or headless with a web admin page) keeps the master log, the
   serial numbers, the cluster feed and the chat. Stations find it on the

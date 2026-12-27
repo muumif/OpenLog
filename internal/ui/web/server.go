@@ -299,7 +299,7 @@ func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
 func (s *Server) mults(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.Session.WorkedMults()) }
 
 // bandmap lists the spots on ?band= (all bands without one) in the
-// order ?sort= names (cluster.SortBy: freq, time, mult, call, mode,
+// mode sections of the band map, each in the order ?sort= names (cluster.SortBy: freq, time, mult, call, mode,
 // spots; "age" is time).
 func (s *Server) bandmap(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -308,11 +308,14 @@ func (s *Server) bandmap(w http.ResponseWriter, r *http.Request) {
 		order = cluster.ByAge
 	}
 	if b := q.Get("band"); b != "" {
-		writeJSON(w, s.Station.BandMap.Band(b, order))
+		spots := s.Station.BandMap.Band(b, order)
+		cluster.GroupByMode(spots)
+		writeJSON(w, spots)
 		return
 	}
 	all := s.Station.BandMap.All()
 	cluster.Sort(all, order)
+	cluster.GroupByMode(all)
 	writeJSON(w, all)
 }
 

@@ -468,12 +468,23 @@ const multsMenu = () => [
   ["Close all", () => { multsOpen.clear(); refreshMults(); }],
 ];
 
+// spotSections are the band map's mode headings (cluster.SectionTitle).
+const spotSections = { CW: "CW", PH: "SSB", RY: "RTTY", DG: "Digital" };
+
 async function refreshBandmap() {
   const b = state.bmBand || (state.radio && state.radio.band) || (state.contest.bands || [])[0] || "20";
   const spots = await api("GET", "/api/bandmap?band=" + encodeURIComponent(b) + "&sort=" + encodeURIComponent(state.bmSort || ""));
   const el = $("bandmap");
   el.innerHTML = "";
-  for (const s of spots) {
+  let mode = null;
+  for (const s of spots || []) {
+    if (s.Mode !== mode) { // the spots come grouped by mode
+      mode = s.Mode;
+      const h = document.createElement("div");
+      h.className = "spotmode";
+      h.textContent = spotSections[mode] || "Other";
+      el.appendChild(h);
+    }
     const d = document.createElement("div");
     d.className = "spot s" + s.Status;
     d.textContent = `${s.FreqKHz.toFixed(1)}  ${s.Call.padEnd(10)}  ${s.Time.slice(11, 16)}  ${s.Spotter}`;

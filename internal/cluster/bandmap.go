@@ -233,6 +233,27 @@ func Sort(es []Entry, order SortBy) {
 	})
 }
 
+// GroupByMode puts sorted entries in the band map's mode sections (Modes'
+// order, unknown last), keeping their order within each.
+func GroupByMode(es []Entry) {
+	slices.SortStableFunc(es, func(a, b Entry) int { return modeRank(a.Mode) - modeRank(b.Mode) })
+}
+
+// SectionTitle is the heading of a mode group's section in the band map.
+func SectionTitle(mode string) string {
+	switch mode {
+	case ModeCW:
+		return "CW"
+	case ModePhone:
+		return "SSB"
+	case ModeRTTY:
+		return "RTTY"
+	case ModeDigital:
+		return "Digital"
+	}
+	return "Other"
+}
+
 // Band returns the entries on a band that the filter lets through.
 func (m *BandMap) Band(name string, order SortBy) []Entry {
 	m.mu.Lock()

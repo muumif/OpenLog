@@ -18,6 +18,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/cluster"
@@ -292,8 +293,22 @@ func testMenus(t *testing.T, u *UI) {
 	}
 	// A right-click on a row and below the rows opens the menu, the way
 	// the real driver routes it.
+	if len(bm.rows) != 3 || !strings.Contains(bm.rows[0].title, " CW ") || bm.rows[1].spot != 0 || bm.rows[2].spot != 1 {
+		t.Errorf("rows of two CW spots: %+v", bm.rows)
+	}
 	listPos := fyne.CurrentApp().Driver().AbsolutePositionForObject(bm.list)
-	for _, at := range []fyne.Position{listPos.AddXY(40, 10), listPos.AddXY(40, bm.list.Size().Height-10)} {
+	if r, ok := clickTarget(c, listPos.AddXY(40, 10)).(*spotRow); !ok || r.spot != -1 {
+		t.Error("the first row is not the CW heading")
+	} else { // a click on it does nothing
+		before := e.call.Text
+		r.Tapped(&fyne.PointEvent{})
+		if e.call.Text != before {
+			t.Errorf("a click on a heading put %q in the call field", e.call.Text)
+		}
+	}
+	// The first spot, under the heading.
+	firstSpot := listPos.AddXY(40, bm.list.CreateItem().MinSize().Height+theme.Padding()+10)
+	for _, at := range []fyne.Position{listPos.AddXY(40, 10), firstSpot, listPos.AddXY(40, bm.list.Size().Height-10)} {
 		tgt := clickTarget(c, at)
 		sec, ok := tgt.(fyne.SecondaryTappable)
 		if !ok {
@@ -308,7 +323,7 @@ func testMenus(t *testing.T, u *UI) {
 	}
 	// A click on a row still tunes to its spot.
 	e.call.SetText("")
-	if r, ok := clickTarget(c, listPos.AddXY(40, 10)).(*spotRow); !ok {
+	if r, ok := clickTarget(c, firstSpot).(*spotRow); !ok {
 		t.Error("a click on a row does not reach the row")
 	} else {
 		r.Tapped(&fyne.PointEvent{})
@@ -349,7 +364,7 @@ func testMenus(t *testing.T, u *UI) {
 		t.Errorf("by frequency: %v", calls())
 	}
 	sortItem("Callsign").Action()
-	if !sortItem("Callsign").Checked || sortItem("Frequency").Checked || !slices.Equal(calls(), []string{"DL1ABC", "JA1ZZZ", "OH2BH"}) {
+	if !sortItem("Callsign").Checked || sortItem("Frequency").Checked || !slices.Equal(calls(), []string{"DL1ABC", "OH2BH", "JA1ZZZ"}) {
 		t.Errorf("by callsign: %v", calls())
 	}
 	if got := u.Manager.Settings().Cluster.Sort; got != "call" {

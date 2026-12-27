@@ -406,8 +406,28 @@ type bandmapPanel struct {
 	list    *spotList
 	empty   *widget.Label
 	spots   []cluster.Entry
-	radio   string // band of radio 1 when a radio is connected
+	rows    []bandmapRow // what the list shows: the spots under their mode headings
+	radio   string       // band of radio 1 when a radio is connected
 	content fyne.CanvasObject
+}
+
+// bandmapRow is a row of the band map: a mode heading or a spot.
+type bandmapRow struct {
+	title string // the heading, "" for a spot
+	spot  int    // index in bandmapPanel.spots, -1 for a heading
+}
+
+// bandmapRows lists the spots, grouped by mode, with a heading before
+// each group.
+func bandmapRows(spots []cluster.Entry) []bandmapRow {
+	var rows []bandmapRow
+	for i, s := range spots {
+		if i == 0 || s.Mode != spots[i-1].Mode {
+			rows = append(rows, bandmapRow{title: "-------- " + cluster.SectionTitle(s.Mode) + " --------", spot: -1})
+		}
+		rows = append(rows, bandmapRow{spot: i})
+	}
+	return rows
 }
 
 // The band choices besides the contest bands.
@@ -422,13 +442,20 @@ func newBandmapPanel(v *logView) *bandmapPanel {
 	p.band = widget.NewSelect(bands, func(string) { p.refresh() })
 	p.band.Selected = currentBand
 	p.list = &spotList{p: p}
-	p.list.Length = func() int { return len(p.spots) }
+	p.list.Length = func() int { return len(p.rows) }
 	p.list.CreateItem = func() fyne.CanvasObject { return newSpotRow(p) }
 	p.list.UpdateItem = func(i widget.ListItemID, o fyne.CanvasObject) {
-		s := p.spots[i]
+		row := p.rows[i]
 		r := o.(*spotRow)
-		r.id = i
+		r.id, r.spot = i, row.spot
 		t := r.text
+		if row.spot < 0 {
+			t.Text, t.TextStyle.Bold = row.title, true
+			t.Color = theme.Color(theme.ColorNamePlaceHolder)
+			t.Refresh()
+			return
+		}
+		s := p.spots[row.spot]
 		t.Text = fmt.Sprintf("%8.1f  %-10s %s  %s", s.FreqKHz, s.Call, s.Time.UTC().Format("15:04"), s.Spotter)
 		t.TextStyle.Bold = s.Status == cluster.StatusMult
 		t.Color = spotColor(s.Status)
@@ -437,9 +464,11 @@ func newBandmapPanel(v *logView) *bandmapPanel {
 	p.list.ExtendBaseWidget(p.list)
 	// Selecting a spot tunes radio 1 and puts the call in the entry line.
 	p.list.OnSelected = func(i widget.ListItemID) {
-		s := p.spots[i]
+		row := p.rows[i]
 		p.list.UnselectAll()
-		v.tuneSpot(s)
+		if row.spot >= 0 {
+			v.tuneSpot(p.spots[row.spot])
+		}
 	}
 	p.empty = widget.NewLabel("")
 	p.empty.Wrapping = fyne.TextWrapWord
@@ -538,11 +567,13 @@ type spotList struct {
 func (l *spotList) TappedSecondary(ev *fyne.PointEvent) { l.p.showMenu(ev) }
 
 // spotRow is a band map row: a click selects it (tuning to the spot), a
-// right-click opens the band map menu with the spot's items.
+// right-click opens the band map menu with the spot's items. A mode
+// heading takes no click and opens the menu without them.
 type spotRow struct {
 	widget.BaseWidget
 	p    *bandmapPanel
-	id   widget.ListItemID
+	id   widget.ListItemID // the row
+	spot int               // its spot, -1 for a heading
 	text *canvas.Text
 }
 
@@ -557,7 +588,7 @@ func newSpotRow(p *bandmapPanel) *spotRow {
 func (r *spotRow) Tapped(*fyne.PointEvent) { r.p.list.Select(r.id) }
 
 // TappedSecondary opens the band map menu with the spot's items.
-func (r *spotRow) TappedSecondary(ev *fyne.PointEvent) { r.p.v.popMenu(r.p.fullMenu(r.id), ev) }
+func (r *spotRow) TappedSecondary(ev *fyne.PointEvent) { r.p.v.popMenu(r.p.fullMenu(r.spot), ev) }
 
 func (r *spotRow) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(r.text) }
 
@@ -636,6 +667,8 @@ func (p *bandmapPanel) refresh() {
 		p.spots = p.v.st.BandMap.Band(b, cluster.ByFrequency)
 	}
 	cluster.Sort(p.spots, p.v.u.Manager.BandMapSort())
+	cluster.GroupByMode(p.spots)
+	p.rows = bandmapRows(p.spots)
 	p.list.Refresh()
 	switch {
 	case len(p.spots) > 0:

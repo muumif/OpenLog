@@ -74,6 +74,8 @@ table.rate tr.group td { border-top: 1px solid var(--border); }
 .solar td.good { color: var(--mult); } .solar td.fair { color: var(--fair); } .solar td.poor { color: var(--dupe); } .solar td.closed { color: var(--muted); }
 .solar .foot { margin-top: 6px; font-size: 12px; }
 .spot { display: flex; gap: 8px; font-family: ui-monospace, monospace; cursor: pointer; }
+.spotmode { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.spotmode::before, .spotmode::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .spot.s1 { color: var(--mult); font-weight: 700; }
 .spot.s2 { color: var(--invalid); text-decoration: line-through; }
 .spot.s3 { color: var(--invalid); }
