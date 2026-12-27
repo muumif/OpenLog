@@ -31,6 +31,15 @@ func DialBroadcast(addr string) (*net.UDPConn, error) {
 	return net.DialUDP("udp", nil, ua)
 }
 
+// Close closes the sockets; packets sent later are dropped.
+func (b *Broadcaster) Close() {
+	for _, c := range []*net.UDPConn{b.Radio, b.Spots, b.QSOs, b.Direction} {
+		if c != nil {
+			c.Close()
+		}
+	}
+}
+
 func send(c *net.UDPConn, v any) error {
 	if c == nil {
 		return nil

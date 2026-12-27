@@ -338,7 +338,16 @@ func (st *Station) followQSOs() {
 	s := st.Session
 	ch := s.Events.Subscribe()
 	defer s.Events.Unsubscribe(ch)
-	for ev := range ch {
+	for {
+		var ev Event
+		select {
+		case <-st.ctx.Done():
+			return
+		case ev = <-ch:
+		}
+		if st.ctx.Err() != nil {
+			return // both were ready
+		}
 		switch ev.Type {
 		case EventQSO:
 			q := ev.Data.(*qso.QSO)
@@ -346,9 +355,6 @@ func (st *Station) followQSOs() {
 			st.BandMap.Refresh(time.Now().UTC())
 		case EventRescore:
 			st.BandMap.Refresh(time.Now().UTC())
-		}
-		if st.ctx.Err() != nil {
-			return
 		}
 	}
 }
@@ -732,4 +738,5 @@ func (st *Station) Close() {
 	if st.Rotator != nil {
 		st.Rotator.Close()
 	}
+	st.Broadcast.Close()
 }
