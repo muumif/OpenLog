@@ -23,10 +23,12 @@ In the test tables:
 
 | Radio | Read frequency | Set frequency | Read mode | Set mode | Send CW (CAT) | CW speed and stop (CAT) | PTT (CAT) | Read split |
 |---|---|---|---|---|---|---|---|---|
+| Icom IC-7600 | ✅ | ? | ✅ | ? | ? | ? | ? | ? |
 | Icom IC-9700 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ? |
 | Yaesu FTDX5000 | ✅ | ✅ | ✅ | ✅ | ? | – | ? | ? |
 
-No problems reported so far.
+- **Icom IC-7600 on Windows** (over its USB port): versions before
+  2.5.0-alpha2 never see it answer. Fixed in 2.5.0-alpha2.
 
 ## What each radio family can do
 
