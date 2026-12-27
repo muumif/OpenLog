@@ -72,21 +72,34 @@ async function checkUpdates() {
   $("checkUpdates").disabled = false;
 }
 
+// setHTML changes an element's content if it is different, so that a
+// refresh (whenever a station tunes) does not replace the buttons and
+// choices the operator is using.
+function setHTML(id, html) {
+  const el = $(id);
+  if (el.shownHTML === html) return false;
+  el.shownHTML = html;
+  el.innerHTML = html;
+  return true;
+}
+
 function renderStations(list) {
-  $("stations").innerHTML = "<tr><th>Station</th><th>Op</th><th>Band</th><th>Mode</th><th>kHz</th><th></th><th>QSOs</th><th>Address</th></tr>" +
+  setHTML("stations", "<tr><th>Station</th><th>Op</th><th>Band</th><th>Mode</th><th>kHz</th><th></th><th>QSOs</th><th>Address</th></tr>" +
     (list || []).map((s) => `<tr class="${s.online ? "" : "off"}"><td>${esc(s.id)}</td><td>${esc(s.op)}</td><td>${esc(s.band)}</td><td>${esc(s.mode)}</td>` +
-      `<td>${(s.freq_hz / 1000).toFixed(1)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td><td>${esc(s.addr)}</td></tr>`).join("");
+      `<td>${(s.freq_hz / 1000).toFixed(1)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td><td>${esc(s.addr)}</td></tr>`).join(""));
 }
 
 function renderClusters() {
   const cfgs = state.config.clusters || [], sts = state.clusters || [];
-  $("clusters").innerHTML = "<tr><th>Node</th><th>Login</th><th>State</th><th>Spots</th><th></th></tr>" +
+  setHTML("clusters", "<tr><th>Node</th><th>Login</th><th>State</th><th>Spots</th><th></th></tr>" +
     cfgs.map((c, i) => {
       const st = sts[i] || { state: "off" };
       return `<tr><td>${esc(c.node)}</td><td>${esc(c.login_call) || "log call"}</td><td class="${esc(st.state)}">${esc(st.state)}${st.error ? " — " + esc(st.error) : ""}</td>` +
         `<td>${st.spots || 0}</td><td><button data-toggle="${i}">${c.enabled ? "Disable" : "Enable"}</button> <button data-remove="${i}">Remove</button></td></tr>`;
-    }).join("");
-  $("cmdNode").innerHTML = '<option value="">first connected</option>' + cfgs.map((c) => `<option>${esc(c.node)}</option>`).join("");
+    }).join(""));
+  const picked = $("cmdNode").value;
+  if (setHTML("cmdNode", '<option value="">first connected</option>' + cfgs.map((c) => `<option>${esc(c.node)}</option>`).join("")) &&
+    cfgs.some((c) => c.node === picked)) $("cmdNode").value = picked;
 }
 
 // renderSpotModes fills the Clusters settings menu: a check box per
@@ -100,7 +113,9 @@ function renderSpotModes() {
 }
 
 function renderChat(list) {
-  $("chat").textContent = (list || []).map((m) => `${m.time.slice(11, 16)} ${m.from}${m.to ? "→" + m.to : ""}: ${m.text}`).join("\n");
+  const text = (list || []).map((m) => `${m.time.slice(11, 16)} ${m.from}${m.to ? "→" + m.to : ""}: ${m.text}`).join("\n");
+  if (text === $("chat").textContent) return; // leave it where it is scrolled
+  $("chat").textContent = text;
   $("chat").scrollTop = 1e9;
 }
 
