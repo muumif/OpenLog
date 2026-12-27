@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/cluster"
-	"github.com/muumif/openlog/internal/fsutil"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/qso"
 )
@@ -31,61 +29,6 @@ func SyncPath(logPath string) string { return logPath + SyncExt }
 func IsNetworkLog(logPath string) bool {
 	_, err := os.Stat(SyncPath(logPath))
 	return err == nil
-}
-
-// syncState is what a station remembers about its copy of the server's
-// log. Ordering comes only from the server's sequence numbers, never
-// from clocks: Revs holds the revision (server seq) each QSO is based
-// on, LastSeq the last change seen. See docs/NETWORK.md.
-type syncState struct {
-	Addr  string `json:"addr"`  // server host:port
-	Name  string `json:"name"`  // server name, for display
-	Epoch string `json:"epoch"` // the server log this copies
-	// Client identifies this copy to the server. It stays when the
-	// station ID changes, so the server lists the station once.
-	Client  string           `json:"client"`
-	LastSeq int64            `json:"last_seq"` // 0: never caught up (full digest)
-	Revs    map[string]int64 `json:"revs"`     // GUID → revision
-	// Pending are local changes the server has not acknowledged:
-	// GUID → opPut or opDel.
-	Pending map[string]string `json:"pending"`
-}
-
-const (
-	opPut = "put"
-	opDel = "del"
-)
-
-func loadSyncState(path string) (syncState, error) {
-	var ss syncState
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ss, err
-	}
-	if err := json.Unmarshal(b, &ss); err != nil {
-		return ss, fmt.Errorf("%s: %w", path, err)
-	}
-	if ss.Revs == nil {
-		ss.Revs = map[string]int64{}
-	}
-	if ss.Pending == nil {
-		ss.Pending = map[string]string{}
-	}
-	if ss.Client == "" {
-		ss.Client = newClientID()
-	}
-	return ss, nil
-}
-
-// newClientID makes the random ID of a station's copy of a server log.
-func newClientID() string { return network.NewNonce()[:16] }
-
-func saveSyncState(path string, ss syncState) error {
-	b, err := json.Marshal(ss)
-	if err != nil {
-		return err
-	}
-	return fsutil.WriteFile(path, b, 0o644)
 }
 
 // Network link states (NetStatus.State).
@@ -126,7 +69,7 @@ type NetLink struct {
 	hello    network.Hello
 
 	mu        sync.Mutex
-	ss        syncState
+	ss        *syncState
 	conn      *network.Conn
 	caughtUp  bool            // the catch-up after connecting has been applied
 	inflight  map[string]bool // GUIDs sent, waiting for the ack
@@ -141,6 +84,7 @@ type NetLink struct {
 	saveTimer *time.Timer
 	retry     *time.Timer // sends refused changes again; nil when none are
 	syncRetry *time.Timer // asks for the server's changes again (syncFailedLocked)
+	closed    bool        // Close was called
 	unstored  bool        // part of the running catch-up could not be stored
 	lastInfo  network.StationInfo
 	reserved  map[string]int   // serial number reserved per Session.SerialKey
@@ -155,7 +99,7 @@ type NetLink struct {
 const maxChat = 500
 
 // startNetLink starts the link of a networked log.
-func startNetLink(st *Station, ss syncState, h network.Hello) *NetLink {
+func startNetLink(st *Station, ss *syncState, h network.Hello) *NetLink {
 	ctx, cancel := context.WithCancel(st.ctx)
 	nl := &NetLink{st: st, s: st.Session, syncPath: SyncPath(st.Session.Store.Path()), hello: h, ss: ss,
 		inflight: map[string]bool{}, again: map[string]bool{}, online: true,
@@ -184,6 +128,7 @@ func (nl *NetLink) Close() {
 	if nl.syncRetry != nil {
 		nl.syncRetry.Stop()
 	}
+	nl.closed = true
 	nl.saveLocked()
 	nl.mu.Unlock()
 }
@@ -191,7 +136,7 @@ func (nl *NetLink) Close() {
 // setAddr changes where the server is reached, from the next connect on.
 func (nl *NetLink) setAddr(addr string) {
 	nl.mu.Lock()
-	nl.ss.Addr = addr
+	nl.ss.Addr, nl.ss.all = addr, true
 	nl.mu.Unlock()
 }
 
@@ -479,7 +424,9 @@ func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message
 		nl.mu.Unlock()
 		return errWrongLog
 	}
-	nl.ss.Epoch, nl.ss.Name = w.Server.Epoch, w.Server.Name
+	if nl.ss.Epoch != w.Server.Epoch || nl.ss.Name != w.Server.Name {
+		nl.ss.Epoch, nl.ss.Name, nl.ss.all = w.Server.Epoch, w.Server.Name, true
+	}
 	nl.status.Server = w.Server.Name
 	nl.conn, nl.caughtUp = c, false
 	nl.chat = w.Chat
@@ -643,7 +590,7 @@ func (nl *NetLink) catchUp(m network.Message) {
 	}
 	for _, g := range m.Want {
 		if _, ok := nl.ss.Pending[g]; !ok {
-			nl.ss.Pending[g] = opPut
+			nl.ss.setPending(g, opPut)
 		}
 	}
 	// A QSO the server has never confirmed (logged just before a
@@ -651,7 +598,7 @@ func (nl *NetLink) catchUp(m network.Message) {
 	for _, g := range nl.s.GUIDs() {
 		if _, known := nl.ss.Revs[g]; !known {
 			if _, ok := nl.ss.Pending[g]; !ok {
-				nl.ss.Pending[g] = opPut
+				nl.ss.setPending(g, opPut)
 			}
 		}
 	}
@@ -710,11 +657,7 @@ func (nl *NetLink) applyChangesLocked(cs []network.Change) bool {
 		}
 	}
 	for g, r := range revs {
-		if r == 0 {
-			delete(nl.ss.Revs, g)
-		} else {
-			nl.ss.Revs[g] = r
-		}
+		nl.ss.setRev(g, r)
 	}
 	return true
 }
@@ -772,15 +715,15 @@ func (nl *NetLink) ack(m network.Message) {
 	op := nl.ss.Pending[g]
 	delete(nl.inflight, g)
 	if op == opDel {
-		delete(nl.ss.Revs, g)
+		nl.ss.setRev(g, 0)
 	} else if m.Rev > 0 {
-		nl.ss.Revs[g] = m.Rev
+		nl.ss.setRev(g, m.Rev)
 	}
 	if nl.again[g] {
 		delete(nl.again, g)
 		nl.sendPendingLocked(g)
 	} else {
-		delete(nl.ss.Pending, g)
+		nl.ss.setPending(g, "")
 	}
 	nl.scheduleSaveLocked()
 }
@@ -834,7 +777,7 @@ func (nl *NetLink) conflict(m network.Message) {
 	g := m.GUID
 	delete(nl.inflight, g)
 	delete(nl.again, g)
-	delete(nl.ss.Pending, g)
+	nl.ss.setPending(g, "")
 	var mine *qso.QSO
 	if q, ok := nl.s.QSOByGUID(g); ok {
 		mine = &q
@@ -851,7 +794,7 @@ func (nl *NetLink) conflict(m network.Message) {
 			nl.ss.LastSeq = 0
 			nl.syncFailedLocked()
 		} else if m.Change.Del {
-			nl.ss.Revs[g] = m.Rev // a re-applied edit brings it back
+			nl.ss.setRev(g, m.Rev) // a re-applied edit brings it back
 		}
 	}
 	if call == "" && mine != nil {
@@ -923,11 +866,11 @@ func (nl *NetLink) localChange(c LocalChange) {
 	nl.mu.Lock()
 	defer nl.mu.Unlock()
 	for _, q := range c.Put {
-		nl.ss.Pending[q.GUID] = opPut
+		nl.ss.setPending(q.GUID, opPut)
 		nl.sendPendingLocked(q.GUID)
 	}
 	for _, g := range c.Del {
-		nl.ss.Pending[g] = opDel
+		nl.ss.setPending(g, opDel)
 		nl.sendPendingLocked(g)
 	}
 	nl.saveLocked() // at once: a local change must survive a crash
@@ -948,7 +891,7 @@ func (nl *NetLink) sendPendingLocked(g string) {
 	if nl.ss.Pending[g] == opPut {
 		q, ok := nl.s.QSOByGUID(g)
 		if !ok {
-			nl.ss.Pending[g] = opDel // deleted since
+			nl.ss.setPending(g, opDel) // deleted since
 		} else {
 			m = network.Message{Kind: network.KindPut, GUID: g, QSO: network.ToWire(&q), BaseRev: nl.ss.Revs[g]}
 		}
@@ -974,7 +917,11 @@ func (nl *NetLink) scheduleSaveLocked() {
 }
 
 func (nl *NetLink) saveLocked() {
-	if err := saveSyncState(nl.syncPath, nl.ss); err != nil {
+	save := nl.ss.save
+	if nl.closed { // also for a save that was already on its way
+		save = nl.ss.finish
+	}
+	if err := save(nl.syncPath); err != nil {
 		log.Printf("network: saving %s: %v", nl.syncPath, err)
 	}
 }

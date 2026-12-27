@@ -285,6 +285,7 @@ copy of the log.
 | `<log>.chat.jsonl` | beside the master log | the chat, one message per line of at most 1000 characters |
 | `<log>_auto_<time>.opl` | the backup folder, or beside the master log | automatic backups, made when the log changed: the newest 24 are kept, and the last of each hour before; other files, such as copies made by hand, are never deleted |
 | `<copy>.sync.json` | beside a station's copy | `epoch`, `client`, last `seq`, every QSO's `rev`, and the changes not yet acknowledged |
+| `<copy>.sync.jsonl` | beside a station's copy, while it is open | what changed in `.sync.json` since it was written, a line per save: `{gen, last_seq, set: [{guid, rev, pending}]}`. Lines whose `gen` is not that of `.sync.json` are out of date. It is folded into `.sync.json` every 1000 lines and when the log is closed |
 
 The journal is a separate file and not a table in the log. The log stays
 in the SQLite format shared with `.dxn`/`.dxl`. When a log is opened, its
