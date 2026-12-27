@@ -87,44 +87,53 @@ const passwordAccount = "server-password"
 // LoadConfig reads the configuration, returning the defaults when the
 // file is missing.
 func LoadConfig(path string) (Config, error) {
-	c := DefaultConfig()
+	c, _, err := loadConfig(path)
+	return c, err
+}
+
+// loadConfig is LoadConfig; inFile reports that the password stays in the
+// file, because the credential store does not take it.
+func loadConfig(path string) (c Config, inFile bool, err error) {
+	c = DefaultConfig()
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return c, nil
+		return c, false, nil
 	}
 	if err != nil {
-		return c, err
+		return c, false, err
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
-		return c, err
+		return c, false, err
 	}
 	if c.Password != "" {
 		// Written where no credential store was available, or by hand:
 		// move it there when there is one now.
-		if Secrets.Set(passwordAccount, c.Password) == nil {
-			writeConfig(path, c, false)
+		if Secrets.Set(passwordAccount, c.Password) != nil {
+			return c, true, nil
 		}
-		return c, nil
+		writeConfig(path, c, false)
+		return c, false, nil
 	}
 	pw, err := Secrets.Get(passwordAccount)
 	if err != nil && !errors.Is(err, secret.ErrNotFound) {
 		log.Printf("server password: %v", err)
 	}
 	c.Password = pw
-	return c, nil
+	return c, false, nil
 }
 
-// SaveConfig writes the configuration, the password to the credential
-// store (to the file only when that refuses it).
-func SaveConfig(path string, c Config) error {
-	inFile := false
-	if c.Password == "" {
+// storePassword puts the password in the credential store; inFile reports
+// that the store refused it, so it goes in the configuration file. The
+// store may wait for the operator to unlock it: never call this with the
+// server's lock held.
+func storePassword(path, password string) (inFile bool) {
+	if password == "" {
 		Secrets.Delete(passwordAccount)
-	} else if err := Secrets.Set(passwordAccount, c.Password); err != nil {
+	} else if err := Secrets.Set(passwordAccount, password); err != nil {
 		log.Printf("server password kept in %s: the credential store is not available: %v", path, err)
-		inFile = true
+		return true
 	}
-	return writeConfig(path, c, inFile)
+	return false
 }
 
 func writeConfig(path string, c Config, withPassword bool) error {

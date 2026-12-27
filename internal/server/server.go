@@ -61,6 +61,11 @@ type Server struct {
 	data    *app.Data
 	opening sync.Mutex // one log is opened at a time
 
+	// saving orders the writes of the configuration. It is taken before
+	// mu, never while holding it: the credential store can be slow.
+	saving   sync.Mutex
+	pwInFile bool // the credential store does not take the password
+
 	// mu guards everything below. Each accepted change gets its seq,
 	// is stored and is queued to every station while mu is held, so
 	// every station sees changes in seq order.
@@ -108,11 +113,11 @@ type client struct {
 // New makes a server with the configuration in cfgPath and the
 // reference data (contest definitions, country files).
 func New(cfgPath string, data *app.Data) (*Server, error) {
-	cfg, err := LoadConfig(cfgPath)
+	cfg, inFile, err := loadConfig(cfgPath)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", cfgPath, err)
 	}
-	s := &Server{cfgPath: cfgPath, data: data, cfg: cfg, clients: map[*client]bool{}, known: map[string]network.StationInfo{},
+	s := &Server{cfgPath: cfgPath, data: data, cfg: cfg, pwInFile: inFile, clients: map[*client]bool{}, known: map[string]network.StationInfo{},
 		clientOf: map[string]string{}, discoveryAddr: fmt.Sprintf(":%d", network.DiscoveryPort)}
 	s.clusters = newClusterSet(s)
 	s.clusters.loadSpots(s.spotsPath())
@@ -137,13 +142,18 @@ func (s *Server) Config() Config {
 // match.
 func (s *Server) SetConfig(c Config) error {
 	c.HideSpotModes = cluster.CleanModes(c.HideSpotModes)
+	s.saving.Lock()
 	s.mu.Lock()
 	old := s.cfg
 	c.Log = old.Log // OpenLog / CreateLog change it
 	s.cfg = c
-	err := SaveConfig(s.cfgPath, c)
 	running := s.running
 	s.mu.Unlock()
+	if c.Password != old.Password {
+		s.pwInFile = storePassword(s.cfgPath, c.Password)
+	}
+	err := writeConfig(s.cfgPath, c, s.pwInFile)
+	s.saving.Unlock()
 	if err != nil {
 		return err
 	}
@@ -270,9 +280,11 @@ func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 	s.ses, s.jr, s.chat, s.ctx, s.cancel = ses, jr, chat, ctx, cancel
 	s.numbers = nil
 	s.cfg.Log = path
-	cfg := s.cfg
 	s.mu.Unlock()
-	if err := SaveConfig(s.cfgPath, cfg); err != nil {
+	s.saving.Lock()
+	err = writeConfig(s.cfgPath, s.Config(), s.pwInFile)
+	s.saving.Unlock()
+	if err != nil {
 		log.Printf("saving %s: %v", s.cfgPath, err)
 	}
 	go s.housekeeping(ctx)

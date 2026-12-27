@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/muumif/openlog/internal/fsutil"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/scoring"
+	"github.com/muumif/openlog/internal/secret"
 )
 
 var (
@@ -1016,5 +1019,59 @@ func TestLongChatLine(t *testing.T) {
 		if err := srv.OpenLog(path); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// heldStore is a credential store that waits for the operator.
+type heldStore struct {
+	secret.Store
+	asked, answer chan struct{}
+	sets          atomic.Int32
+}
+
+func (h *heldStore) Set(account, value string) error {
+	h.sets.Add(1)
+	h.asked <- struct{}{}
+	<-h.answer
+	return errors.New("refused")
+}
+
+// TestPasswordStoreDoesNotBlock: while the credential store waits, the
+// server goes on; it is asked only when the password changes.
+func TestPasswordStoreDoesNotBlock(t *testing.T) {
+	srv := newTestServer(t, "")
+	held := &heldStore{Store: Secrets, asked: make(chan struct{}, 1), answer: make(chan struct{})}
+	old := Secrets
+	Secrets = held
+	defer func() { Secrets = old }()
+
+	srv.Stop() // a changed password restarts a running server
+	cfg := srv.Config()
+	cfg.Password = "secret"
+	done := make(chan error)
+	go func() { done <- srv.SetConfig(cfg) }()
+	<-held.asked
+	status := make(chan Status, 1)
+	go func() { status <- srv.Status() }()
+	select {
+	case <-status:
+	case <-time.After(5 * time.Second):
+		t.Error("the server waits for the credential store")
+	}
+	close(held.answer)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// The store refused it: it is in the file, and stays there.
+	cfg.Name = "Renamed"
+	if err := srv.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if n := held.sets.Load(); n != 1 {
+		t.Errorf("the store was asked %d times for one change", n)
+	}
+	b, _ := os.ReadFile(srv.cfgPath)
+	if !strings.Contains(string(b), `"password": "secret"`) || !strings.Contains(string(b), "Renamed") {
+		t.Errorf("configuration file: %s", b)
 	}
 }
