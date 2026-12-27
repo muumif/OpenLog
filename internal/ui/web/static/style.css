@@ -91,6 +91,11 @@ dialog form.msggrid { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
 form.msggrid .key { font-family: ui-monospace, monospace; }
 form.msggrid h3 { margin: 0; }
 .subtle { color: var(--muted); font-weight: normal; }
+.partners { font-family: ui-monospace, monospace; margin: 2px 0 6px; }
+.partners .p { color: var(--accent); font-weight: 700; }
+.partners .stn, .partners .none { color: var(--muted); margin-left: 1.2em; margin-right: .5em; }
+.partners .none { margin-left: 0; }
+.partners b { font-weight: 700; }
 header .subtle { color: var(--header-text); opacity: .7; }
 nav.menu { display: flex; gap: 6px; align-items: center; }
 nav.menu button, nav.menu select { font-size: 12px; }

@@ -87,8 +87,11 @@ type NetLink struct {
 	closed    bool        // Close was called
 	unstored  bool        // part of the running catch-up could not be stored
 	lastInfo  network.StationInfo
-	reserved  map[string]int   // serial number reserved per Session.SerialKey
-	asked     map[string]int64 // serial key → request id waiting for the server
+	typed     string            // the call being typed here, for the partners (Typing)
+	typedSent string            // what the server has of it
+	partnered map[string]string // the call being typed at each partner station
+	reserved  map[string]int    // serial number reserved per Session.SerialKey
+	asked     map[string]int64  // serial key → request id waiting for the server
 	reqID     int64
 	wake      chan struct{}
 	cancel    context.CancelFunc
@@ -327,9 +330,11 @@ func (nl *NetLink) run(ctx context.Context) {
 			clear(nl.again)
 			clear(nl.reserved) // numbers reserved but not logged are skipped
 			clear(nl.asked)
+			nl.partnered = nil // what the partners type is not heard while away
 			nl.mu.Unlock()
 			if ctx.Err() == nil {
 				nl.st.followRadio(nl.hello.Station, nil)
+				nl.publish(network.Message{Kind: network.KindTyping})
 			}
 		}
 		if refusedForGood(err) {
@@ -435,6 +440,8 @@ func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message
 	nl.chat = w.Chat
 	nl.stations = w.Stations
 	nl.lastInfo = network.StationInfo{}
+	nl.typedSent = "" // a new link: the server knows nothing typed here yet
+	nl.partnered = map[string]string{}
 	if nl.digest {
 		nl.digest, nl.ss.LastSeq = false, 0
 	}
@@ -492,8 +499,10 @@ const maxBatch = 100
 func (nl *NetLink) keepAlive(ctx context.Context, c *network.Conn) {
 	ping := time.NewTicker(network.PingInterval)
 	info := time.NewTicker(500 * time.Millisecond)
+	typing := time.NewTicker(typingEvery)
 	defer ping.Stop()
 	defer info.Stop()
+	defer typing.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -505,8 +514,65 @@ func (nl *NetLink) keepAlive(ctx context.Context, c *network.Conn) {
 			c.Send(network.Message{Kind: network.KindPing})
 		case <-info.C:
 			nl.sendInfo(c)
+		case <-typing.C:
+			nl.sendTyping(c)
 		}
 	}
+}
+
+// typingEvery is how often the call being typed is passed on when it
+// changed: often enough to look live at the partner, without a message
+// per key.
+const typingEvery = 150 * time.Millisecond
+
+// Typing sets the call being typed here, which the partner stations see
+// (network.Partners). It goes out within typingEvery, the latest only.
+func (nl *NetLink) Typing(call string) {
+	call = strings.ToUpper(strings.TrimSpace(call))
+	if r := []rune(call); len(r) > network.MaxTyped {
+		call = string(r[:network.MaxTyped])
+	}
+	nl.mu.Lock()
+	nl.typed = call
+	nl.mu.Unlock()
+}
+
+// sendTyping passes on the call being typed when it changed.
+func (nl *NetLink) sendTyping(c *network.Conn) {
+	nl.mu.Lock()
+	typed, changed := nl.typed, nl.typed != nl.typedSent
+	nl.typedSent = typed
+	nl.mu.Unlock()
+	if changed {
+		c.Send(network.Message{Kind: network.KindTyping, Text: typed})
+	}
+}
+
+// PartnerCall is a partner station and the call being typed there.
+type PartnerCall struct {
+	Station string `json:"station"`
+	Call    string `json:"call"`
+	Online  bool   `json:"online"`
+}
+
+// Partners lists the partner stations (network.Partners) with the call
+// each is typing, sorted by station ID; none when the server paired this
+// station with no other.
+func (nl *NetLink) Partners() []PartnerCall {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	var out []PartnerCall
+	for _, id := range network.Partners(nl.hello.Station, nl.stations) {
+		p := PartnerCall{Station: id}
+		if i := slices.IndexFunc(nl.stations, func(s network.StationInfo) bool { return s.ID == id }); i >= 0 {
+			p.Online = nl.conn != nil && nl.stations[i].Online
+		}
+		if p.Online {
+			p.Call = nl.partnered[id]
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // sendInfo reports band, mode, frequency and operator when they changed.
@@ -572,6 +638,13 @@ func (nl *NetLink) handle(m network.Message) {
 		nl.refused(m)
 	case network.KindHeader:
 		nl.applyHeader(m.Header)
+	case network.KindTyping:
+		nl.mu.Lock()
+		if nl.partnered != nil {
+			nl.partnered[m.Station] = m.Text
+		}
+		nl.mu.Unlock()
+		nl.publish(m)
 	case network.KindStations:
 		nl.mu.Lock()
 		nl.stations = m.Stations

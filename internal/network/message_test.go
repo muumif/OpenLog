@@ -36,3 +36,30 @@ func TestWireNote(t *testing.T) {
 		t.Errorf("empty note sent: %s", b)
 	}
 }
+
+// TestPartners checks who sees a station's typing: the station whose
+// radio it follows and those following its radio, nobody else.
+func TestPartners(t *testing.T) {
+	list := []StationInfo{
+		{ID: "RUN1"},
+		{ID: "RUN2", RadioFrom: "RUN1"},
+		{ID: "MULT", RadioFrom: "RUN1"},
+		{ID: "SPOT", RadioFrom: "MULT"},
+		{ID: "ALONE"},
+	}
+	for _, tc := range []struct {
+		self string
+		want string
+	}{
+		{"RUN1", "MULT RUN2"},
+		{"RUN2", "RUN1"},
+		{"MULT", "RUN1 SPOT"},
+		{"SPOT", "MULT"},
+		{"ALONE", ""},
+		{"GONE", ""},
+	} {
+		if got := strings.Join(Partners(tc.self, list), " "); got != tc.want {
+			t.Errorf("Partners(%s) = %q, want %q", tc.self, got, tc.want)
+		}
+	}
+}

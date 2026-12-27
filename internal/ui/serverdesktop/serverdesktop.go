@@ -505,7 +505,7 @@ func (u *UI) refreshClusterLines() {
 func (u *UI) stationsTab() fyne.CanvasObject {
 	u.stations = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
 	head := widget.NewLabelWithStyle("Radio pairing", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	hint := widget.NewLabel("A station without a radio follows another's frequency and mode.")
+	hint := widget.NewLabel("Paired stations see each other's call as it is typed; a station without a radio follows the other's frequency and mode.")
 	hint.Importance = widget.LowImportance
 	u.pairs = container.NewVBox()
 	u.pairStation, u.pairFrom = widget.NewSelectEntry(nil), widget.NewSelectEntry(nil)

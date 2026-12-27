@@ -78,6 +78,8 @@ func New(s *app.Session, st *app.Station) *Server {
 		"GET /api/network/link":        srv.networkLink,
 		"POST /api/network/online":     srv.networkOnline,
 		"POST /api/network/resync":     srv.networkResync,
+		"POST /api/network/typing":     srv.networkTyping,
+		"GET /api/network/partners":    srv.networkPartners,
 		"POST /api/lookup":             srv.lookup,
 		"POST /api/rate-call":          srv.rateCall,
 		"GET /api/station":             srv.getStation,
@@ -529,6 +531,27 @@ func (s *Server) networkResync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// networkTyping passes the call being typed to the partner stations.
+func (s *Server) networkTyping(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Call string `json:"call"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	s.Station.Typing(req.Call)
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// networkPartners lists the partner stations and what each is typing.
+func (s *Server) networkPartners(w http.ResponseWriter, r *http.Request) {
+	p := s.Station.Partners()
+	if p == nil {
+		p = []app.PartnerCall{}
+	}
+	writeJSON(w, p)
 }
 
 func (s *Server) networkStations(w http.ResponseWriter, r *http.Request) {

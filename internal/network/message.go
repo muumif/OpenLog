@@ -10,6 +10,7 @@ package network
 import (
 	"math"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/muumif/openlog/internal/qso"
@@ -66,6 +67,7 @@ const (
 	KindClusterCmd  Kind = "cluster_cmd"  // C→S: Node, Text
 	KindNumberReq   Kind = "nr_req"       // C→S: Band, Mode, ReqID
 	KindNumber      Kind = "nr"           // S→C: ReqID, Nr
+	KindTyping      Kind = "typing"       // C→S: Text (the call being typed); S→C to its partners: Station, Text
 	KindPing        Kind = "ping"
 	KindPong        Kind = "pong"
 )
@@ -167,6 +169,27 @@ type StationInfo struct {
 	// RadioFrom is the station whose radio this one follows (frequency
 	// and mode), "" for none. Set by the server.
 	RadioFrom string `json:"radio_from,omitempty"`
+}
+
+// MaxTyped bounds the call being typed that is passed to partners.
+const MaxTyped = 20
+
+// Partners are the stations paired with self, either way: the one whose
+// radio it follows and those that follow its radio. They see each other's
+// call as it is typed. The list is sorted.
+func Partners(self string, list []StationInfo) []string {
+	var out []string
+	for _, in := range list {
+		if in.ID == self {
+			if in.RadioFrom != "" && !slices.Contains(out, in.RadioFrom) {
+				out = append(out, in.RadioFrom)
+			}
+		} else if in.RadioFrom == self && !slices.Contains(out, in.ID) {
+			out = append(out, in.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Spot is a DX spot passed between server and stations.

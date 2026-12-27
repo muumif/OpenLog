@@ -106,7 +106,16 @@ shows RUN1's frequency and mode in its entry line and logs with them.
 - Several stations can follow the same one. The pairs are kept in
   `server.json`; a station need not be connected to be paired.
 
-RUN2 needs version 2.5 or later; RUN1 can be older.
+Paired stations are **partners**, both ways: RUN1 and RUN2 each see the
+call the other is typing, on a line `P: RUN2 W1AW` between the log and
+the entry line. A station with several partners shows them all. Only the
+call field is shared, as it is typed, and an emptied field clears it at
+the partner. A QSO being edited in the entry line is not passed on. A
+station that has its own radio keeps it, so pairing two stations with
+radios only makes them partners.
+
+RUN2 needs version 2.5 or later; RUN1 can be older. Seeing each other's
+call needs 2.5 or later on the server and on both stations.
 
 ## Ports
 
@@ -273,6 +282,8 @@ S → C  cluster_line {node, text}    the server's cluster output
 C → S  cluster_cmd  {node, text}    a command for one cluster ("" is the first connected one but the RBN)
 C → S  nr_req      {band, mode, req}
 S → C  nr          {req, nr}
+C → S  typing      {text}           the call field as it changes, at most every 150 ms, the latest only
+S → C  typing      {stn, text}      to that station's partners only; also each partner's on connecting
 ```
 
 Frequencies travel as whole Hz (`freq_hz`), never as floats. Every end

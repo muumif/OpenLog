@@ -38,6 +38,36 @@ func (s *Server) PairRadio(station, from string) error {
 	return s.SetConfig(cfg)
 }
 
+// partnersLocked are the stations paired with id either way, the rule of
+// network.Partners: they see each other's call as it is typed.
+func (s *Server) partnersLocked(id string) map[string]bool {
+	out := map[string]bool{}
+	if from := s.cfg.RadioFrom[id]; from != "" {
+		out[from] = true
+	}
+	for st, from := range s.cfg.RadioFrom {
+		if from == id {
+			out[st] = true
+		}
+	}
+	return out
+}
+
+// cleanTyped tidies a call being typed before it is passed on: upper
+// case, printable, at most network.MaxTyped characters.
+func cleanTyped(s string) string {
+	s = strings.ToUpper(strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)))
+	if r := []rune(s); len(r) > network.MaxTyped {
+		s = string(r[:network.MaxTyped])
+	}
+	return s
+}
+
 // cleanPairs checks Config.RadioFrom and returns it with upper-case
 // station IDs and without empty pairs.
 func cleanPairs(in map[string]string) (map[string]string, error) {

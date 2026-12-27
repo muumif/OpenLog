@@ -160,3 +160,68 @@ func TestPairRadioChecks(t *testing.T) {
 		t.Errorf("saved %v", cfg.RadioFrom)
 	}
 }
+
+// partners is what a station's P: line shows, e.g. "RUN1=W1AW".
+func (st *station) partners() string {
+	_, s := st.m.Current()
+	var out []string
+	for _, p := range s.Partners() {
+		call := p.Call
+		if !p.Online {
+			call = "offline"
+		}
+		out = append(out, p.Station+"="+call)
+	}
+	return strings.Join(out, " ")
+}
+
+func (st *station) typing(call string) {
+	_, s := st.m.Current()
+	s.Typing(call)
+}
+
+// TestPartnersSeeTyping pairs RUN2 with RUN1: each sees the call the
+// other is typing, an unpaired station sees nothing, a station joining
+// later is told the call already typed, and a partner gone is offline.
+func TestPartnersSeeTyping(t *testing.T) {
+	srv := newTestServer(t, "")
+	run1 := join(t, srv, "RUN1", "")
+	run2 := join(t, srv, "RUN2", "")
+	mult := join(t, srv, "MULT", "")
+	if got := run1.partners(); got != "" {
+		t.Fatalf("not paired yet, but RUN1 has partners %q", got)
+	}
+	if err := srv.PairRadio("run2", "run1"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "RUN1 paired", func() bool { return run1.partners() == "RUN2=" })
+	waitFor(t, "RUN2 paired", func() bool { return run2.partners() == "RUN1=" })
+
+	run2.typing("dl1")
+	waitFor(t, "RUN2's call at RUN1", func() bool { return run1.partners() == "RUN2=DL1" })
+	run1.typing("w1aw")
+	waitFor(t, "RUN1's call at RUN2", func() bool { return run2.partners() == "RUN1=W1AW" })
+	run2.typing("")
+	waitFor(t, "RUN2's call cleared", func() bool { return run1.partners() == "RUN2=" })
+	if got := mult.partners(); got != "" {
+		t.Errorf("MULT is not paired, but has partners %q", got)
+	}
+
+	run2.m.Close()
+	waitFor(t, "RUN2 offline at RUN1", func() bool { return run1.partners() == "RUN2=offline" })
+	late := join(t, srv, "RUN2", "")
+	waitFor(t, "RUN1's call at the new RUN2", func() bool { return late.partners() == "RUN1=W1AW" })
+}
+
+func TestCleanTyped(t *testing.T) {
+	for in, want := range map[string]string{
+		" dl1abc ":                  "DL1ABC",
+		"w1\x00a\nw":                "W1AW",
+		"":                          "",
+		"abcdefghijklmnopqrstuvwxy": "ABCDEFGHIJKLMNOPQRST",
+	} {
+		if got := cleanTyped(in); got != want {
+			t.Errorf("cleanTyped(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

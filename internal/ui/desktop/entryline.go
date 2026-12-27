@@ -177,6 +177,11 @@ func newEntryLine(v *logView) *entryLine {
 		if text == "" {
 			l.exchSent, l.sent = false, nil
 		}
+		if l.editing == nil { // a QSO being edited is no call being typed
+			v.st.Typing(text)
+		} else {
+			v.st.Typing("")
+		}
 		if text != "" && v.repeating {
 			v.setRepeat(false) // typing a call stops the CQ loop
 		}

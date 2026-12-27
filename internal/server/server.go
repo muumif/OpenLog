@@ -112,6 +112,9 @@ type client struct {
 	addr string
 	live bool // caught up: receives every change
 	info network.StationInfo
+	// typed is the call being typed at the station, which its partners
+	// see (network.Partners).
+	typed string
 }
 
 // New makes a server with the configuration in cfgPath and the
@@ -677,6 +680,12 @@ func (s *Server) handshake(c *network.Conn) (*client, error) {
 	w := network.Message{Kind: network.KindWelcome, Server: &info, Header: s.ses.Header(), Chat: s.chat.recentFor(id),
 		Stations: s.stationsLocked()}
 	c.Send(w)
+	partners := s.partnersLocked(id)
+	for o := range s.clients { // what its partners are typing now
+		if partners[o.id] && o.typed != "" {
+			c.Send(network.Message{Kind: network.KindTyping, Station: o.id, Text: o.typed})
+		}
+	}
 	s.mu.Unlock()
 	s.stationsChanged()
 	return cl, nil
@@ -818,6 +827,19 @@ func (s *Server) handle(cl *client, m network.Message) {
 			s.mu.Unlock()
 			s.stationsChanged()
 		}
+	case network.KindTyping:
+		s.mu.Lock()
+		if s.clients[cl] {
+			cl.typed = cleanTyped(m.Text)
+			out := network.Message{Kind: network.KindTyping, Station: cl.id, Text: cl.typed}
+			partners := s.partnersLocked(cl.id)
+			for o := range s.clients {
+				if partners[o.id] {
+					o.c.Send(out)
+				}
+			}
+		}
+		s.mu.Unlock()
 	case network.KindChat:
 		for _, c := range m.Chat {
 			c.From = cl.id

@@ -40,6 +40,7 @@ type logView struct {
 
 	entry              *entryLine
 	log                *logTable
+	partner            *partnerLine // what the partner stations are typing
 	partials, nplusone *checkPanel
 	summary            *summaryPanel
 	rate               *ratePanel
@@ -108,6 +109,7 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.worldMap = newWorldMapPanel(v)
 	v.solar = newSolarPanel(v)
 	v.recorder = newRecorderPanel(v)
+	v.partner = newPartnerLine(v)
 
 	// The main window: toolbar, the log with the entry line as its last
 	// row fixed in the background, movable windows above it (check
@@ -116,7 +118,7 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	// bottom left; the area above it is free for the windows.
 	gap := func(h float32) fyne.CanvasObject { return container.New(&fixedHeight{h}) }
 	logBlock := container.New(layout.NewCustomPaddedLayout(0, 4, 14, 14),
-		container.NewVBox(v.log.content, gap(6), widget.NewSeparator(), gap(4), v.entry.content))
+		container.NewVBox(v.log.content, gap(6), widget.NewSeparator(), v.partner.text, gap(4), v.entry.content))
 	v.logArea = container.NewBorder(nil, container.NewHBox(logBlock), nil, nil, layout.NewSpacer())
 	v.wm = newWindowManager(v, v.logArea)
 	// Ids after the title keep layouts saved by earlier versions in place.
@@ -315,6 +317,9 @@ func (v *logView) handle(ev app.Event) {
 				v.entry.setStatus(c.From + ": " + c.Text)
 			}
 		}
+		if m.Kind == network.KindTyping || m.Kind == network.KindStations {
+			v.later("partner", v.partner.refresh)
+		}
 		v.later("network", v.network.refresh)
 	case app.EventWarning:
 		v.entry.setStatus(fmt.Sprint(ev.Data))
@@ -355,6 +360,7 @@ func (v *logView) refreshAll() {
 	v.mults.refresh()
 	v.bandmap.refresh()
 	v.network.refresh()
+	v.partner.refresh()
 	v.stats.refresh()
 	v.updateBandChange(time.Now())
 	v.updateContestClock(time.Now())

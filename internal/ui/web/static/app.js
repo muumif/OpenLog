@@ -682,6 +682,28 @@ async function networkMenu() {
     "-", settings];
 }
 
+// refreshPartners shows above the entry line what the partner stations
+// (paired by the network server) are typing: "P: RUN2 W1AW".
+async function refreshPartners() {
+  const list = await api("GET", "/api/network/partners").catch(() => []);
+  const el = $("partners");
+  el.hidden = !list.length;
+  el.innerHTML = '<span class="p">P:</span>' + list.map((p) => `<span class="stn">${esc(p.station)}</span>` +
+    (!p.online ? '<i class="none">offline</i>' : p.call ? `<b>${esc(p.call)}</b>` : '<span class="none">—</span>')).join("");
+}
+
+// The call being typed goes to the partner stations whenever it changes,
+// also when the page clears it after logging; the server side passes on
+// only the latest.
+let typedSent = "";
+setInterval(() => {
+  if ($("logView").hidden) return;
+  const call = $("call").value.trim().toUpperCase();
+  if (call === typedSent) return;
+  typedSent = call;
+  api("POST", "/api/network/typing", { call }).catch(() => {});
+}, 150);
+
 async function refreshNetwork() {
   const st = await api("GET", "/api/network");
   $("network").innerHTML = st.length ? "<table>" + st.map((s) => `<tr><td>${esc(s.id)}</td><td>${esc(s.op)}</td><td>${esc(s.band)}</td><td>${esc(s.mode)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${esc(s.qsos)}</td></tr>`).join("") + "</table>" : "Not on a network server (join one from the desktop program)";
@@ -864,7 +886,7 @@ function setupWorldMap() {
   window.addEventListener("resize", worldMapLater);
 }
 
-function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshWorldMap(); refreshBandChange(); refreshContestClock(); }
+function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshPartners(); refreshWorldMap(); refreshBandChange(); refreshContestClock(); }
 
 // ---------- dialogs ----------
 
@@ -955,7 +977,11 @@ function connectEvents() {
       case "spot": bandmapLater(); break;
       case "ownspot": worldMapLater(); break;
       case "cluster_line": addClusterLine(ev.data); break;
-      case "network": if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`); refreshNetwork(); break;
+      case "network":
+        if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`);
+        if (ev.data.k === "typing" || ev.data.k === "stations") refreshPartners();
+        if (ev.data.k !== "typing") refreshNetwork(); // the Network window has nothing of what is typed
+        break;
       case "warning": setStatus(ev.data); break;
       case "recorder": refreshRecorder(); break;
       case "cw": showCW(ev.data); break;

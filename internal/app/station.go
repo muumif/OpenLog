@@ -654,6 +654,23 @@ func (st *Station) entryFreq(e Entry) Entry {
 	return e
 }
 
+// Typing passes the call being typed in the entry line to the partner
+// stations (multi-op; network.Partners); without a network it does nothing.
+func (st *Station) Typing(call string) {
+	if st.Net != nil {
+		st.Net.Typing(call)
+	}
+}
+
+// Partners lists the partner stations and what each is typing; none
+// without a network or a pairing.
+func (st *Station) Partners() []PartnerCall {
+	if st.Net == nil {
+		return nil
+	}
+	return st.Net.Partners()
+}
+
 // followed is the radio of the station this one is paired with, or nil.
 func (st *Station) followed() *RadioStatus {
 	st.mu.Lock()
