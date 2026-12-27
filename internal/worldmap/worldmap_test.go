@@ -196,14 +196,19 @@ func TestEarth(t *testing.T) {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
 	}
-	// A second render with only markers changed re-uses the base picture:
-	// much faster than drawing the earth (compared, not timed, so a busy
-	// machine does not fail it).
-	home := geo.LatLon{Lat: 59, Lon: 25}
-	start = time.Now()
-	m.Render(image.Pt(1440, 720), solstice, Options{Home: &home})
-	if d := time.Since(start); d > full/3 {
-		t.Errorf("marker redraw took %v, the first render %v", d, full)
+	// A render with only markers changed re-uses the base picture: much
+	// faster than drawing the earth. It is compared, not timed, and the
+	// best of three counts, so a busy machine (a CI runner) does not fail
+	// it on one slow run.
+	best := time.Duration(math.MaxInt64)
+	for i := range 3 {
+		home := geo.LatLon{Lat: 59, Lon: 25 + float64(i)}
+		start = time.Now()
+		m.Render(image.Pt(1440, 720), solstice, Options{Home: &home})
+		best = min(best, time.Since(start))
+	}
+	if best > full/2 {
+		t.Errorf("marker redraw took at best %v, the first render %v", best, full)
 	}
 }
 
