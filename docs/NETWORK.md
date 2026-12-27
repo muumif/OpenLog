@@ -178,6 +178,11 @@ change as pending, warns its operator and sends it again after 3 s.
 Sending a change again is always safe. Stations older than this message
 ignore it and send the change again when they next connect.
 
+A journal that was closed in order ends with a `clean` line. Without it
+(a crash, a power cut) the server skips 1000 sequence numbers when it
+opens the log: should the disk have lost the journal's last lines, no
+number a station has already seen is used again.
+
 ### Catching up
 
 ```
@@ -254,7 +259,7 @@ copy of the log.
 | `server.json` | user config `openlog/` | server configuration (no password) |
 | `spots.json` | beside `server.json` | the spots of the last 30 minutes, saved every minute and on exit, so a restarted server still has them for stations that connect |
 | `openlog-server.log` | beside `server.json` | log output of `openlog-server-desktop` |
-| `<log>.journal.jsonl` | beside the master log | first line `{epoch}`, then one `{seq, guid, del}` per change, deletes included |
+| `<log>.journal.jsonl` | beside the master log | first line `{epoch, seq}`, then one `{seq, guid, del}` per change, deletes included; `{clean}` at the end when it was closed in order |
 | `<log>.chat.jsonl` | beside the master log | the chat, one message per line |
 | `<copy>.sync.json` | beside a station's copy | `epoch`, `client`, last `seq`, every QSO's `rev`, and the changes not yet acknowledged |
 

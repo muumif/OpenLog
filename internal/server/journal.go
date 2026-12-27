@@ -26,8 +26,11 @@ type rev struct {
 	Del bool   `json:"del,omitempty"`
 }
 
-// journalLine is one line of the journal: the first holds only Epoch.
+// journalLine is one line of the journal: the first holds Epoch and the
+// highest seq used so far; Clean is the last line of a journal that was
+// closed in order.
 type journalLine struct {
+	Clean bool   `json:"clean,omitempty"`
 	Epoch string `json:"epoch,omitempty"`
 	GUID  string `json:"guid,omitempty"`
 	rev
@@ -45,7 +48,14 @@ type journal struct {
 	epoch string
 	seq   int64
 	revs  map[string]rev
+	torn  bool // the last write failed and may have left half a line
 }
+
+// seqJump is how far the seq skips ahead when the journal was not closed
+// in order (a crash, a power cut). Should its last lines be missing, the
+// stations have seen seqs it does not know of, and would take new
+// changes with the same seqs for old ones.
+const seqJump = 1000
 
 // newEpoch makes a random log identity.
 func newEpoch() string {
@@ -64,13 +74,19 @@ func openJournal(path string, guids []string) (j *journal, toDelete []string, er
 	if b, err := os.ReadFile(path); err == nil {
 		sc := bufio.NewScanner(bytes.NewReader(b))
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
+		clean := false
 		for sc.Scan() {
 			var l journalLine
+			clean = false
 			if json.Unmarshal(sc.Bytes(), &l) != nil {
 				continue // a line cut short by a crash
 			}
+			if l.Clean {
+				clean = true
+				continue
+			}
 			if l.Epoch != "" {
-				j.epoch = l.Epoch
+				j.epoch, j.seq = l.Epoch, max(j.seq, l.Seq)
 				continue
 			}
 			if l.GUID == "" {
@@ -78,6 +94,9 @@ func openJournal(path string, guids []string) (j *journal, toDelete []string, er
 			}
 			j.revs[l.GUID] = l.rev
 			j.seq = max(j.seq, l.Seq)
+		}
+		if !clean {
+			j.seq += seqJump
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
@@ -113,7 +132,7 @@ func openJournal(path string, guids []string) (j *journal, toDelete []string, er
 // compact rewrites the file with the epoch and one line per QSO.
 func (j *journal) compact() error {
 	var buf bytes.Buffer
-	b, _ := json.Marshal(journalLine{Epoch: j.epoch})
+	b, _ := json.Marshal(journalLine{Epoch: j.epoch, rev: rev{Seq: j.seq}})
 	buf.Write(append(b, '\n'))
 	for _, g := range j.sorted(0) {
 		b, _ := json.Marshal(journalLine{GUID: g, rev: j.revs[g]})
@@ -122,17 +141,31 @@ func (j *journal) compact() error {
 	return fsutil.WriteFile(j.path, buf.Bytes(), 0o644)
 }
 
-// add records a change and returns its seq. The line is written before
-// the change is stored in the log or acknowledged.
+// add records a change and returns its seq. The line is on the disk
+// before the change is acknowledged.
 func (j *journal) add(guid, by string, del bool) (int64, error) {
 	r := rev{Seq: j.seq + 1, By: by, Del: del}
 	b, _ := json.Marshal(journalLine{GUID: guid, rev: r})
-	if _, err := j.f.Write(append(b, '\n')); err != nil {
+	if err := j.write(b); err != nil {
 		return 0, fmt.Errorf("journal: %w", err)
 	}
 	j.seq = r.Seq
 	j.revs[guid] = r
 	return r.Seq, nil
+}
+
+// write appends a line and puts it on the disk.
+func (j *journal) write(line []byte) error {
+	b := append(line, '\n')
+	if j.torn {
+		b = append([]byte{'\n'}, b...) // so that half a line spoils only itself
+	}
+	_, err := j.f.Write(b)
+	if err == nil {
+		err = j.f.Sync()
+	}
+	j.torn = err != nil
+	return err
 }
 
 // sorted lists the GUIDs changed after seq, oldest change first.
@@ -151,7 +184,8 @@ func (j *journal) close() error {
 	if j.f == nil {
 		return nil
 	}
-	return j.f.Close()
+	b, _ := json.Marshal(journalLine{Clean: true})
+	return errors.Join(j.write(b), j.f.Close())
 }
 
 func splitHostPort(addr string) (string, int, error) {

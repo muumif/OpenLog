@@ -807,3 +807,76 @@ func TestJournalWriteFails(t *testing.T) {
 	srv.mu.Unlock()
 	sameEverywhere(t, srv, a, b)
 }
+
+// TestJournalTailLost: the disk lost the journal's last lines in a power
+// cut. The stations have seen those seqs; they must still take the
+// changes that follow.
+func TestJournalTailLost(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a, b)
+	for i := range 4 {
+		q := a.ses().QSOs()[0]
+		q.Rcvd = fmt.Sprint(10 + i)
+		if err := a.ses().Update(q); err != nil {
+			t.Fatal(err)
+		}
+		sameEverywhere(t, srv, a, b)
+	}
+	path := srv.Status().Log
+	srv.Stop()
+	srv.closeLog()
+	j, err := os.ReadFile(path + JournalExt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitAfter(string(j), "\n")
+	if err := os.WriteFile(path+JournalExt, []byte(lines[0]+lines[1]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.OpenLog(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	a.waitOnline(t)
+	b.waitOnline(t)
+	logQSO(t, b, "SM5XY", "2")
+	sameEverywhere(t, srv, a, b)
+
+	// The skipped seqs stay skipped after a restart without changes.
+	seq := srv.Status().Seq
+	for range 2 {
+		if err := srv.OpenLog(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := srv.Status().Seq; got != seq {
+		t.Errorf("seq %d after clean restarts, was %d", got, seq)
+	}
+}
+
+// TestJournalTornLine: half a line left by a failed write spoils no other.
+func TestJournalTornLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "j")
+	j, _, err := openJournal(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.f.WriteString(`{"guid":"half`)
+	j.torn = true
+	if _, err := j.add("B", "RUN", false); err != nil {
+		t.Fatal(err)
+	}
+	j.close()
+	j, _, err = openJournal(path, []string{"B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.close()
+	if r := j.revs["B"]; len(j.revs) != 1 || r.Seq != 1 || j.seq != 1 {
+		t.Errorf("revs %v, seq %d", j.revs, j.seq)
+	}
+}
