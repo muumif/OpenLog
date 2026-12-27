@@ -39,13 +39,19 @@ func main() {
 }
 
 // logToFile also writes log output beside the configuration: a program
-// started from the Finder or Start menu has no terminal.
+// started from the Finder or Start menu has no terminal. The log of the
+// previous run is kept as openlog-server.old.log: after a crash it says
+// what happened.
 func logToFile(cfgPath string) {
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "openlog-server.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	path := filepath.Join(dir, "openlog-server.log")
+	if err := os.Rename(path, filepath.Join(dir, "openlog-server.old.log")); err != nil && !os.IsNotExist(err) {
+		defer log.Printf("keeping the previous log: %v", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		return
 	}
