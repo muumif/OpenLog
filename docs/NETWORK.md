@@ -203,6 +203,10 @@ is shorter), oldest first, the latest of each call on each band. The
 station's band map therefore starts full, and spots age by their own
 time. The station receives later spots live.
 
+A station that cannot store the server's changes (its log file is locked,
+the disk full) warns its operator and does not count them as received: it
+asks for them again after 3 s, from the last one it stored.
+
 A catch-up of more than 20,000 changes comes in several `catchup`
 messages, all but the last with `more` set, so that none exceeds the
 line limit. Should the link drop in between, the station starts over

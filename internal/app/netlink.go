@@ -139,6 +139,8 @@ type NetLink struct {
 	digest    bool // send a full digest on the next connect (SYNCALL)
 	saveTimer *time.Timer
 	retry     *time.Timer // sends refused changes again; nil when none are
+	syncRetry *time.Timer // asks for the server's changes again (syncFailedLocked)
+	unstored  bool        // part of the running catch-up could not be stored
 	lastInfo  network.StationInfo
 	reserved  map[string]int   // serial number reserved per Session.SerialKey
 	asked     map[string]int64 // serial key → request id waiting for the server
@@ -177,6 +179,9 @@ func (nl *NetLink) Close() {
 	}
 	if nl.retry != nil {
 		nl.retry.Stop()
+	}
+	if nl.syncRetry != nil {
+		nl.syncRetry.Stop()
 	}
 	nl.saveLocked()
 	nl.mu.Unlock()
@@ -347,7 +352,11 @@ func (nl *NetLink) run(ctx context.Context) {
 			err = nl.serve(ctx, c, w)
 			c.Close()
 			nl.mu.Lock()
-			nl.conn, nl.caughtUp = nil, false
+			nl.conn, nl.caughtUp, nl.unstored = nil, false, false
+			if nl.syncRetry != nil {
+				nl.syncRetry.Stop()
+				nl.syncRetry = nil
+			}
 			clear(nl.inflight)
 			clear(nl.again)
 			clear(nl.reserved) // numbers reserved but not logged are skipped
@@ -397,13 +406,10 @@ func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message
 	nl.chat = w.Chat
 	nl.stations = w.Stations
 	nl.lastInfo = network.StationInfo{}
-	var err error
-	if nl.digest || nl.ss.LastSeq == 0 {
-		nl.digest = false
-		err = nl.sendDigestLocked()
-	} else {
-		err = c.Send(network.Message{Kind: network.KindResume, Epoch: nl.ss.Epoch, Seq: nl.ss.LastSeq})
+	if nl.digest {
+		nl.digest, nl.ss.LastSeq = false, 0
 	}
+	err := nl.resumeLocked()
 	nl.mu.Unlock()
 	if err != nil {
 		return err
@@ -468,8 +474,10 @@ func (nl *NetLink) sendInfo(c *network.Conn) {
 	}
 }
 
+// sendDigestLocked asks for a full comparison. LastSeq is 0 until it is
+// done, so that one cut short is done again on the next connect.
 func (nl *NetLink) sendDigestLocked() error {
-	nl.caughtUp = false
+	nl.caughtUp, nl.ss.LastSeq = false, 0
 	var revs []network.RevOf
 	for _, g := range nl.s.GUIDs() {
 		revs = append(revs, network.RevOf{GUID: g, Rev: nl.ss.Revs[g]})
@@ -542,8 +550,15 @@ func (nl *NetLink) handle(m network.Message) {
 // station's own pending changes.
 func (nl *NetLink) catchUp(m network.Message) {
 	nl.mu.Lock()
-	nl.applyChangesLocked(m.Changes)
+	if !nl.unstored && !nl.applyChangesLocked(m.Changes) {
+		nl.unstored = true
+	}
 	if m.More { // a long catch-up: the rest comes in the next messages
+		nl.mu.Unlock()
+		return
+	}
+	if nl.unstored {
+		nl.syncFailedLocked()
 		nl.mu.Unlock()
 		return
 	}
@@ -589,44 +604,81 @@ func (nl *NetLink) addSpots(spots []network.Spot) {
 
 // applyChangesLocked applies server changes, skipping QSOs with a local
 // change still pending: the server answers that change with a conflict
-// (carrying its version) or accepts it.
-func (nl *NetLink) applyChangesLocked(cs []network.Change) {
+// (carrying its version) or accepts it. When they cannot be stored it
+// reports false, and nothing is noted as received.
+func (nl *NetLink) applyChangesLocked(cs []network.Change) bool {
 	var put []*qso.QSO
 	var del []string
+	revs := map[string]int64{}
 	for _, c := range cs {
 		if _, pending := nl.ss.Pending[c.GUID]; pending {
 			continue
 		}
 		if c.Del {
 			del = append(del, c.GUID)
-			delete(nl.ss.Revs, c.GUID)
+			revs[c.GUID] = 0
 			continue
 		}
 		if c.QSO != nil {
 			put = append(put, c.QSO.QSO())
-			nl.ss.Revs[c.GUID] = c.Seq
+			revs[c.GUID] = c.Seq
 		}
 	}
 	if len(put)+len(del) > 0 {
 		if err := nl.s.ApplyRemote(put, del); err != nil {
-			nl.warn("applying the server's changes: " + err.Error())
+			nl.warn("the server's changes could not be stored here, trying again: " + err.Error())
+			return false
 		}
 	}
+	for g, r := range revs {
+		if r == 0 {
+			delete(nl.ss.Revs, g)
+		} else {
+			nl.ss.Revs[g] = r
+		}
+	}
+	return true
 }
 
-// seqLocked advances LastSeq; a gap (a change missed) asks for a resume.
-// It reports whether seq is the next one.
+// syncFailedLocked has the server's changes sent again in a while, from
+// the last one stored: this log could not take them (its file is locked,
+// the disk full). Changes that arrive meanwhile are left for then.
+func (nl *NetLink) syncFailedLocked() {
+	nl.caughtUp = false
+	if nl.syncRetry != nil {
+		return
+	}
+	nl.syncRetry = time.AfterFunc(refusedRetry, func() {
+		nl.mu.Lock()
+		defer nl.mu.Unlock()
+		nl.syncRetry, nl.unstored = nil, false
+		if nl.conn != nil && !nl.caughtUp {
+			nl.resumeLocked()
+		}
+	})
+}
+
+// resumeLocked asks for the changes after the last one stored, or for a
+// full comparison when that is not known.
+func (nl *NetLink) resumeLocked() error {
+	if nl.ss.LastSeq == 0 {
+		return nl.sendDigestLocked()
+	}
+	return nl.conn.Send(network.Message{Kind: network.KindResume, Epoch: nl.ss.Epoch, Seq: nl.ss.LastSeq})
+}
+
+// seqLocked reports whether seq is the next change; a gap (a change
+// missed) asks for a resume.
 func (nl *NetLink) seqLocked(seq int64) bool {
 	switch {
 	case seq <= nl.ss.LastSeq:
 		return false // seen already
 	case seq == nl.ss.LastSeq+1:
-		nl.ss.LastSeq = seq
 		return true
 	}
 	if nl.caughtUp && nl.conn != nil {
 		nl.caughtUp = false // ignore changes until the catch-up
-		nl.conn.Send(network.Message{Kind: network.KindResume, Epoch: nl.ss.Epoch, Seq: nl.ss.LastSeq})
+		nl.resumeLocked()
 	}
 	return false
 }
@@ -635,8 +687,8 @@ func (nl *NetLink) ack(m network.Message) {
 	nl.mu.Lock()
 	defer nl.mu.Unlock()
 	g := m.GUID
-	if m.Seq > 0 && nl.caughtUp {
-		nl.seqLocked(m.Seq)
+	if m.Seq > 0 && nl.caughtUp && nl.seqLocked(m.Seq) {
+		nl.ss.LastSeq = m.Seq
 	}
 	op := nl.ss.Pending[g]
 	delete(nl.inflight, g)
@@ -689,8 +741,12 @@ func (nl *NetLink) change(c network.Change) {
 		nl.mu.Unlock()
 		return
 	}
-	nl.applyChangesLocked([]network.Change{c})
-	nl.scheduleSaveLocked()
+	if nl.applyChangesLocked([]network.Change{c}) {
+		nl.ss.LastSeq = c.Seq
+		nl.scheduleSaveLocked()
+	} else {
+		nl.syncFailedLocked()
+	}
 	nl.mu.Unlock()
 }
 
@@ -710,8 +766,12 @@ func (nl *NetLink) conflict(m network.Message) {
 		if m.Change.QSO != nil {
 			call = m.Change.QSO.Call
 		}
-		nl.applyChangesLocked([]network.Change{*m.Change})
-		if m.Change.Del {
+		if !nl.applyChangesLocked([]network.Change{*m.Change}) {
+			// It may be older than LastSeq: only a full comparison brings
+			// it again.
+			nl.ss.LastSeq = 0
+			nl.syncFailedLocked()
+		} else if m.Change.Del {
 			nl.ss.Revs[g] = m.Rev // a re-applied edit brings it back
 		}
 	}

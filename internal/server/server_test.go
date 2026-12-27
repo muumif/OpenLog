@@ -736,9 +736,11 @@ func TestSpotModeFilter(t *testing.T) {
 }
 
 // lockLog locks the master log as another program would.
-func lockLog(t *testing.T, srv *Server) (unlock func()) {
+func lockLog(t *testing.T, srv *Server) (unlock func()) { return lockFile(t, srv.Status().Log) }
+
+func lockFile(t *testing.T, path string) (unlock func()) {
 	t.Helper()
-	db, err := sql.Open("sqlite", srv.Status().Log)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1168,5 +1170,36 @@ func TestCloseWhileUploading(t *testing.T) {
 		if n := srv.Status().QSOs; n != 0 {
 			t.Errorf("%d QSOs of the old log in the new one", n)
 		}
+	}
+}
+
+// TestStationCannotStore: changes that arrive while the station's own log
+// cannot be written come again when it can: new QSOs, edits and deletes.
+func TestStationCannotStore(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	logQSO(t, a, "DL1ABC", "1")
+	logQSO(t, a, "OH2AB", "2")
+	sameEverywhere(t, srv, a, b)
+	warned := b.ses().Events.Subscribe()
+	unlock := lockFile(t, b.ses().Store.Path())
+	qs := a.ses().QSOs()
+	qs[0].Rcvd = "777"
+	if err := a.ses().Update(qs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ses().Delete(qs[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	logQSO(t, a, "G4XYZ", "3")
+	for ev := range warned {
+		if ev.Type == app.EventWarning {
+			break
+		}
+	}
+	unlock()
+	sameEverywhere(t, srv, a, b)
+	if got := sortedCalls(calls(b.ses())); got != "DL1ABC/777 G4XYZ/3" {
+		t.Errorf("B has %q", got)
 	}
 }
