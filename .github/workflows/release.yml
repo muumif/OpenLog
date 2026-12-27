@@ -1,6 +1,7 @@
-# Builds the OpenLog installers: Windows (.exe, NSIS), macOS on Apple
-# silicon (.dmg) and Debian/Ubuntu (.deb). Each carries the logger and
-# the multi-op network server.
+# Builds the OpenLog installers: Windows (.exe, NSIS, and a portable .zip
+# that needs no installing), macOS on Apple silicon (.dmg) and
+# Debian/Ubuntu (.deb). Each carries the logger and the multi-op network
+# server.
 #
 # Pushing a tag vMAJOR.MINOR.PATCH that matches version.Number
 # (internal/version/version.go) publishes them as a GitHub release, which
@@ -56,7 +57,7 @@ jobs:
         run: go run ./cmd/openlog validate
 
   windows:
-    name: Windows installer
+    name: Windows installer and portable zip
     needs: test
     runs-on: windows-latest
     defaults:
@@ -79,12 +80,27 @@ jobs:
             choco install mingw -y --no-progress
             "C:\ProgramData\mingw64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           }
-      - name: Build installer
-        run: ./scripts/build-windows.sh
+      - name: Build installer and portable zip
+        run: ZIP=1 ./scripts/build-windows.sh
+      - name: Unpack the portable zip and run it
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "portable"
+          Expand-Archive (Get-Item build/*-portable.zip) $dir
+          $app = (Get-Item "$dir/openlog-*").FullName
+          foreach ($exe in "openlog.exe", "openlog-server.exe") {
+            & "$app/$exe" version
+            if ($LASTEXITCODE -ne 0) { throw "$exe failed" }
+          }
+          foreach ($exe in "openlog-desktop.exe", "openlog-server-desktop.exe") {
+            if (-not (Test-Path "$app/$exe")) { throw "$exe is missing" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: build/*-setup.exe
+          path: |
+            build/*-setup.exe
+            build/*-portable.zip
           if-no-files-found: error
 
   macos:

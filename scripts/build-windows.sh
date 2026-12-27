@@ -10,7 +10,9 @@
 # windres (Fyne needs cgo) and NSIS's makensis on PATH. The release
 # workflow (.github/workflows/release.yml) does. VERSION defaults to
 # version.Number (scripts/version.sh). NOINSTALLER=1 stops after the
-# programs in build/openlog-VERSION-windows-amd64.
+# programs in build/openlog-VERSION-windows-amd64. ZIP=1 also makes the
+# portable build/OpenLog-VERSION-windows-amd64-portable.zip: that folder,
+# to unpack anywhere and run without installing.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -96,6 +98,16 @@ sed 's/$/\r/' LICENSE > "$OUT/LICENSE.txt"
 go run ./scripts/mklicenses -o "$WORK/licenses.txt" ./cmd/openlog-desktop ./cmd/openlog ./cmd/openlog-server ./cmd/openlog-server-desktop
 sed 's/$/\r/' "$WORK/licenses.txt" > "$OUT/THIRD_PARTY_LICENSES.txt"
 echo "built $OUT"
+
+if [ "${ZIP:-}" = 1 ]; then
+	PORTABLE="build/OpenLog-$VERSION-windows-$ARCH-portable.zip"
+	echo "making portable zip"
+	rm -f "$PORTABLE"
+	# Windows' own tar (bsdtar) writes zip files; Git Bash has no zip, and
+	# its GNU tar can't.
+	"$(cygpath -S)/tar.exe" -a -c -f "$PORTABLE" -C build "$(basename "$OUT")"
+	echo "built $PORTABLE"
+fi
 
 [ "${NOINSTALLER:-}" = 1 ] && exit 0
 

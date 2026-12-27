@@ -21,7 +21,8 @@ needs cgo:
   `build/OpenLog Server.app` (`DMG=1` for the installer `.dmg`).
 - **Windows:** in Git Bash or MSYS2, with MinGW-w64's gcc and windres and
   NSIS's `makensis` on PATH, `./scripts/build-windows.sh` builds
-  `build/OpenLog-VERSION-windows-amd64-setup.exe`. A plain `go build`
+  `build/OpenLog-VERSION-windows-amd64-setup.exe` (`ZIP=1` also makes the
+  portable `.zip`, which runs without installing). A plain `go build`
   needs `-ldflags -H=windowsgui`.
 - **Linux:** a C compiler, pkg-config and the OpenGL, X11 and Wayland
   development packages. The script checks them and prints the install
@@ -132,7 +133,7 @@ lower numbers. Refactors and test-only changes need no bump.
 A release is the tag `v<version.Number>` pushed to GitHub.
 `.github/workflows/release.yml` tests, checks the tag matches
 `version.Number`, builds the Windows installer
-(`scripts/windows/openlog.nsi`), the Apple silicon `.dmg` and the `.deb`,
+(`scripts/windows/openlog.nsi`) and portable `.zip`, the Apple silicon `.dmg` and the `.deb`,
 and publishes them as a GitHub release. A tag with a suffix
 (`v1.1.0-rc1`) is a pre-release, which the update check skips.
 The release notes are the commits since the previous release, grouped by

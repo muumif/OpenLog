@@ -16,16 +16,17 @@ and `.dxl` logs. What it can do: [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Installing
 
-Installers for each release are on the
+Downloads for each release are on the
 [releases page](https://github.com/muumif/openlog/releases/latest):
 
 | System | File | |
 |---|---|---|
 | Windows 10/11 (64-bit) | `OpenLog-VERSION-windows-amd64-setup.exe` | Run it; OpenLog goes in Program Files with a Start menu entry. Uninstall from Installed apps. |
+| Windows, without installing | `OpenLog-VERSION-windows-amd64-portable.zip` | Unpack it anywhere, such as a USB stick, and run `openlog-desktop.exe`. Settings are still kept in your Windows user folder (`%AppData%\openlog`), not beside the program. |
 | macOS 11+ on Apple silicon | `OpenLog-VERSION-macos-arm64.dmg` | Open it and drag OpenLog (and OpenLog Server, for a multi-op station) to Applications. The apps are not notarized: the first time, right-click them and choose Open. |
 | Debian 12+ / Ubuntu 22.04+ (amd64) | `openlog_VERSION_amd64.deb` | `sudo apt install ./openlog_VERSION_amd64.deb`; then `openlog-desktop` or OpenLog in the applications menu. |
 
-Every installer also carries the multi-op network server (below). To
+Every download also carries the multi-op network server (below). To
 build from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 OpenLog checks at start whether a newer release is out (Settings →
