@@ -1375,3 +1375,51 @@ func TestQSOsWithoutGUID(t *testing.T) {
 		t.Errorf("GUIDs %q, then %q", guids, got)
 	}
 }
+
+// failingListener fails the first Accept calls.
+type failingListener struct {
+	net.Listener
+	fail atomic.Int32
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	if l.fail.Add(-1) >= 0 {
+		return nil, errors.New("too many open files")
+	}
+	return l.Listener.Accept()
+}
+
+// TestAcceptGoesOn: the server takes connections again after failing to,
+// warns once, and ends with its listener.
+func TestAcceptGoesOn(t *testing.T) {
+	srv := newTestServer(t, "")
+	events := srv.Events.Subscribe()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fl := &failingListener{Listener: ln}
+	fl.fail.Store(3)
+	done := make(chan struct{})
+	go func() { srv.accept(fl); close(done) }()
+	c, _, err := network.Dial(context.Background(), ln.Addr().String(), network.Hello{Station: "RUN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	ln.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("still accepting")
+	}
+	warnings := 0
+	for len(events) > 0 {
+		if ev := <-events; ev.Type == EventWarning {
+			warnings++
+		}
+	}
+	if warnings != 1 {
+		t.Errorf("%d warnings", warnings)
+	}
+}

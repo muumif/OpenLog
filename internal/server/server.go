@@ -469,11 +469,24 @@ func (s *Server) infoLocked() network.ServerInfo {
 }
 
 func (s *Server) accept(ln net.Listener) {
+	const first, longest = 5 * time.Millisecond, time.Second
+	wait := first
 	for {
 		nc, err := ln.Accept()
-		if err != nil {
-			return
+		if errors.Is(err, net.ErrClosed) {
+			return // Stop
 		}
+		if err != nil { // e.g. too many open files: it may pass
+			if wait == first {
+				msg := "stations cannot connect just now, trying again: " + err.Error()
+				log.Print(msg)
+				s.Events.Publish(EventWarning, msg)
+			}
+			time.Sleep(wait)
+			wait = min(2*wait, longest)
+			continue
+		}
+		wait = first
 		go s.serveConn(network.NewConn(nc))
 	}
 }
