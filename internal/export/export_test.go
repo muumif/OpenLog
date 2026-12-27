@@ -179,3 +179,23 @@ func readCabrilloLine(t *testing.T, spec, line, call, nr, rst, rcvd, recinfo, st
 		t.Errorf("%s:\n got call %s nr %d rst %s rcvd %s recinfo %s stn %s", line, q.Call, q.Nr, q.RSTRcvd, q.Rcvd, q.RecInfo, q.Stn)
 	}
 }
+
+// TestADIFNotUTF8: Latin-1 text anywhere in the file moves no field.
+func TestADIFNotUTF8(t *testing.T) {
+	rec := func(call string) string {
+		return "<CALL:6>" + call + "<NAME:6>J\xfcrgen<qso_date:8>20261128<TIME_ON:4>1200<FREQ:6>14.025<MODE:2>CW<eor>\n"
+	}
+	qs, problems, err := ReadADIFFields(strings.NewReader("Exported in K\xf6ln\n<eoh>"+rec("DL1ABC")+rec("DL2ABC")+rec("DL3ABC")),
+		map[string]string{"NAME": "RECINFO"})
+	if err != nil || len(problems) != 0 || len(qs) != 3 {
+		t.Fatalf("%d QSOs, problems %q, %v", len(qs), problems, err)
+	}
+	for i, want := range []string{"DL1ABC", "DL2ABC", "DL3ABC"} {
+		if qs[i].Call != want || qs[i].RecInfo != "Jürgen" || qs[i].FreqKHz != 14025 {
+			t.Errorf("QSO %d: %s %q %v", i, qs[i].Call, qs[i].RecInfo, qs[i].FreqKHz)
+		}
+	}
+	for _, bad := range []string{"\x80<EOR>", "<CALL:99999999999999999999>DL1ABC", "<CALL:9223372036854775807>X<EOR>"} {
+		ReadADIF(strings.NewReader(bad)) // must not panic
+	}
+}

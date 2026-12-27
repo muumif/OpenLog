@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/contest"
@@ -193,7 +194,7 @@ func ReadADIFFields(r io.Reader, fill map[string]string) (qsos []*qso.QSO, probl
 		return nil, nil, err
 	}
 	text := string(data)
-	if i := strings.Index(strings.ToUpper(text), "<EOH>"); i >= 0 {
+	if i := strings.Index(asciiUpper(text), "<EOH>"); i >= 0 {
 		text = text[i+5:]
 	}
 	for _, rec := range splitRecords(text) {
@@ -218,9 +219,34 @@ func ReadADIFFields(r io.Reader, fill map[string]string) (qsos []*qso.QSO, probl
 	return qsos, problems, nil
 }
 
+// asciiUpper is s with a–z in upper case and every other byte as it is, so
+// that positions in it are positions in s. strings.ToUpper changes the
+// length of text that is not UTF-8, as many ADIF files are not.
+func asciiUpper(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - 'a' + 'A'
+		}
+	}
+	return string(b)
+}
+
+// toUTF8 is a field's value: text that is not UTF-8 is taken as Latin-1.
+func toUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	r := make([]rune, len(s))
+	for i := range len(s) {
+		r[i] = rune(s[i])
+	}
+	return string(r)
+}
+
 func splitRecords(text string) []string {
 	var out []string
-	up := strings.ToUpper(text)
+	up := asciiUpper(text)
 	for {
 		i := strings.Index(up, "<EOR>")
 		if i < 0 {
@@ -238,10 +264,12 @@ func parseADIFRecord(rec string) map[string]string {
 	fields := map[string]string{}
 	for _, m := range adifFieldRe.FindAllStringSubmatchIndex(rec, -1) {
 		name := strings.ToUpper(rec[m[2]:m[3]])
-		n, _ := strconv.Atoi(rec[m[4]:m[5]])
+		n, err := strconv.Atoi(rec[m[4]:m[5]])
 		start := m[1]
-		end := min(start+n, len(rec))
-		fields[name] = rec[start:end]
+		if err != nil || n > len(rec)-start {
+			n = len(rec) - start
+		}
+		fields[name] = toUTF8(rec[start : start+n])
 	}
 	return fields
 }
