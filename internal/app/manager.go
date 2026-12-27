@@ -170,6 +170,28 @@ func LogPath(path string) string {
 	return path + LogExt
 }
 
+// OwnCopy is the file to open for a log: a .dxn or .dxl log is copied to
+// an .opl file of the same name in the same folder, unless there is one
+// already, and the original stays unchanged. Any other log is its own.
+func OwnCopy(path string) (string, error) {
+	if !IsForeignLog(path) {
+		return path, nil
+	}
+	opl := LogPath(path)
+	return opl, CopyLog(path, opl)
+}
+
+// CopyLog copies a log to dst unless that exists.
+func CopyLog(path, dst string) error {
+	if _, err := os.Stat(dst); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := fsutil.CopyFile(path, dst, 0o644); err != nil {
+		return fmt.Errorf("copy %s to %s: %w", filepath.Base(path), filepath.Base(dst), err)
+	}
+	return nil
+}
+
 // Open opens an existing log, closing the current one. A .dxn or .dxl log
 // is first copied to an .opl file of the same name in the same folder,
 // and that copy is opened, so the original stays unchanged; an .opl made
@@ -183,14 +205,9 @@ func (m *Manager) Open(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
-	if IsForeignLog(path) {
-		opl := LogPath(path)
-		if _, err := os.Stat(opl); errors.Is(err, os.ErrNotExist) {
-			if err := fsutil.CopyFile(path, opl, 0o644); err != nil {
-				return fmt.Errorf("copy %s to %s: %w", filepath.Base(path), filepath.Base(opl), err)
-			}
-		}
-		path = opl
+	path, err := OwnCopy(path)
+	if err != nil {
+		return err
 	}
 	s, err := OpenLog(m.data, path)
 	if err != nil {

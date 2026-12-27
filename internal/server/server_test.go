@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/config"
+	"github.com/muumif/openlog/internal/fsutil"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/scoring"
 )
@@ -878,5 +880,64 @@ func TestJournalTornLine(t *testing.T) {
 	defer j.close()
 	if r := j.revs["B"]; len(j.revs) != 1 || r.Seq != 1 || j.seq != 1 {
 		t.Errorf("revs %v, seq %d", j.revs, j.seq)
+	}
+}
+
+// TestForeignLogUnchanged: a .dxn is served from an .opl copy.
+func TestForeignLogUnchanged(t *testing.T) {
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a)
+	own := srv.Status().Log
+	srv.Stop()
+	srv.closeLog()
+
+	// A log served by an earlier version: the .dxn has a journal, and an
+	// unrelated .opl of the same name is there too.
+	dxn := filepath.Join(t.TempDir(), "old.dxn")
+	for from, to := range map[string]string{own: dxn, own + JournalExt: dxn + JournalExt} {
+		if err := fsutil.CopyFile(from, to, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opl := strings.TrimSuffix(dxn, ".dxn") + ".opl"
+	if err := os.WriteFile(opl, []byte("another log"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(dxn)
+	var used string
+	for range 2 { // the second time opens the same copy
+		if err := srv.OpenLog(dxn); err != nil {
+			t.Fatal(err)
+		}
+		if used == "" {
+			used = srv.Status().Log
+			if err := srv.Start(); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "the station back", func() bool { return srv.Status().Stations == 1 }) // the epoch is the same
+			a.waitOnline(t)
+			logQSO(t, a, "OH2AB", "2")
+			sameEverywhere(t, srv, a)
+		}
+	}
+	if srv.Status().Log != used || filepath.Base(used) != "old-server.opl" || serverCalls(srv) != "DL1ABC/1 OH2AB/2" {
+		t.Errorf("serves %s (first %s): %q", srv.Status().Log, used, serverCalls(srv))
+	}
+	if after, _ := os.ReadFile(dxn); !bytes.Equal(before, after) {
+		t.Error("the .dxn was written")
+	}
+
+	// Without a journal it is the plain copy.
+	dxl := filepath.Join(t.TempDir(), "x.dxl")
+	if err := fsutil.CopyFile(dxn, dxl, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.OpenLog(dxl); err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Base(srv.Status().Log); got != "x.opl" {
+		t.Errorf("serves %s", got)
 	}
 }

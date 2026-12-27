@@ -273,6 +273,11 @@ with the log:
 - A journalled delete that the log still holds is carried out.
 - A QSO in the journal that the log no longer holds becomes a tombstone.
 
+A `.dxn` or `.dxl` log is served from an `.opl` copy beside it, and the
+original stays unchanged. Servers before 2.4 wrote the `.dxn` itself: its
+journal and chat are copied too, so the stations carry on with their
+copies.
+
 A log with no journal starts a new epoch, and stations that join it
 repair their copies through the digest.
 

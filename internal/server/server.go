@@ -15,6 +15,7 @@ import (
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/cluster"
+	"github.com/muumif/openlog/internal/fsutil"
 	"github.com/muumif/openlog/internal/livescore"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/qso"
@@ -169,10 +170,40 @@ func (s *Server) LogDir() string {
 	return filepath.Join(home, "Documents", "OpenLog Server")
 }
 
-// OpenLog makes path the master log. Stations connected to the previous
-// log are disconnected.
+// ownCopy is the master log to open for path: a .dxn or .dxl log is
+// served from a copy (app.OwnCopy). Earlier versions served, and wrote,
+// the .dxn itself. Its journal and chat then go with the copy, so the
+// stations' copies still follow it, and an .opl of the same name that
+// was there before is another log: the copy gets a name of its own.
+func ownCopy(path string) (string, error) {
+	if _, err := os.Stat(path + JournalExt); err != nil || !app.IsForeignLog(path) {
+		return app.OwnCopy(path)
+	}
+	opl := app.LogPath(path)
+	if _, err := os.Stat(opl); err == nil {
+		if _, err := os.Stat(opl + JournalExt); err != nil {
+			opl = strings.TrimSuffix(opl, app.LogExt) + "-server" + app.LogExt
+		}
+	}
+	// The log comes last: once it exists nothing is copied again.
+	if _, err := os.Stat(opl); errors.Is(err, os.ErrNotExist) {
+		for _, ext := range []string{JournalExt, ChatExt} {
+			if err := fsutil.CopyFile(path+ext, opl+ext, 0o644); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return "", err
+			}
+		}
+	}
+	return opl, app.CopyLog(path, opl)
+}
+
+// OpenLog makes path the master log; a .dxn or .dxl log is copied first
+// (ownCopy). Stations connected to the previous log are disconnected.
 func (s *Server) OpenLog(path string) error {
 	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	path, err := ownCopy(path)
+	if err != nil {
 		return err
 	}
 	return s.attach(path, func() (*app.Session, error) { return app.OpenLog(s.data, path) })
