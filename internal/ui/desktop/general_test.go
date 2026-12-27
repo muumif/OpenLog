@@ -9,6 +9,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/config"
@@ -122,6 +123,17 @@ func TestGeneralLogEntry(t *testing.T) {
 	}
 	if qs[0].Rcvd != "HANS" || qs[0].RecInfo != "Nice chat; 5 W + dipole" {
 		t.Errorf("name %q comment %q", qs[0].Rcvd, qs[0].RecInfo)
+	}
+	// Saving the edit window leaves the comment as typed.
+	v.editQSO(qs[0])
+	top := u.Window.Canvas().Overlays().Top()
+	for _, o := range test.LaidOutObjects(top) {
+		if b, ok := o.(*widget.Button); ok && b.Text == "Save" {
+			test.Tap(b)
+		}
+	}
+	if got := v.ses.QSOs()[0].RecInfo; got != qs[0].RecInfo || u.Window.Canvas().Overlays().Top() == top {
+		t.Errorf("comment after the edit window: %q", got)
 	}
 	test.Type(v.entry.call, "dl1abc")
 	info := ""

@@ -261,7 +261,7 @@ func (v *logView) editQSO(q *qso.QSO) {
 		edit.RST, edit.RSTRcvd = strings.TrimSpace(rst.Text), strings.TrimSpace(rstRcvd.Text)
 		edit.Operator, edit.XQSO = strings.ToUpper(strings.TrimSpace(op.Text)), xqso.Checked
 		for name, e := range exchEntries {
-			*edit.ExchangeRef(name) = strings.ToUpper(strings.TrimSpace(e.Text))
+			*edit.ExchangeRef(name) = v.ses.CleanExchange(name, e.Text)
 		}
 		if err := v.ses.UpdateFrom(&base, &edit); err != nil {
 			var c *app.EditConflict
