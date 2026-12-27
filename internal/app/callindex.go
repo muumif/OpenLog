@@ -55,5 +55,6 @@ func (s *Session) callsLocked() *callIndex {
 	return x
 }
 
-// staleLocked drops the index after a change to the log or its scores.
-func (s *Session) staleLocked() { s.calls = nil }
+// staleLocked drops the index and the score summary after a change to the
+// log or its scores.
+func (s *Session) staleLocked() { s.calls, s.summary = nil, nil }

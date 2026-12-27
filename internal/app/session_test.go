@@ -2,8 +2,10 @@ package app
 
 import (
 	"bytes"
+	"github.com/muumif/openlog/internal/qso"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -143,4 +145,48 @@ func TestStationChangesWhileRead(t *testing.T) {
 	if got := s.Station().Exchange; got != "29" {
 		t.Errorf("exchange %q", got)
 	}
+}
+
+// TestSummaryFollowsTheLog: the kept summary is never an old one.
+func TestSummaryFollowsTheLog(t *testing.T) {
+	s := bigLog(t, 5)
+	check := func(what string, qsos int) {
+		t.Helper()
+		got := s.Summary()
+		if want := s.engine().Summary(); !reflect.DeepEqual(got, want) || got.Total.QSOs+got.Total.Dupes != qsos {
+			t.Errorf("%s: %+v, want %+v of %d QSOs", what, got, want, qsos)
+		}
+	}
+	check("opened", 5)
+	q, err := s.Log(Entry{Call: "JA1ABC", FreqKHz: 21025, Mode: "CW", Rcvd: "25"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("logged", 6)
+	edit := *q
+	edit.FreqKHz = 28025
+	if err := s.Update(&edit); err != nil {
+		t.Fatal(err)
+	}
+	check("edited", 6)
+	remote := edit
+	remote.Call, remote.GUID = "VK2ABC", "remote-1"
+	if err := s.ApplyRemote([]*qso.QSO{&remote}, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("from the network", 7)
+	if err := s.ApplyRemote(nil, []string{"remote-1"}); err != nil {
+		t.Fatal(err)
+	}
+	check("deleted from the network", 6)
+	st := s.Station()
+	st.Call = "JA9XYZ"
+	if err := s.SetStation(st); err != nil {
+		t.Fatal(err)
+	}
+	check("another station", 6)
+	if err := s.DeleteAll(); err != nil {
+		t.Fatal(err)
+	}
+	check("cleared", 0)
 }

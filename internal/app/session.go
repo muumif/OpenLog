@@ -59,7 +59,8 @@ type Session struct {
 	qsos     []*qso.QSO                              // in id order
 	byID     map[int]*qso.QSO
 	byGUID   map[string]*qso.QSO
-	calls    *callIndex // callsLocked; nil when the log has changed
+	calls    *callIndex       // callsLocked; nil when the log has changed
+	summary  *scoring.Summary // Summary; nil when the log has changed
 
 	// scoreDue: ApplyRemote stored changes that are not scored yet;
 	// scoreTimer does it (scoreLaterLocked).
@@ -265,12 +266,17 @@ func (s *Session) QSO(id int) (*qso.QSO, bool) {
 	return &c, true
 }
 
-// Summary returns the current score summary.
+// Summary returns the current score summary, which callers must not
+// change: it is kept until the log changes.
 func (s *Session) Summary() scoring.Summary {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scoredLocked()
-	return s.engine().Summary()
+	if s.summary == nil {
+		sum := s.engine().Summary()
+		s.summary = &sum
+	}
+	return *s.summary
 }
 
 // LiveScore is the score report for the online scoreboards.
