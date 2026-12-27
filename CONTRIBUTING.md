@@ -69,6 +69,7 @@ go run ./cmd/openlog update -data data   # country files + MASTER.SCP into ./dat
 go test ./...                            # tests needing ./data skip without it
 go test -race ./internal/ui/desktop/     # desktop tests drive the real windows with Fyne's test driver
 OPENLOG_SCREENSHOTS=/some/dir go test ./internal/ui/desktop/   # save chooser/log/settings screenshots
+go test -run XXX -bench . -benchtime 20x ./internal/server     # network benchmarks (run them alone)
 ```
 
 Prefer table-driven tests against the real contest data.
