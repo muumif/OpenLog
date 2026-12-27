@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -63,6 +64,7 @@ const (
 	SettingCheck    = "check"    // a bool
 	SettingText     = "text"     // free text
 	SettingNumber   = "number"   // a whole or decimal number
+	SettingCIVAddr  = "civ_addr" // an Icom address: hex, as the radio shows it (ParseCIVAddr)
 	SettingChoose   = "choose"   // one of Choices; whole numbers too
 	SettingCombo    = "combo"    // Choices offered, any text accepted
 	SettingFolder   = "folder"   // a folder, with a chooser
@@ -160,7 +162,7 @@ func buildSettingsLayout() []SettingsPage {
 				choose(p+"rts", "RTS", lines...),
 				choose(p+"dtr", "DTR", lines...),
 				number(p+"poll_ms", "Poll interval (ms)"),
-				{Path: p + "civ_addr", Label: "CI-V address", Kind: SettingNumber, Hint: "Icom only; 0 is the model's own"},
+				{Path: p + "civ_addr", Label: "CI-V address", Kind: SettingCIVAddr, Placeholder: "the model's own", Hint: "Icom only, in hex as the radio shows it, e.g. 7A"},
 				number(p+"transverter_offset_khz", "Transverter offset (kHz)"),
 			}},
 		}
@@ -333,6 +335,33 @@ func FieldJSONName(f reflect.StructField) string {
 		return f.Name
 	}
 	return name
+}
+
+// maxCIVAddr is the highest address an Icom radio can have; E0 is the
+// computer's.
+const maxCIVAddr = 0xDF
+
+// ParseCIVAddr reads a CI-V address in hex, as Icom writes it: 7A, 7Ah or
+// 0x7A. Empty or 0 is the model's own.
+func ParseCIVAddr(s string) (int, error) {
+	h := strings.ToLower(strings.TrimSpace(s))
+	h = strings.TrimSuffix(strings.TrimPrefix(h, "0x"), "h")
+	if h == "" && strings.TrimSpace(s) == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(h, 16, 8)
+	if err != nil || n > maxCIVAddr {
+		return 0, fmt.Errorf("%q is not an address from 01 to DF (hex), such as 7A", s)
+	}
+	return int(n), nil
+}
+
+// FormatCIVAddr writes a CI-V address for editing: "7A", "" for 0.
+func FormatCIVAddr(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%02X", n)
 }
 
 // SettingValue writes a setting's value as conditions and choices name it:

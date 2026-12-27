@@ -71,7 +71,7 @@ func TestSettingsLayoutComplete(t *testing.T) {
 				condOK(f.Path, f.HideWhen)
 				want := map[reflect.Kind][]string{
 					reflect.Bool:    {SettingCheck},
-					reflect.Int:     {SettingNumber, SettingChoose},
+					reflect.Int:     {SettingNumber, SettingChoose, SettingCIVAddr},
 					reflect.Float64: {SettingNumber},
 					reflect.String:  {SettingText, SettingChoose, SettingCombo, SettingFolder, SettingPassword, SettingPort, SettingModel, SettingAudioIn},
 				}[v.Kind()]
@@ -128,6 +128,23 @@ func TestStationLayoutComplete(t *testing.T) {
 	for _, leaf := range leaves {
 		if !seen[leaf] && leaf != "ARRLRR" { // not kept in the header
 			t.Errorf("%s: not in the contest and station dialog", leaf)
+		}
+	}
+}
+
+func TestCIVAddr(t *testing.T) {
+	for in, want := range map[string]int{"7A": 0x7A, "7a": 0x7A, " 7Ah ": 0x7A, "0x7A": 0x7A, "94": 0x94, "1": 1, "DF": 0xDF, "": 0, "0": 0} {
+		got, err := ParseCIVAddr(in)
+		if err != nil || got != want {
+			t.Errorf("%q: %#x, %v; want %#x", in, got, err, want)
+		}
+		if again, err := ParseCIVAddr(FormatCIVAddr(got)); err != nil || again != got {
+			t.Errorf("%#x written as %q", got, FormatCIVAddr(got))
+		}
+	}
+	for _, in := range []string{"E0", "122", "7G", "0x", "h", "-1"} {
+		if got, err := ParseCIVAddr(in); err == nil {
+			t.Errorf("%q taken as %#x", in, got)
 		}
 	}
 }

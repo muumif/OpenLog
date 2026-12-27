@@ -53,7 +53,8 @@ A single radio may lack some of them.
   leave the factory. If the radio's CAT rate was changed, set the same
   rate under the radio's connection details.
 - **Icom:** the default is the model's factory CI-V address. If it was
-  changed in the radio, enter it under the connection details.
+  changed in the radio, enter it under the connection details, in hex as
+  the radio shows it (`7A`).
 
 ## Other hardware
 

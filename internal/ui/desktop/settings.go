@@ -34,6 +34,7 @@ type settingsEditor struct {
 	value   map[string]func() string       // a setting's value as the widgets have it, by path
 	selects map[string]*widget.Select      // enumerated settings, by path
 	checks  map[string]*escCheck           // on/off settings, by path
+	entries map[string]*fieldEntry         // CI-V addresses, by path
 	listen  map[string][]func()            // run when the setting at path changes
 	heads   map[string]fyne.CanvasObject   // each section's top, by section title
 	folds   map[string]*widget.Button      // the advanced sections' open/close buttons, by title
@@ -47,7 +48,7 @@ func newSettingsEditor(w fyne.Window, cfg *config.Settings) *settingsEditor {
 	ed := &settingsEditor{
 		w: w, cfg: reflect.ValueOf(cfg).Elem(), models: []string{""},
 		rows: map[string][]fyne.CanvasObject{}, value: map[string]func() string{},
-		selects: map[string]*widget.Select{}, checks: map[string]*escCheck{},
+		selects: map[string]*widget.Select{}, checks: map[string]*escCheck{}, entries: map[string]*fieldEntry{},
 		listen: map[string][]func(){}, heads: map[string]fyne.CanvasObject{}, folds: map[string]*widget.Button{}, scrolls: map[string]*container.Scroll{},
 	}
 	for _, m := range radio.Models() {
@@ -245,6 +246,20 @@ func (ed *settingsEditor) input(v reflect.Value, f app.Setting) fyne.CanvasObjec
 		return c
 	case app.SettingNumber:
 		return ed.numberInput(v, f)
+	case app.SettingCIVAddr:
+		e := newTextEntry()
+		e.SetPlaceHolder(f.Placeholder)
+		e.SetText(app.FormatCIVAddr(int(v.Int())))
+		ed.entries[f.Path] = e
+		ed.apply = append(ed.apply, func() error {
+			n, err := app.ParseCIVAddr(e.Text)
+			if err != nil {
+				return fmt.Errorf("%s: %w", f.Label, err)
+			}
+			v.SetInt(int64(n))
+			return nil
+		})
+		return e
 	case app.SettingChoose:
 		return ed.chooseInput(v, f)
 	case app.SettingModel: // a long list: searchable

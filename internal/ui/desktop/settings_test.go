@@ -86,6 +86,15 @@ func TestSettingsSave(t *testing.T) {
 	if !ed.rows["radios.0.baud"][1].Visible() {
 		t.Error("radio 1 details not opened")
 	}
+	addr := ed.entries["radios.0.civ_addr"]
+	if addr.Text != "" {
+		t.Errorf("the model's own CI-V address shows as %q", addr.Text)
+	}
+	addr.SetText("7G")
+	if err := ed.save(); err == nil {
+		t.Error("CI-V address 7G saved")
+	}
+	addr.SetText("7A")
 	ed.selects["radios.0.model"].SetSelected("")
 	if ed.heads["Radio 1 connection details"].Visible() || ed.rows["radios.0.port"][1].Visible() {
 		t.Error("radio 1 port or details shown without a model")
@@ -95,6 +104,9 @@ func TestSettingsSave(t *testing.T) {
 	ed.checks["auto_backup.enabled"].SetChecked(true)
 	if err := ed.save(); err != nil {
 		t.Fatal(err)
+	}
+	if cfg.Radios[0].CIVAddr != 0x7A {
+		t.Errorf("CI-V address 7A saved as %#x", cfg.Radios[0].CIVAddr)
 	}
 	if cfg.Radios[0].Baud != 9600 || cfg.Lookup.Service != "qrz" || !cfg.AutoBackup.Enabled || cfg.Rotator.Type != "none" || cfg.Radios[1].Model != "Some Radio 9000" {
 		t.Errorf("saved baud %d, lookup %q, backup %v, rotator %q, radio 2 %q", cfg.Radios[0].Baud, cfg.Lookup.Service, cfg.AutoBackup.Enabled, cfg.Rotator.Type, cfg.Radios[1].Model)

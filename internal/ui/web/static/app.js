@@ -923,6 +923,8 @@ function settingInput(f, value, models) {
       return `<label class="check" data-path="${esc(f.path)}"><input type="checkbox" ${name} ${value ? "checked" : ""}> ${esc(f.label)}${hint}</label>`;
     case "number":
       return label(`<input type="number" step="any" ${name} value="${esc(settingText(value))}"${ph}>`);
+    case "civ_addr":
+      return label(`<input type="text" ${name} data-civ value="${value ? value.toString(16).toUpperCase().padStart(2, "0") : ""}"${ph}>`);
     case "password":
       return label(`<input type="password" ${name} value="${esc(settingText(value))}"${ph}>`);
     case "port":
@@ -1004,6 +1006,16 @@ function wireOptionSearch(form) {
   }
 }
 
+// parseCIV reads an Icom address in hex as app.ParseCIVAddr does (7A, 7Ah,
+// 0x7A; empty is 0, the model's own); null when it is none.
+function parseCIV(s) {
+  const t = s.trim().toLowerCase();
+  if (!t) return 0;
+  const m = t.match(/^(?:0x)?([0-9a-f]+)h?$/);
+  const n = m ? parseInt(m[1], 16) : NaN;
+  return n <= 0xdf ? n : null;
+}
+
 // collectSettings copies the form back into cfg: check boxes as true or
 // false, numbers as numbers (a choice too when the setting is one), the
 // rest as text. A number left out of settings.json (omitted when 0)
@@ -1013,7 +1025,7 @@ function collectSettings(cfg, pages, form) {
     const el = form.elements[f.path];
     if (!el) continue;
     const number = f.kind === "number" || (f.kind === "choose" && typeof getPath(cfg, f.path) === "number");
-    setPath(cfg, f.path, f.kind === "check" ? el.checked : number ? parseFloat(el.value) || 0 : el.value.trim());
+    setPath(cfg, f.path, f.kind === "check" ? el.checked : f.kind === "civ_addr" ? parseCIV(el.value) || 0 : number ? parseFloat(el.value) || 0 : el.value.trim());
   }
   return cfg;
 }
@@ -1044,7 +1056,7 @@ async function openSettings(name) {
   f.innerHTML = '<h2>Settings</h2><p class="subtle">Saved to ' + esc(app.settings) + ". Hardware and services restart when you save.</p>" +
     '<nav class="setnav">' + pages.map((p) => `<button type="button" data-page="${esc(p.title)}">${esc(p.title)}</button>`).join("") + "</nav>" +
     '<div class="setpages">' + pages.map((p) => settingsPage(p, cfg, radios.models)).join("") + "</div>" +
-    '<div class="buttons"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>';
+    '<div class="buttons"><button value="cancel" formnovalidate>Cancel</button><button value="save" class="primary">Save</button></div>';
   const show = (title) => {
     for (const el of f.querySelectorAll(".setpage")) el.hidden = el.dataset.page !== title;
     for (const el of f.querySelectorAll(".setnav button")) el.classList.toggle("active", el.dataset.page === title);
@@ -1059,6 +1071,16 @@ async function openSettings(name) {
   const page = typeof name === "string" && pages.find((p) => p.title === name || p.sections.some((s) => s.title === name));
   show(page ? page.title : pages[0].title);
   if (page && page.title !== name) f.querySelector(`[data-section="${CSS.escape(name)}"]`)?.scrollIntoView();
+  for (const el of f.querySelectorAll("[data-civ]")) el.oninput = () => el.setCustomValidity("");
+  f.querySelector('button[value="save"]').onclick = (e) => {
+    const bad = [...f.querySelectorAll("[data-civ]")].find((el) => parseCIV(el.value) === null);
+    if (!bad) return;
+    e.preventDefault(); // stay in the dialog, at the field
+    show(bad.closest(".setpage").dataset.page);
+    bad.closest("details")?.setAttribute("open", "");
+    bad.setCustomValidity("An address from 01 to DF in hex, such as 7A");
+    bad.reportValidity();
+  };
   dlg.onclose = async () => {
     if (dlg.returnValue !== "save") return;
     try {
