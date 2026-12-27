@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/muumif/openlog/internal/band"
@@ -37,7 +38,6 @@ type Session struct {
 	Store   *logstore.Store
 	Def     *contest.Definition
 	Rules   *scoring.Rules
-	Engine  *scoring.Engine
 	CTY     *cty.Database
 	Prefill *prefill.Set
 	SCP     *scp.Database // master.scp or the exchange database calls
@@ -47,6 +47,10 @@ type Session struct {
 	StationID string
 	// ReadOnly prevents edits.
 	ReadOnly bool
+
+	// eng is replaced when the station changes, while others may be
+	// reading the station from it without mu; its scoring state needs mu.
+	eng atomic.Pointer[scoring.Engine]
 
 	mu       sync.Mutex
 	onLocal  func(LocalChange)                       // SetChangeHook
@@ -136,10 +140,11 @@ func open(data *Data, store *logstore.Store) (*Session, error) {
 		}
 	}
 	s := &Session{Data: data, Store: store, Def: def, byID: map[int]*qso.QSO{}, byGUID: map[string]*qso.QSO{}}
-	if err := s.configure(stationFromHeader(h)); err != nil {
+	if err := s.setup(); err != nil {
 		store.Close()
 		return nil, err
 	}
+	s.configure(stationFromHeader(h))
 	qsos, err := store.QSOs()
 	if err != nil {
 		store.Close()
@@ -153,25 +158,33 @@ func open(data *Data, store *logstore.Store) (*Session, error) {
 		store.Close()
 		return nil, err
 	}
-	s.Engine.EvaluateAll(qsos)
+	s.engine().EvaluateAll(qsos)
 	return s, nil
 }
 
-// configure (re)builds rules, engine and prefill for the station.
-func (s *Session) configure(st scoring.Station) error {
+// engine is the scoring engine for the current station.
+func (s *Session) engine() *scoring.Engine { return s.eng.Load() }
+
+// setup compiles the contest's rules and finds the reference data. They
+// do not depend on the station and stay the same while the log is open.
+func (s *Session) setup() error {
 	rules, err := scoring.Compile(s.Def)
 	if err != nil {
 		return err
 	}
 	ctyDB := s.Data.CountryFile(s.Def)
 	s.Rules, s.CTY = rules, ctyDB
-	s.Engine = scoring.NewEngine(rules, ctyDB, st)
 	s.Prefill = &prefill.Set{} // exchanges come from the log's own history
 	s.SCP = s.Data.SCP
 	if s.Def.Bool("SCP_DATABASE_DISABLE", false) {
 		s.SCP = scp.New(nil)
 	}
 	return nil
+}
+
+// configure makes a new engine for the station.
+func (s *Session) configure(st scoring.Station) {
+	s.eng.Store(scoring.NewEngine(s.Rules, s.CTY, st))
 }
 
 // Close closes the log file.
@@ -184,7 +197,7 @@ func (s *Session) Close() error {
 }
 
 // Station returns the configured station.
-func (s *Session) Station() scoring.Station { return s.Engine.Station() }
+func (s *Session) Station() scoring.Station { return s.engine().Station() }
 
 // SetStation updates the contest configuration and re-scores the log.
 func (s *Session) SetStation(st scoring.Station) error {
@@ -193,9 +206,7 @@ func (s *Session) SetStation(st scoring.Station) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.configure(st); err != nil {
-		return err
-	}
+	s.configure(st)
 	return s.rescoreLocked()
 }
 
@@ -259,7 +270,7 @@ func (s *Session) Summary() scoring.Summary {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scoredLocked()
-	return s.Engine.Summary()
+	return s.engine().Summary()
 }
 
 // LiveScore is the score report for the online scoreboards.
@@ -267,7 +278,7 @@ func (s *Session) LiveScore(now time.Time) livescore.Report {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scoredLocked()
-	return livescore.Build(s.Def, s.Engine, now)
+	return livescore.Build(s.Def, s.engine(), now)
 }
 
 // scoreDelay is how long changes from the network wait to be scored
@@ -315,7 +326,7 @@ func (s *Session) ScoreAt(t time.Time) float64 {
 			before = append(before, q)
 		}
 	}
-	return s.Engine.SummaryOf(before).Score
+	return s.engine().SummaryOf(before).Score
 }
 
 // Rescore re-evaluates every QSO and stores the calc data.
@@ -340,7 +351,7 @@ func (s *Session) rescoreLocked() error {
 	for i, q := range s.qsos {
 		before[i] = q.Calc
 	}
-	s.Engine.EvaluateAll(s.qsos)
+	s.engine().EvaluateAll(s.qsos)
 	var changed []*qso.QSO
 	for i, q := range s.qsos {
 		if q.Calc != before[i] {
@@ -474,7 +485,7 @@ func (s *Session) formatField(name, v string) string {
 	}
 	v = scoring.DefaultFormat(fr.Type, v)
 	if fr.FormatFX != nil {
-		env := s.Engine.Env().With(map[string]expr.Value{"$FIELDVALUE": v})
+		env := s.engine().Env().With(map[string]expr.Value{"$FIELDVALUE": v})
 		if out, err := fr.FormatFX.EvalString(env); err == nil {
 			return strings.ToUpper(out)
 		}
@@ -670,7 +681,7 @@ func (s *Session) callStatusLocked(entry *qso.QSO, lists ...[]string) map[string
 			switch {
 			case len(byCall[call]) == 0:
 				out[call] = CallNotWorked
-			case s.Engine.Preview(&qso.QSO{Call: call, Band: entry.Band, Mode: entry.Mode, Time: entry.Time,
+			case s.engine().Preview(&qso.QSO{Call: call, Band: entry.Band, Mode: entry.Mode, Time: entry.Time,
 				Period: entry.Period, FreqKHz: entry.FreqKHz}).Dupe:
 				out[call] = CallDupe
 			default:
@@ -713,7 +724,7 @@ func (s *Session) Check(e Entry) CheckResult {
 			r.Last = &PastQSO{Time: x.Time, Band: x.Band, Mode: x.Mode}
 		}
 	}
-	calc := s.Engine.Preview(q)
+	calc := s.engine().Preview(q)
 	r.CallStatus = s.callStatusLocked(q, r.Partials, r.NPlusOne, r.InLog)
 	s.mu.Unlock()
 	r.Dupe, r.Points = calc.Dupe, calc.Points
@@ -768,7 +779,7 @@ func (s *Session) Bearing(call string) (deg, km float64, country string, ok bool
 func (s *Session) SpotStatus(call string, khz float64) cluster.Status {
 	q := s.toQSO(Entry{Call: call, FreqKHz: khz})
 	s.mu.Lock()
-	calc := s.Engine.Preview(q)
+	calc := s.engine().Preview(q)
 	s.mu.Unlock()
 	switch {
 	case calc.Invalid && (calc.Reason == scoring.ReasonBand || calc.Reason == scoring.ReasonMode):
@@ -844,7 +855,7 @@ func (s *Session) SerialKey(bandName, mode string) string {
 	case "PER_BAND":
 		return bandName
 	case "PER_MODE":
-		return s.Engine.ContestMode(mode)
+		return s.engine().ContestMode(mode)
 	}
 	return ""
 }
@@ -856,7 +867,7 @@ func (s *Session) nextSerialLocked(bandName, mode string) int {
 		switch {
 		case rule == "PER_BAND" && q.Band != bandName:
 			continue
-		case rule == "PER_MODE" && s.Engine.ContestMode(q.Mode) != s.Engine.ContestMode(mode):
+		case rule == "PER_MODE" && s.engine().ContestMode(q.Mode) != s.engine().ContestMode(mode):
 			continue
 		}
 		n = max(n, q.Nr)
@@ -886,9 +897,9 @@ func (s *Session) Log(e Entry) (*qso.QSO, error) {
 	if q.Nr == 0 {
 		q.Nr = s.nextSerialLocked(q.Band, q.Mode)
 	}
-	s.Engine.Add(q)
+	s.engine().Add(q)
 	if err := s.Store.Save(q); err != nil {
-		s.Engine.EvaluateAll(s.qsos) // forget q
+		s.engine().EvaluateAll(s.qsos) // forget q
 		s.mu.Unlock()
 		return nil, err
 	}
@@ -905,9 +916,9 @@ func (s *Session) Log(e Entry) (*qso.QSO, error) {
 }
 
 func (s *Session) checkMandatory(q *qso.QSO) error {
-	f := s.Engine.Fields(q)
+	f := s.engine().Fields(q)
 	for name, fr := range s.Rules.Fields {
-		if fr.Mandatory && q.Exchange(name) == "" && fr.TypeFor(f, s.Engine.Env()) != "" {
+		if fr.Mandatory && q.Exchange(name) == "" && fr.TypeFor(f, s.engine().Env()) != "" {
 			return fmt.Errorf("%s: %s", scoring.ReasonFieldNeed, fr.Label)
 		}
 	}
@@ -1171,11 +1182,11 @@ func (s *Session) appendLocked(put []*qso.QSO) error {
 		if s.Rules.Periods.LengthMin > 0 && s.Rules.Periods.Auto {
 			c.Period = s.periodFrom(c.Time, earliest)
 		}
-		s.Engine.Add(&c)
+		s.engine().Add(&c)
 		add[i] = &c
 	}
 	if err := s.Store.SaveAll(add); err != nil {
-		s.Engine.EvaluateAll(s.qsos) // forget put
+		s.engine().EvaluateAll(s.qsos) // forget put
 		return err
 	}
 	for _, q := range add {
@@ -1334,7 +1345,7 @@ func (s *Session) messageTemplate(key string, sp bool, e Entry) string {
 	if q.Nr == 0 {
 		q.Nr = s.serialFor(e, q).Nr
 	}
-	return macro.Expand(tpl, macro.Chain(s.Engine.Vars(q), macro.ControlResolver))
+	return macro.Expand(tpl, macro.Chain(s.engine().Vars(q), macro.ControlResolver))
 }
 
 // MessageKey is a function key message: its key ("1"…"7", "INS",
@@ -1375,7 +1386,7 @@ func (s *Session) Messages() map[string]string {
 // text, csv, edi or summary.
 func (s *Session) Export(w io.Writer, format string) error {
 	s.mu.Lock()
-	ctx := &export.Context{Def: s.Def, Engine: s.Engine, QSOs: s.copiesLocked()}
+	ctx := &export.Context{Def: s.Def, Engine: s.engine(), QSOs: s.copiesLocked()}
 	s.mu.Unlock()
 	return export.Write(w, ctx, format)
 }

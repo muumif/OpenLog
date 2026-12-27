@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,35 @@ func TestContestByName(t *testing.T) {
 			t.Errorf("ContestName %q not rewritten to %q", tc.stored, want)
 		}
 		s.Close()
+	}
+}
+
+// TestStationChangesWhileRead: with -race, the station data is read while
+// it is changed (another station or the server's admin page does that).
+func TestStationChangesWhileRead(t *testing.T) {
+	s := bigLog(t, 10)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				s.Header()
+				s.NextSerial("20", "CW")
+				s.CleanExchange("RCVD", "14")
+			}
+		}
+	}()
+	for i := range 30 {
+		if err := s.SetStation(scoring.Station{Call: "K1ABC", Exchange: strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(stop)
+	<-done
+	if got := s.Station().Exchange; got != "29" {
+		t.Errorf("exchange %q", got)
 	}
 }

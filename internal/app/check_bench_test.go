@@ -33,7 +33,7 @@ func BenchmarkCheckSizes(b *testing.B) {
 			q := s.toQSO(e)
 			for i := 0; i < b.N; i++ {
 				s.mu.Lock()
-				s.Engine.Preview(q)
+				s.engine().Preview(q)
 				s.mu.Unlock()
 			}
 		})

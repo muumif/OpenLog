@@ -134,7 +134,7 @@ func (s *Session) CheckMults(e Entry) MultInfo {
 		}
 		info.Sunrise, info.Sunset, info.SunKnown = geo.SunTimes(time.Now().UTC(), m.Lat, m.Lon)
 	}
-	for i, mv := range s.Engine.MultValues(q) {
+	for i, mv := range s.engine().MultValues(q) {
 		if !mv.OK && found {
 			// Zone multipliers come from the exchange; before it is typed
 			// use the call's zone from the country file.
@@ -149,9 +149,9 @@ func (s *Session) CheckMults(e Entry) MultInfo {
 			continue
 		}
 		mc := MultCheck{Name: mv.Rule.Name(), Value: mv.Value, Worked: map[string]*qso.QSO{},
-			Columns: s.scopeColumnsLocked(mv.Rule.Count), Current: s.Engine.ScopeKey(mv.Rule.Count, q)}
+			Columns: s.scopeColumnsLocked(mv.Rule.Count), Current: s.engine().ScopeKey(mv.Rule.Count, q)}
 		for _, x := range s.callsLocked().newMults[multKey{i, mv.Value}] {
-			if key := s.Engine.ScopeKey(mv.Rule.Count, x); mc.Worked[key] == nil {
+			if key := s.engine().ScopeKey(mv.Rule.Count, x); mc.Worked[key] == nil {
 				mc.Worked[key] = x
 			}
 		}
@@ -187,7 +187,7 @@ func (s *Session) scopeColumnsLocked(count string) []string {
 		seen := map[string]bool{}
 		var ms []string
 		for _, m := range s.Def.Modes() {
-			if cm := s.Engine.ContestMode(m); !seen[cm] {
+			if cm := s.engine().ContestMode(m); !seen[cm] {
 				seen[cm] = true
 				ms = append(ms, cm)
 			}

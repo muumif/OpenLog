@@ -44,13 +44,13 @@ func (s *Session) WorkedMults() []MultTable {
 			}
 			scope := q.Band
 			if strings.Contains(m.Count, "MODE") {
-				scope += " " + s.Engine.ContestMode(q.Mode)
+				scope += " " + s.engine().ContestMode(q.Mode)
 			}
 			worked[v][scope] = true
 		}
 		seen := map[string]bool{}
 		if m.Type == "CUSTOM" || !s.Rules.MultList.Empty() && (m.Field == "RCVD" || strings.HasPrefix(m.Field, "RECINFO")) {
-			for _, e := range s.Rules.MultList.Visible(s.Engine.Fields(nil), s.Engine.Env()) {
+			for _, e := range s.Rules.MultList.Visible(s.engine().Fields(nil), s.engine().Env()) {
 				if seen[e.ID] {
 					continue
 				}
