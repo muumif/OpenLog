@@ -501,6 +501,12 @@ func (s *Server) handshake(c *network.Conn) (*client, error) {
 	}
 	host := hostOf(c.RemoteAddr())
 	s.mu.Lock()
+	if !s.running {
+		// Closed without a reject: a station that is refused stops
+		// trying, and the server may only be restarting.
+		s.mu.Unlock()
+		return nil, errors.New("the server was stopped")
+	}
 	if s.ses == nil {
 		s.mu.Unlock()
 		return reject(network.ReasonNoLog)

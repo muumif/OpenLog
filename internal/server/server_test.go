@@ -964,3 +964,26 @@ func TestBadLogKeepsServing(t *testing.T) {
 	logQSO(t, a, "DL1ABC", "1")
 	sameEverywhere(t, srv, a)
 }
+
+// TestStopDuringHandshake: a station that was joining when the server
+// stopped does not get in.
+func TestStopDuringHandshake(t *testing.T) {
+	srv := newTestServer(t, "")
+	nc, err := net.Dial("tcp", srv.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := network.NewConn(nc)
+	defer c.Close()
+	if m, err := c.Read(5 * time.Second); err != nil || m.Kind != network.KindChallenge {
+		t.Fatalf("%q, %v", m.Kind, err)
+	}
+	srv.Stop()
+	c.Send(network.Message{Kind: network.KindHello, Proto: network.Proto, Station: "LATE"})
+	if m, err := c.Read(5 * time.Second); err == nil {
+		t.Errorf("answered %q after Stop", m.Kind)
+	}
+	if n := srv.Status().Stations; n != 0 {
+		t.Errorf("%d stations on a stopped server", n)
+	}
+}
