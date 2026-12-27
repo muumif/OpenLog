@@ -239,7 +239,7 @@ both   chat        {chat}           to: "" is everyone; the server keeps it and 
 S → C  spot        {spot}           from the server's clusters (source: the node), or from another station
 C → S  spot        {spot}           a station's own spot: to the server's clusters and the other stations
 S → C  cluster_line {node, text}    the server's cluster output
-C → S  cluster_cmd  {node, text}    a command for one cluster ("" is every connected one but the RBN)
+C → S  cluster_cmd  {node, text}    a command for one cluster ("" is the first connected one but the RBN)
 C → S  nr_req      {band, mode, req}
 S → C  nr          {req, nr}
 ```
