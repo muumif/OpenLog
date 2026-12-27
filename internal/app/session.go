@@ -377,8 +377,37 @@ type Entry struct {
 	Period   int       `json:"period"`
 	Time     time.Time `json:"time"` // zero = now
 	Nr       int       `json:"nr"`   // zero = next serial
-	RecFile  int       `json:"-"`    // the recorder's file and seconds into it, set by Station.LogEntry
-	RecPos   int       `json:"-"`
+	// Sent is the serial number a message already gave the other station
+	// (SerialFor); Log uses it when Nr is 0.
+	Sent    *SentSerial `json:"sent,omitempty"`
+	RecFile int         `json:"-"` // the recorder's file and seconds into it, set by Station.LogEntry
+	RecPos  int         `json:"-"`
+}
+
+// SentSerial is a serial number sent on the air, and the sequence it
+// counts in (Session.SerialKey).
+type SentSerial struct {
+	Nr  int    `json:"nr"`
+	Key string `json:"key"`
+}
+
+// SerialFor is the serial number an entry goes out with: the one sent
+// before, as long as the entry's band and mode count in its sequence, else
+// the next one. Front ends keep it in the entry until the QSO is logged or
+// wiped, so that what is logged is what was sent: the next number can
+// change in between, when the network link drops or another station's QSO
+// arrives.
+func (s *Session) SerialFor(e Entry) *SentSerial {
+	q := s.toQSO(e)
+	return s.serialFor(e, q)
+}
+
+func (s *Session) serialFor(e Entry, q *qso.QSO) *SentSerial {
+	key := s.SerialKey(q.Band, q.Mode)
+	if e.Sent != nil && e.Sent.Nr > 0 && e.Sent.Key == key {
+		return e.Sent
+	}
+	return &SentSerial{Nr: s.NextSerial(q.Band, q.Mode), Key: key}
 }
 
 // toQSO builds a QSO from an entry, filling band/time defaults.
@@ -850,7 +879,7 @@ func (s *Session) Log(e Entry) (*qso.QSO, error) {
 		return nil, err
 	}
 	if q.Nr == 0 {
-		q.Nr = s.NextSerial(q.Band, q.Mode)
+		q.Nr = s.serialFor(e, q).Nr
 	}
 	s.mu.Lock()
 	if q.Nr == 0 {
@@ -1270,7 +1299,7 @@ func (s *Session) messageTemplate(key string, sp bool, e Entry) string {
 	}
 	q := s.toQSO(e)
 	if q.Nr == 0 {
-		q.Nr = s.NextSerial(q.Band, q.Mode)
+		q.Nr = s.serialFor(e, q).Nr
 	}
 	return macro.Expand(tpl, macro.Chain(s.Engine.Vars(q), macro.ControlResolver))
 }

@@ -86,6 +86,10 @@ func TestScreens(t *testing.T) {
 	if n := len(v.ses.QSOs()); n != 0 {
 		t.Fatalf("logged without exchange: %d QSOs", n)
 	}
+	if s := v.entry.sent; s == nil || s.Nr != 1 {
+		t.Errorf("number kept after the exchange: %+v", s)
+	}
+	v.entry.sent.Nr = 7 // as if the next number changed since
 	test.Type(zone, "5")
 	zone.TypedKey(enter) // complete: sends TU and logs
 	qsos := v.ses.QSOs()
@@ -94,6 +98,9 @@ func TestScreens(t *testing.T) {
 	}
 	if q := qsos[0]; q.Band != "20" || q.RST != "599" || q.RSTRcvd != "579" || q.Calc.Points != 3 {
 		t.Errorf("logged %s band %s RST %s/%s points %v", q.Call, q.Band, q.RST, q.RSTRcvd, q.Calc.Points)
+	}
+	if qsos[0].Nr != 7 || v.entry.sent != nil {
+		t.Errorf("logged number %d, want the one sent; kept %+v", qsos[0].Nr, v.entry.sent)
 	}
 	if v.entry.call.Text != "" || v.entry.rstRcv.Text != "" {
 		t.Error("entry line not wiped after logging")

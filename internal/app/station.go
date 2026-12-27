@@ -616,6 +616,9 @@ func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
 	return st.Session.Log(st.entryFreq(e))
 }
 
+// SerialFor is Session.SerialFor with the frequency LogEntry would take.
+func (st *Station) SerialFor(e Entry) *SentSerial { return st.Session.SerialFor(st.entryFreq(e)) }
+
 // entryFreq fills in an entry's frequency, and its mode when it has none,
 // from radio 1 when the entry has no frequency.
 func (st *Station) entryFreq(e Entry) Entry {

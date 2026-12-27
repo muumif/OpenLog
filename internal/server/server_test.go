@@ -1423,3 +1423,28 @@ func TestAcceptGoesOn(t *testing.T) {
 		t.Errorf("%d warnings", warnings)
 	}
 }
+
+// TestSentSerialIsLogged: a QSO is logged with the number that was sent,
+// also when the link drops in between.
+func TestSentSerialIsLogged(t *testing.T) {
+	srv := newTestServer(t, "")
+	b := join(t, srv, "MULT", "")
+	rawStation(t, srv, "RUN").Send(network.Message{Kind: network.KindNumberReq, Band: "20", Mode: "CW", ReqID: 1})
+	waitFor(t, "RUN's number", func() bool { srv.mu.Lock(); defer srv.mu.Unlock(); return srv.numbers[""] == 1 })
+	b.ses().NextSerial("20", "CW")
+	waitFor(t, "MULT's number", func() bool { return b.net().HasSerial("20", "CW") })
+	e := app.Entry{Call: "DL1ABC", FreqKHz: 14025, Mode: "CW", Rcvd: "5"}
+	e.Sent = b.ses().SerialFor(e)
+	if text := b.ses().Message("2", false, e); e.Sent.Nr != 2 || !strings.Contains(text, "2") {
+		t.Fatalf("number %d, message %q", e.Sent.Nr, text)
+	}
+	srv.Stop()
+	waitFor(t, "the drop", func() bool { return !b.net().HasSerial("20", "CW") })
+	if q, err := b.ses().Log(e); err != nil || q.Nr != 2 {
+		t.Errorf("logged %d, %v", q.Nr, err)
+	}
+	e.Sent.Key = "another sequence" // the band changed where each has its own
+	if got := b.ses().SerialFor(e).Nr; got != 3 {
+		t.Errorf("next number %d", got)
+	}
+}

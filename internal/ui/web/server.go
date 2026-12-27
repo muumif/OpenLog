@@ -311,8 +311,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	res := map[string]any{}
+	if req.Entry.Call != "" { // the page keeps the number for the QSO
+		req.Entry.Sent = s.Station.SerialFor(req.Entry)
+		res["sent"] = req.Entry.Sent
+	}
 	text, err := s.Station.SendMessage(req.Key, req.Entry)
-	res := map[string]any{"text": macro.Display(text)}
+	res["text"] = macro.Display(text)
 	if err != nil {
 		res["warning"] = err.Error()
 	}

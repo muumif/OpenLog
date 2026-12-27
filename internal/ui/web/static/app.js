@@ -15,8 +15,9 @@ const api = async (method, path, body) => {
   return data;
 };
 
+// sent: the serial number a message gave the other station; the QSO is logged with it.
 // exchSent: the call and exchange went out for this QSO (ESM's first Enter).
-const state = { fields: [], contest: {}, running: true, radio: null, checkTimer: 0, bmBand: "", exchSent: false };
+const state = { fields: [], contest: {}, running: true, radio: null, checkTimer: 0, bmBand: "", exchSent: false, sent: null };
 
 // app is /api/app: whether a log is open, recent logs, data folder.
 const app = { open: false, recent: [] };
@@ -35,6 +36,7 @@ function entry() {
     mode: $("mode").value,
     freq: parseFloat($("freq").value) || (state.radio ? state.radio.state.FreqA / 1000 : 0),
   };
+  if (state.sent) e.sent = state.sent;
   for (const f of state.fields) {
     const v = $("f_" + f.name).value.trim();
     e[f.name.toLowerCase()] = f.note ? v : v.toUpperCase(); // a note keeps its case
@@ -44,7 +46,7 @@ function entry() {
 
 function wipe() {
   $("call").value = ""; $("rst").value = ""; $("rstRcvd").value = "";
-  state.exchSent = false;
+  state.exchSent = false; state.sent = null;
   for (const f of state.fields) $("f_" + f.name).value = "";
   $("info").textContent = ""; $("status").textContent = "";
   ["partials", "nplus", "inlog"].forEach((id) => ($(id).textContent = ""));
@@ -229,8 +231,11 @@ const sendsExchange = (key, running) => (running ? ["INS", "2"] : ["4", "2"]).in
 
 async function sendKey(key) {
   if ($("call").value.trim() && sendsExchange(key, state.running)) state.exchSent = true;
+  const e = entry();
   try {
-    const r = await api("POST", "/api/message", { key, entry: entry() });
+    const r = await api("POST", "/api/message", { key, entry: e });
+    // Not when another call was typed meanwhile.
+    if (e.call && entry().call === e.call) state.sent = r.sent || state.sent;
     setStatus(r.warning ? r.warning + " — " + r.text : r.text);
     return r.text;
   } catch (err) { setStatus(err.message); }
@@ -1316,7 +1321,7 @@ async function initLog() {
   $("opmode").textContent = state.running ? "RUN" : "S&P";
   $("opmode").onclick = () => setRunning(!state.running);
   $("call").addEventListener("input", () => {
-    if (!$("call").value) state.exchSent = false;
+    if (!$("call").value) { state.exchSent = false; state.sent = null; }
     clearTimeout(state.checkTimer); state.checkTimer = setTimeout(check, 150);
   });
   $("rescore").onclick = () => api("POST", "/api/rescore");

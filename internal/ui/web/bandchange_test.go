@@ -45,6 +45,18 @@ func TestBandChangeEndpoints(t *testing.T) {
 	}
 	_, st := m.Current()
 
+	// A message tells the page its serial number; the QSO is logged with it.
+	var msg struct {
+		Sent app.SentSerial `json:"sent"`
+	}
+	do("POST", "/api/message", `{"key":"2","entry":{"call":"K1XM","freq":14025,"mode":"CW"}}`, &msg)
+	if msg.Sent.Nr != 1 {
+		t.Errorf("message sent number %d", msg.Sent.Nr)
+	}
+	if got := st.SerialFor(app.Entry{FreqKHz: 14025, Mode: "CW", Sent: &app.SentSerial{Nr: 9, Key: msg.Sent.Key}}); got.Nr != 9 {
+		t.Errorf("sent 9, logs %d", got.Nr)
+	}
+
 	now := time.Now().UTC()
 	st.BandMap.Add(cluster.Spot{Call: "K1XM", FreqKHz: 14025, Comment: "CW", Time: now})
 	st.BandMap.Add(cluster.Spot{Call: "OH2BH", FreqKHz: 14030, Comment: "CW", Time: now})

@@ -153,6 +153,9 @@ type entryLine struct {
 	editing  *qso.QSO   // logged QSO being edited in the entry line, or nil
 	draft    entryDraft // the new QSO being typed meanwhile
 	exchSent bool       // the call and exchange went out for this QSO (ESM's first Enter)
+	// sent is the serial number a message gave the other station; the QSO
+	// is logged with it.
+	sent *app.SentSerial
 }
 
 func newEntryLine(v *logView) *entryLine {
@@ -165,7 +168,7 @@ func newEntryLine(v *logView) *entryLine {
 	l.call = l.input(callRune, "")
 	l.call.OnChanged = func(text string) {
 		if text == "" {
-			l.exchSent = false
+			l.exchSent, l.sent = false, nil
 		}
 		if text != "" && v.repeating {
 			v.setRepeat(false) // typing a call stops the CQ loop
@@ -269,7 +272,7 @@ func (l *entryLine) refreshInfo() {
 	if l.curPeriod > 0 {
 		l.period.SetText(strconv.Itoa(l.curPeriod))
 	}
-	l.nr.SetText(fmt.Sprintf("%03d", l.v.ses.NextSerial(b.Name, e.Mode)))
+	l.nr.SetText(fmt.Sprintf("%03d", l.v.st.SerialFor(e).Nr))
 }
 
 // input makes an entry-line field wired to the contest keys.
@@ -290,6 +293,7 @@ func (l *entryLine) entry() app.Entry {
 		RST:     strings.TrimSpace(l.rstSnt.Text),
 		RSTRcvd: strings.TrimSpace(l.rstRcv.Text),
 		Mode:    l.mode.Selected,
+		Sent:    l.sent,
 	}
 	e.FreqKHz, _ = strconv.ParseFloat(strings.TrimSpace(l.freq.Text), 64)
 	value := func(name string) string {
@@ -354,7 +358,7 @@ func (l *entryLine) enterPressed() {
 		l.focus(l.firstEmptyMandatory())
 	default:
 		l.v.send(pick(running, "PLUS", "2"))
-		l.v.logQSO(e)
+		l.v.logQSO(l.entry()) // with the number just sent
 	}
 }
 
@@ -506,7 +510,7 @@ func (l *entryLine) wipe() {
 	for _, f := range l.fieldsInOrder() {
 		f.SetText("")
 	}
-	l.exchSent = false
+	l.exchSent, l.sent = false, nil
 	l.refreshInfo()
 	l.info.Segments = nil
 	l.info.Refresh()
@@ -719,6 +723,11 @@ func (v *logView) send(key string) {
 	if e.Call != "" && sendsExchange(key, v.st.Running()) {
 		v.entry.exchSent = true // ESM's next Enter finishes the QSO
 	}
+	if e.Call != "" && v.entry.editing == nil {
+		// Settled here, before a caller logs the QSO.
+		e.Sent = v.st.SerialFor(e)
+		v.entry.sent = e.Sent
+	}
 	v.u.runTask(func() {
 		text, err := v.st.SendMessage(key, e)
 		text = macro.Display(text)
@@ -760,9 +769,8 @@ func (v *logView) tuAndLog() {
 		v.entry.saveEdit()
 		return
 	}
-	e := v.entry.entry()
 	v.send("PLUS")
-	v.logQSO(e)
+	v.logQSO(v.entry.entry())
 }
 
 func (v *logView) abort() {
