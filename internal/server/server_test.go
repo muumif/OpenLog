@@ -1313,3 +1313,26 @@ func TestRefusedStationStops(t *testing.T) {
 	}
 	a.waitOnline(t)
 }
+
+// TestPrivateChatStaysPrivate: a station that connects gets its own
+// private chat, not that of others.
+func TestPrivateChatStaysPrivate(t *testing.T) {
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	b := join(t, srv, "MULT", "")
+	a.net().SendChat("", "to all")
+	a.net().SendChat("mult", "to MULT")
+	waitFor(t, "chat", func() bool { return len(srv.Chat()) == 2 && len(b.net().Chat()) == 2 })
+	for _, st := range []*station{a, b} { // both see it again after reconnecting
+		st.net().SetOnline(false)
+		waitFor(t, "offline", func() bool { return !st.net().Connected() })
+		st.net().SetOnline(true)
+		st.waitOnline(t)
+		if n := len(st.net().Chat()); n != 2 {
+			t.Errorf("%d lines", n)
+		}
+	}
+	if c := join(t, srv, "THIRD", "").net().Chat(); len(c) != 1 || c[0].Text != "to all" {
+		t.Errorf("THIRD got %+v", c)
+	}
+}

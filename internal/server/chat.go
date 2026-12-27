@@ -80,4 +80,12 @@ func (c *chatLog) recent() []network.ChatMsg {
 	return slices.Clone(c.lines)
 }
 
+// recentFor is recent as station id may see it: what was sent to
+// everyone, and what it sent or was sent itself.
+func (c *chatLog) recentFor(id string) []network.ChatMsg {
+	return slices.DeleteFunc(c.recent(), func(m network.ChatMsg) bool {
+		return m.To != "" && m.To != id && m.From != id
+	})
+}
+
 func (c *chatLog) close() error { return c.f.Close() }

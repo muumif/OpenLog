@@ -574,7 +574,7 @@ func (s *Server) handshake(c *network.Conn) (*client, error) {
 	s.known[id] = cl.info
 	s.clients[cl] = true
 	info = s.infoLocked()
-	w := network.Message{Kind: network.KindWelcome, Server: &info, Header: s.ses.Header(), Chat: s.chat.recent(),
+	w := network.Message{Kind: network.KindWelcome, Server: &info, Header: s.ses.Header(), Chat: s.chat.recentFor(id),
 		Stations: s.stationsLocked()}
 	c.Send(w)
 	s.mu.Unlock()
