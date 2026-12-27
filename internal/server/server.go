@@ -520,13 +520,67 @@ func (s *Server) serveConn(c *network.Conn) {
 		return
 	}
 	defer s.drop(cl)
-	for {
-		m, err := c.Read(network.DeadAfter)
-		if err != nil {
-			return
+	in := make(chan network.Message, maxBatch)
+	go func() {
+		defer close(in)
+		for {
+			m, err := c.Read(network.DeadAfter)
+			if err != nil {
+				return
+			}
+			in <- m // read below until in is closed
 		}
-		s.handle(cl, m)
+	}()
+	for m := range in {
+		// What has arrived meanwhile is taken along: changes that wait
+		// (an upload) are stored together.
+		batch := []network.Message{m}
+		for len(batch) < maxBatch && len(in) > 0 {
+			batch = append(batch, <-in)
+		}
+		s.handleAll(cl, batch)
 	}
+}
+
+// maxBatch is how many changes of a station are stored together: enough
+// to upload a log quickly, while the others' changes do not wait long.
+const maxBatch = 100
+
+// handleAll processes messages from a station in order. Changes that
+// follow each other are stored together, unless they are of the same QSO:
+// the later one is checked against the result of the earlier.
+func (s *Server) handleAll(cl *client, ms []network.Message) {
+	var changes []network.Message
+	guids := map[string]bool{}
+	flush := func() {
+		if len(changes) > 0 {
+			s.change(cl, changes)
+			changes = nil
+			clear(guids)
+		}
+	}
+	for _, m := range ms {
+		if m.Kind != network.KindPut && m.Kind != network.KindDel {
+			flush()
+			s.handle(cl, m)
+			continue
+		}
+		if m.Kind == network.KindPut {
+			if m.QSO == nil || (m.GUID != "" && m.GUID != m.QSO.GUID) {
+				continue
+			}
+			m.GUID = m.QSO.GUID
+		}
+		if m.GUID == "" {
+			continue
+		}
+		if guids[m.GUID] {
+			flush()
+		}
+		guids[m.GUID] = true
+		changes = append(changes, m)
+	}
+	flush()
 }
 
 func (s *Server) handshake(c *network.Conn) (*client, error) {
@@ -738,10 +792,8 @@ func (s *Server) handle(cl *client, m network.Message) {
 		s.catchUp(cl, m, nil)
 	case network.KindDigest:
 		s.catchUp(cl, m, m.Revs)
-	case network.KindPut:
-		s.put(cl, m)
-	case network.KindDel:
-		s.del(cl, m)
+	case network.KindPut, network.KindDel:
+		s.handleAll(cl, []network.Message{m})
 	case network.KindInfo:
 		if m.Info != nil {
 			s.mu.Lock()
@@ -851,29 +903,36 @@ func (s *Server) catchUp(cl *client, m network.Message, revs []network.RevOf) {
 // not be saved.
 const storePause = time.Second
 
-// acceptLocked applies a station's change: the log first, then the
-// journal, then the ack to the station and the change to everyone else,
-// all under mu. When either cannot be written the station keeps the
-// change and sends it again (KindRefused). A change stored but not
-// journalled is then stored once more, which changes nothing.
-func (s *Server) acceptLocked(cl *client, guid string, q *qso.QSO) error {
-	del := q == nil
+// acceptLocked applies changes of a station, each of another QSO: the log
+// first, then the journal, then the acks to the station and the changes
+// to everyone else, all under mu. When either cannot be written the
+// station keeps the changes and sends them again (KindRefused). A change
+// stored but not journalled is then stored once more, which changes
+// nothing.
+func (s *Server) acceptLocked(cl *client, ms []network.Message) error {
 	refuse := func() error {
-		cl.c.Send(network.Message{Kind: network.KindRefused, GUID: guid, Reason: s.storeErr.Error()})
+		for _, m := range ms {
+			cl.c.Send(network.Message{Kind: network.KindRefused, GUID: m.GUID, Reason: s.storeErr.Error()})
+		}
 		return s.storeErr
 	}
 	if s.storeErr != nil && time.Now().Before(s.storeRetry) {
 		return refuse()
 	}
-	var seq int64
-	var err error
-	if del {
-		err = s.ses.ApplyRemote(nil, []string{guid})
-	} else {
-		err = s.ses.ApplyRemote([]*qso.QSO{q}, nil)
+	var put []*qso.QSO
+	var del []string
+	entries := make([]journalLine, len(ms))
+	for i, m := range ms {
+		entries[i] = journalLine{GUID: m.GUID, rev: rev{By: cl.id, Del: m.Kind == network.KindDel}}
+		if entries[i].Del {
+			del = append(del, m.GUID)
+		} else {
+			put = append(put, m.QSO.QSO())
+		}
 	}
+	err := s.ses.ApplyRemote(put, del)
 	if err == nil {
-		seq, err = s.jr.add(guid, cl.id, del)
+		err = s.jr.add(entries)
 	}
 	if err != nil {
 		s.storeErr = fmt.Errorf("a QSO from %s could not be saved, %s sends it again: %w", cl.id, cl.id, err)
@@ -881,15 +940,22 @@ func (s *Server) acceptLocked(cl *client, guid string, q *qso.QSO) error {
 		return refuse()
 	}
 	s.storeErr = nil
-	cl.c.Send(network.Message{Kind: network.KindAck, GUID: guid, Rev: seq, Seq: seq})
-	ch := s.changeLocked(guid)
-	m := network.Message{Kind: network.KindChange, Change: &ch}
-	for c := range s.clients {
-		if c != cl && c.live {
-			c.c.Send(m)
+	changes := make([]network.Change, len(entries))
+	for i, e := range entries {
+		cl.c.Send(network.Message{Kind: network.KindAck, GUID: e.GUID, Rev: e.Seq, Seq: e.Seq})
+		changes[i] = s.changeLocked(e.GUID)
+		m := network.Message{Kind: network.KindChange, Change: &changes[i]}
+		for c := range s.clients {
+			if c != cl && c.live {
+				c.c.Send(m)
+			}
 		}
 	}
-	go s.Events.Publish(EventLog, ch)
+	go func() {
+		for _, ch := range changes {
+			s.Events.Publish(EventLog, ch)
+		}
+	}()
 	return nil
 }
 
@@ -898,57 +964,45 @@ func (s *Server) conflictLocked(cl *client, guid string) {
 	cl.c.Send(network.Message{Kind: network.KindConflict, GUID: guid, Rev: ch.Seq, Change: &ch})
 }
 
-func (s *Server) put(cl *client, m network.Message) {
-	w := m.QSO
-	if w == nil || w.GUID == "" || (m.GUID != "" && m.GUID != w.GUID) {
-		return
-	}
+// change checks changes of a station (KindPut and KindDel, each of
+// another QSO) against the revisions they are based on, and stores those
+// that fit.
+func (s *Server) change(cl *client, ms []network.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !cl.live || !s.clients[cl] {
 		return
 	}
-	g := w.GUID
-	r, known := s.jr.revs[g]
-	if known && !r.Del {
-		// (Based on the current rev it is an edit that was stored but not
-		// journalled, which the other stations have not seen.)
-		if cur := s.wireLocked(g); cur != nil && cur.SameContact(w) && m.BaseRev != r.Seq {
+	var accept []network.Message
+	for _, m := range ms {
+		g := m.GUID
+		r, known := s.jr.revs[g]
+		switch {
+		case m.Kind == network.KindDel && (!known || r.Del):
+			cl.c.Send(network.Message{Kind: network.KindAck, GUID: g, Rev: r.Seq}) // nothing to delete
+		case m.Kind == network.KindPut && known && !r.Del && m.BaseRev != r.Seq && s.sameLocked(g, m.QSO):
 			// Sent again, e.g. after the ack was lost: nothing new.
+			// (Based on the current rev it is an edit that was stored but
+			// not journalled, which the other stations have not seen.)
 			cl.c.Send(network.Message{Kind: network.KindAck, GUID: g, Rev: r.Seq})
-			return
+		case known && m.BaseRev != r.Seq:
+			s.conflictLocked(cl, g) // changed (or deleted) since the station's copy
+		default:
+			accept = append(accept, m)
 		}
 	}
-	if known && m.BaseRev != r.Seq {
-		s.conflictLocked(cl, g) // changed (or deleted) since the station's copy
+	if len(accept) == 0 {
 		return
 	}
-	if err := s.acceptLocked(cl, g, w.QSO()); err != nil {
+	if err := s.acceptLocked(cl, accept); err != nil {
 		s.warnLocked(err)
 	}
 }
 
-func (s *Server) del(cl *client, m network.Message) {
-	g := m.GUID
-	if g == "" {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !cl.live || !s.clients[cl] {
-		return
-	}
-	r, known := s.jr.revs[g]
-	switch {
-	case !known || r.Del:
-		cl.c.Send(network.Message{Kind: network.KindAck, GUID: g, Rev: r.Seq}) // nothing to delete
-	case m.BaseRev != r.Seq:
-		s.conflictLocked(cl, g)
-	default:
-		if err := s.acceptLocked(cl, g, nil); err != nil {
-			s.warnLocked(err)
-		}
-	}
+// sameLocked reports whether the log holds a QSO just as w has it.
+func (s *Server) sameLocked(guid string, w *network.WireQSO) bool {
+	cur := s.wireLocked(guid)
+	return cur != nil && cur.SameContact(w)
 }
 
 func (s *Server) warnLocked(err error) {

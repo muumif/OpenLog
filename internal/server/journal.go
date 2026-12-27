@@ -141,22 +141,31 @@ func (j *journal) compact() error {
 	return fsutil.WriteFile(j.path, buf.Bytes(), 0o644)
 }
 
-// add records a change and returns its seq. The line is on the disk
-// before the change is acknowledged.
-func (j *journal) add(guid, by string, del bool) (int64, error) {
-	r := rev{Seq: j.seq + 1, By: by, Del: del}
-	b, _ := json.Marshal(journalLine{GUID: guid, rev: r})
-	if err := j.write(b); err != nil {
-		return 0, fmt.Errorf("journal: %w", err)
+// add records changes and gives each its seq. The lines are on the disk
+// before the changes are acknowledged. When that fails no seq is used.
+func (j *journal) add(entries []journalLine) error {
+	var buf []byte
+	for i := range entries {
+		entries[i].Seq = j.seq + int64(i) + 1
+		b, _ := json.Marshal(entries[i])
+		buf = append(buf, b...)
+		if i < len(entries)-1 {
+			buf = append(buf, '\n')
+		}
 	}
-	j.seq = r.Seq
-	j.revs[guid] = r
-	return r.Seq, nil
+	if err := j.write(buf); err != nil {
+		return fmt.Errorf("journal: %w", err)
+	}
+	for _, e := range entries {
+		j.seq = e.Seq
+		j.revs[e.GUID] = e.rev
+	}
+	return nil
 }
 
-// write appends a line and puts it on the disk.
-func (j *journal) write(line []byte) error {
-	b := append(line, '\n')
+// write appends a line, or several, and puts them on the disk.
+func (j *journal) write(lines []byte) error {
+	b := append(lines, '\n')
 	if j.torn {
 		b = append([]byte{'\n'}, b...) // so that half a line spoils only itself
 	}

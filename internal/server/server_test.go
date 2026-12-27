@@ -876,7 +876,7 @@ func TestJournalTornLine(t *testing.T) {
 	}
 	j.f.WriteString(`{"guid":"half`)
 	j.torn = true
-	if _, err := j.add("B", "RUN", false); err != nil {
+	if err := j.add([]journalLine{{GUID: "B", rev: rev{By: "RUN"}}}); err != nil {
 		t.Fatal(err)
 	}
 	j.close()
@@ -1496,5 +1496,100 @@ func TestSecondServerIsRefused(t *testing.T) {
 	srv.Close()
 	if err := other.OpenLog(path); err != nil {
 		t.Errorf("after the first closed: %v", err)
+	}
+}
+
+// TestChangesStoredTogether: changes that arrive together, with several of
+// one QSO, a conflict, a delete and a repeat among them, end as if they
+// had come one by one, with the acks in order.
+func TestChangesStoredTogether(t *testing.T) {
+	srv := newTestServer(t, "")
+	b := join(t, srv, "MULT", "")
+	c := rawStation(t, srv, "RAW")
+	var ms []network.Message
+	put := func(guid string, nr int, call string, base int64) {
+		w := wireQSO(nr)
+		w.GUID, w.Call = guid, call
+		ms = append(ms, network.Message{Kind: network.KindPut, QSO: w, BaseRev: base})
+	}
+	put("a", 1, "DL1A", 0)                                                         // 1
+	put("b", 2, "DL1B", 0)                                                         // 2
+	put("c", 3, "DL1C", 0)                                                         // 3
+	put("a", 1, "DL2A", 1)                                                         // 4: an edit based on the first
+	put("b", 2, "DL2B", 7)                                                         // a conflict
+	put("c", 3, "DL1C", 0)                                                         // sent again
+	ms = append(ms, network.Message{Kind: network.KindDel, GUID: "c", BaseRev: 3}) // 5
+	put("d", 4, "DL1D", 0)                                                         // 6
+	var cl *client
+	waitFor(t, "RAW", func() bool {
+		cl = srv.clientByID("RAW")
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return cl != nil && cl.live
+	})
+	srv.handleAll(cl, ms)
+	want := []string{"ack a 1", "ack b 2", "ack c 3", "conflict b 2", "ack c 3", "ack a 4", "ack c 5", "ack d 6"}
+	var got []string
+	for len(got) < len(want) {
+		m, err := c.Read(5 * time.Second)
+		if err != nil {
+			t.Fatal(err, got)
+		}
+		if m.Kind == network.KindAck || m.Kind == network.KindConflict {
+			got = append(got, fmt.Sprintf("%s %s %d", m.Kind, m.GUID, m.Rev))
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("answers %q\nwant    %q", got, want)
+	}
+	sameEverywhere(t, srv, b)
+	if got := sortedCalls(calls(b.ses())); got != sortedCalls(calls(srv.Session())) || !strings.Contains(got, "DL2A/") || strings.Contains(got, "DL1C/") {
+		t.Errorf("B has %q", got)
+	}
+}
+
+// TestUploadRefusedTogether: when the log cannot be written nothing of a
+// batch is acknowledged, and all of it can be sent again.
+func TestUploadRefusedTogether(t *testing.T) {
+	srv := newTestServer(t, "")
+	c := rawStation(t, srv, "RAW")
+	const n = 250
+	send := func(want network.Kind) {
+		t.Helper()
+		for i := range n {
+			w := wireQSO(i)
+			w.GUID = fmt.Sprint("q", i)
+			c.Send(network.Message{Kind: network.KindPut, QSO: w})
+		}
+		for i := 0; i < n; {
+			m, err := c.Read(30 * time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch m.Kind {
+			case network.KindAck, network.KindRefused, network.KindConflict:
+				if m.Kind != want {
+					t.Fatalf("%s, want %s", m.Kind, want)
+				}
+				i++
+			}
+		}
+	}
+	srv.mu.Lock() // a journal that cannot be written
+	good := srv.jr.f
+	srv.jr.f, _ = os.Open(srv.jr.path)
+	bad := srv.jr.f
+	srv.mu.Unlock()
+	send(network.KindRefused)
+	srv.mu.Lock()
+	bad.Close()
+	srv.jr.f, srv.storeRetry = good, time.Time{}
+	if srv.jr.seq != 0 {
+		t.Errorf("seq %d after refusing", srv.jr.seq)
+	}
+	srv.mu.Unlock()
+	send(network.KindAck)
+	if st := srv.Status(); st.QSOs != n || st.Seq != n {
+		t.Errorf("%d QSOs, seq %d", st.QSOs, st.Seq)
 	}
 }

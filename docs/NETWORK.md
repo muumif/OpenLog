@@ -210,6 +210,10 @@ An edit window remembers the QSO it was opened on. If another station's
 change arrives before the operator saves, the edit is not saved over it:
 the operator sees what the QSO is now and can save again to replace it.
 
+Changes that a station sends faster than the server stores them (a station
+back from offline) are stored up to 100 at a time: one write of the log and
+one of the journal, and then the `ack` for each.
+
 A station that cannot store the server's changes (its log file is locked,
 the disk full) warns its operator and does not count them as received: it
 asks for them again after 3 s, from the last one it stored.
