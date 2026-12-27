@@ -204,7 +204,10 @@ type WireQSO struct {
 	Origin    string    `json:"origin,omitempty"` // station ID that logged it
 	Operator  string    `json:"op,omitempty"`
 	XQSO      bool      `json:"xqso,omitempty"`
-	Timestamp time.Time `json:"ts"` // last change, for information only
+	Note      string    `json:"note,omitempty"`     // the operator's note (2.5.0 and later)
+	NoteBy    string    `json:"note_by,omitempty"`  // station that wrote it
+	NoteTime  time.Time `json:"note_time,omitzero"` // when, UTC
+	Timestamp time.Time `json:"ts"`                 // last change, for information only
 }
 
 // HzOf converts kHz to whole Hz.
@@ -219,7 +222,7 @@ func ToWire(q *qso.QSO) *WireQSO {
 		GUID: q.GUID, Time: q.Time.UTC(), Call: q.Call, Band: q.Band, FreqHz: HzOf(q.FreqKHz), Mode: q.Mode,
 		RST: q.RST, RSTRcvd: q.RSTRcvd, Nr: q.Nr, Rcvd: q.Rcvd, RecInfo: q.RecInfo, RecInfo2: q.RecInfo2,
 		RecInfo3: q.RecInfo3, Period: q.Period, Stn: q.Stn, Origin: q.OriginStnID, Operator: q.Operator,
-		XQSO: q.XQSO, Timestamp: q.Timestamp.UTC(),
+		XQSO: q.XQSO, Note: q.Note, NoteBy: q.NoteBy, NoteTime: q.NoteTime.UTC(), Timestamp: q.Timestamp.UTC(),
 	}
 }
 
@@ -229,7 +232,7 @@ func (w *WireQSO) QSO() *qso.QSO {
 		GUID: w.GUID, Time: w.Time.UTC(), Call: w.Call, Band: w.Band, FreqKHz: KHzOf(w.FreqHz), Mode: w.Mode,
 		RST: w.RST, RSTRcvd: w.RSTRcvd, Nr: w.Nr, Rcvd: w.Rcvd, RecInfo: w.RecInfo, RecInfo2: w.RecInfo2,
 		RecInfo3: w.RecInfo3, Period: w.Period, Stn: w.Stn, OriginStnID: w.Origin, Operator: w.Operator,
-		XQSO: w.XQSO, Timestamp: w.Timestamp.UTC(),
+		XQSO: w.XQSO, Note: w.Note, NoteBy: w.NoteBy, NoteTime: w.NoteTime.UTC(), Timestamp: w.Timestamp.UTC(),
 	}
 }
 
@@ -241,10 +244,11 @@ func (w *WireQSO) SameContact(o *WireQSO) bool {
 		return w == o
 	}
 	a, b := *w, *o
-	if !a.Time.Equal(b.Time) {
+	if !a.Time.Equal(b.Time) || !a.NoteTime.Equal(b.NoteTime) {
 		return false
 	}
 	a.Time, b.Time = time.Time{}, time.Time{}
+	a.NoteTime, b.NoteTime = time.Time{}, time.Time{}
 	a.Timestamp, b.Timestamp = time.Time{}, time.Time{}
 	return a == b
 }

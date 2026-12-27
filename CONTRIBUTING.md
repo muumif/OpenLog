@@ -159,7 +159,9 @@ changes"); `./scripts/release-notes.sh v2.3.0` previews them.
   bump `SchemaVersion`. The header's `ContestName` is the contest's
   CONTESTNAME, not its file id (`Library.Find` accepts both).
   `qsodata.rcvd` holds the received RST and exchange as `"599 004"`
-  (`logstore/rcvd.go`); `qso.QSO` has them split.
+  (`logstore/rcvd.go`); `qso.QSO` has them split. Notes on QSOs are a
+  CSV file beside the log (`logstore.NotesExt`), keyed by GUID and only
+  added to, never a table in it.
 - **No QSO without a band.** `Session.Log` returns `ErrNoBand`; without a
   radio the frequency comes from `Session.DefaultFreqKHz` or one typed in
   the call field.

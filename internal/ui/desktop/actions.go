@@ -36,6 +36,48 @@ func (v *logView) editLastQSO() {
 	}
 }
 
+// noteQSO adds, changes or removes the note on the QSO selected in the log
+// (Alt+N): the one being edited in the entry line, else the last QSO.
+func (v *logView) noteQSO() {
+	q := v.entry.editing
+	if q == nil {
+		q = v.lastQSO()
+	}
+	if q != nil {
+		v.noteDialog(q)
+	}
+}
+
+// noteDialog edits the note on q; an empty note removes it.
+func (v *logView) noteDialog(q *qso.QSO) {
+	base := *q
+	e := newTextEntry()
+	e.SetText(q.Note)
+	e.SetPlaceHolder("empty: no note")
+	title := fmt.Sprintf("Note on QSO %d with %s", q.ID, q.Call)
+	formDialog(v.u.Window, title, "Save", []*widget.FormItem{widget.NewFormItem("Note", e)}, fyne.NewSize(480, 160), func() {
+		edit := base
+		edit.Note = strings.TrimSpace(e.Text)
+		if err := v.ses.UpdateFrom(&base, &edit); err != nil {
+			v.entry.setStatus(err.Error())
+			v.entry.focusCall()
+			return
+		}
+		if l := v.entry; l.editing != nil && l.editing.ID == q.ID {
+			// The in-line edit saves against what it loaded: give it the
+			// note as saved, signed and timed, or Enter there would see a
+			// change made meanwhile.
+			if now, ok := v.ses.QSO(q.ID); ok {
+				l.editing.Note, l.editing.NoteBy, l.editing.NoteTime = now.Note, now.NoteBy, now.NoteTime
+			}
+			l.showEditInfo()
+		}
+		v.entry.setStatus(fmt.Sprintf("QSO %d with %s: %s", q.ID, q.Call, map[bool]string{true: "note removed", false: "note saved"}[edit.Note == ""]))
+		v.entry.focusCall()
+	})
+	v.u.Window.Canvas().Focus(e)
+}
+
 // toggleXQSO excludes or re-includes the last QSO (Ctrl+X).
 func (v *logView) toggleXQSO() {
 	if q := v.lastQSO(); q != nil {

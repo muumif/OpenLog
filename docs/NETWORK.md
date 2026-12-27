@@ -167,6 +167,11 @@ not the time of its last edit.
 - Every accepted change (`qso_put` or `qso_del`) gets the next `seq`,
   which becomes that QSO's revision (`rev`).
 - `Timestamp` travels with the QSO for information only.
+- A QSO's note travels with it, with the station that wrote it and when
+  (`note`, `note_by`, `note_time`; left out when there is none), so the
+  server and every station add the same row to their notes file. A
+  station older than 2.5.0 doesn't know notes: when it edits a QSO with
+  one, the note is removed.
 - A QSO's place in the contest recorder's files does not travel: the
   recordings are on the station that logged it, which keeps its tag
   when the server sends the QSO back.
@@ -305,7 +310,8 @@ copy of the log.
 | `<log>.journal.jsonl` | beside the master log | first line `{epoch, seq}`, then one `{seq, guid, del}` per change, deletes included; `{clean}` at the end when it was closed in order |
 | `<log>.lock` | beside the master log | locked while a server has the log open, so that a second server refuses it; the lock goes with the program, also after a crash |
 | `<log>.chat.jsonl` | beside the master log | the chat, one message per line of at most 1000 characters |
-| `<log>_auto_<time>.opl` | the backup folder, or beside the master log | automatic backups, made when the log changed: the newest 24 are kept, and the last of each hour before; other files, such as copies made by hand, are never deleted |
+| `<log>.notes.csv` | beside every log: the master log, each station's copy, and each backup | the notes on QSOs, a row per change: `time_utc, station, qso, call, band, mode, note, guid`. The last row of a GUID is that QSO's note; an empty note removes it |
+| `<log>_auto_<time>.opl` | the backup folder, or beside the master log | automatic backups, made when the log changed: the newest 24 are kept, and the last of each hour before; other files, such as copies made by hand, are never deleted. A deleted backup's notes file goes with it |
 | `<copy>.sync.json` | beside a station's copy | `epoch`, `client`, last `seq`, every QSO's `rev`, and the changes not yet acknowledged |
 | `<copy>.sync.jsonl` | beside a station's copy, while it is open | what changed in `.sync.json` since it was written, a line per save: `{gen, last_seq, set: [{guid, rev, pending}]}`. Lines whose `gen` is not that of `.sync.json` are out of date. It is folded into `.sync.json` every 1000 lines and when the log is closed |
 

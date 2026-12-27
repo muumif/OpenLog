@@ -197,7 +197,8 @@ func TestApplyRemoteScoresTogether(t *testing.T) {
 	}
 }
 
-// TestAutoBackupOnlyWhenChanged: no backup of a log that is unchanged.
+// TestAutoBackupOnlyWhenChanged: no backup of a log that is unchanged; a
+// backup has the notes on its QSOs, signed and timed as in the log.
 func TestAutoBackupOnlyWhenChanged(t *testing.T) {
 	s := bigLog(t, 20)
 	backup := func() string {
@@ -215,9 +216,13 @@ func TestAutoBackupOnlyWhenChanged(t *testing.T) {
 		t.Errorf("unchanged log copied to %s", p)
 	}
 	q := s.QSOs()[3]
-	q.Rcvd = "9"
+	q.Rcvd, q.Note = "9", "QSL via bureau"
 	if err := s.Update(q); err != nil {
 		t.Fatal(err)
+	}
+	noted, _ := s.QSO(q.ID)
+	if noted.NoteBy != DefaultStationID() || noted.NoteTime.IsZero() {
+		t.Errorf("note signed %q at %v, want this computer's station ID and a time", noted.NoteBy, noted.NoteTime)
 	}
 	p := backup()
 	if p == "" {
@@ -230,6 +235,8 @@ func TestAutoBackupOnlyWhenChanged(t *testing.T) {
 	defer c.Close()
 	if got := c.QSOs(); len(got) != 20 || got[3].Rcvd != "9" {
 		t.Errorf("the backup has %d QSOs", len(got))
+	} else if n := got[3]; n.Note != noted.Note || n.NoteBy != noted.NoteBy || !n.NoteTime.Equal(noted.NoteTime) {
+		t.Errorf("the backup's note %q by %q at %v, want %q by %q at %v", n.Note, n.NoteBy, n.NoteTime, noted.Note, noted.NoteBy, noted.NoteTime)
 	}
 	if err := s.DeleteGUID(q.GUID); err != nil {
 		t.Fatal(err)

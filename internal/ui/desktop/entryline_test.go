@@ -1,12 +1,18 @@
 package desktop
 
 import (
+	"os"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
+	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/config"
+	"github.com/muumif/openlog/internal/logstore"
 )
 
 // TestEntryLineTab checks that Tab goes round the entry line's fields in
@@ -51,4 +57,106 @@ func TestEntryLineTab(t *testing.T) {
 	if c.Focused() != want[len(want)-2] {
 		t.Error("Shift+Tab did not go back one field")
 	}
+}
+
+// TestQSONote checks Alt+N: it notes the QSO selected in the log, the
+// in-line edit of that QSO then saves without a conflict and keeps the
+// note, and without a selection it notes the last QSO.
+func TestQSONote(t *testing.T) {
+	v := cwView(t, config.Keyer{})
+	c := v.u.Window.Canvas()
+	for _, call := range []string{"W1AW", "K1ZZ"} {
+		if _, err := v.ses.Log(app.Entry{Call: call, RST: "599", RSTRcvd: "599", Rcvd: "5", FreqKHz: 14025, Mode: "CW"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v.refreshAll()
+	if it := findMenuItem(v.u.Window.MainMenu(), "Note on QSO…"); it == nil {
+		t.Fatal("no Note on QSO… menu item")
+	} else if sc, ok := it.Shortcut.(*desktop.CustomShortcut); !ok || sc.KeyName != fyne.KeyN || sc.Modifier != fyne.KeyModifierAlt {
+		t.Errorf("Note on QSO… shortcut %v, want Alt+N", it.Shortcut)
+	}
+	note := func(text string) {
+		t.Helper()
+		v.noteQSO()
+		e, ok := c.Focused().(*fieldEntry)
+		if !ok {
+			t.Fatalf("the note dialog's field has no focus (%T)", c.Focused())
+		}
+		e.SetText(text)
+		tapButton(t, c, "Save")
+	}
+	noteOf := func(id int) string {
+		q, _ := v.ses.QSO(id)
+		return q.Note
+	}
+
+	first := v.ses.QSOs()[0]
+	v.entry.beginEdit(first) // selected in the log
+	note("QSL via bureau")
+	if got := noteOf(first.ID); got != "QSL via bureau" {
+		t.Fatalf("selected QSO's note %q", got)
+	}
+	if q, _ := v.ses.QSO(first.ID); q.NoteBy != app.DefaultStationID() || time.Since(q.NoteTime) > time.Minute {
+		t.Errorf("note signed %q at %v, want this station now", q.NoteBy, q.NoteTime)
+	}
+	if _, err := os.Stat(logstore.NotesPath(v.ses.Store.Path())); err != nil {
+		t.Errorf("no notes file beside the log: %v", err)
+	}
+	v.entry.rstRcv.SetText("579")
+	v.entry.saveEdit() // Enter on the in-line edit
+	if v.entry.editing != nil {
+		t.Fatalf("in-line edit not saved: %s", v.entry.status.Text)
+	}
+	if q, _ := v.ses.QSO(first.ID); q.RSTRcvd != "579" || q.Note != "QSL via bureau" {
+		t.Errorf("after the in-line edit: report %q, note %q", q.RSTRcvd, q.Note)
+	}
+
+	last := v.ses.QSOs()[1]
+	note("worked on 80 too") // nothing selected: the last QSO
+	if noteOf(last.ID) != "worked on 80 too" || noteOf(first.ID) != "QSL via bureau" {
+		t.Errorf("notes %q / %q", noteOf(first.ID), noteOf(last.ID))
+	}
+	note("  ") // emptied: removed
+	if got := noteOf(last.ID); got != "" {
+		t.Errorf("emptied note kept as %q", got)
+	}
+	if c.Focused() != v.entry.call {
+		t.Error("focus did not return to the call field")
+	}
+}
+
+// tapButton taps the button labelled text in the dialog on top.
+func tapButton(t *testing.T, c fyne.Canvas, text string) {
+	t.Helper()
+	var find func(o fyne.CanvasObject) *widget.Button
+	find = func(o fyne.CanvasObject) *widget.Button {
+		if b, ok := o.(*widget.Button); ok && b.Text == text {
+			return b
+		}
+		if w, ok := o.(fyne.Widget); ok {
+			for _, ch := range test.WidgetRenderer(w).Objects() {
+				if b := find(ch); b != nil {
+					return b
+				}
+			}
+		}
+		if ct, ok := o.(*fyne.Container); ok {
+			for _, ch := range ct.Objects {
+				if b := find(ch); b != nil {
+					return b
+				}
+			}
+		}
+		return nil
+	}
+	top := c.Overlays().Top()
+	if top == nil {
+		t.Fatalf("no dialog to tap %s in", text)
+	}
+	b := find(top)
+	if b == nil {
+		t.Fatalf("no %s button in the dialog", text)
+	}
+	test.Tap(b)
 }

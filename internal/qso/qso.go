@@ -29,6 +29,9 @@ type QSO struct {
 	Operator    string    // operator callsign
 	RecFile     int       // contest recorder file index
 	RecPos      int       // position (seconds) in the recording
+	Note        string    // the operator's note on the QSO (logstore.NotesExt, not the log file)
+	NoteBy      string    // station that wrote the note
+	NoteTime    time.Time // when the note was written, UTC
 
 	Calc Calc // derived scoring data
 }

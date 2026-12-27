@@ -943,6 +943,15 @@ func (e *EditConflict) Error() string {
 		q.Call, q.RST, q.RSTRcvd, q.Rcvd, q.RecInfo, q.RecInfo2, q.RecInfo3)), " ")
 }
 
+// noteStation is the station ID a note written here is signed with: this
+// station's in multi-op, else the one made from the computer's name.
+func (s *Session) noteStation() string {
+	if s.StationID != "" {
+		return s.StationID
+	}
+	return DefaultStationID()
+}
+
 // Update replaces a QSO and re-scores.
 func (s *Session) Update(q *qso.QSO) error { return s.update(nil, q) }
 
@@ -978,6 +987,9 @@ func (s *Session) update(base, q *qso.QSO) error {
 		if b, ok := band.FromKHz(q.FreqKHz); ok {
 			q.Band = b.Name
 		}
+	}
+	if q.Note != old.Note { // written here and now; changes from elsewhere keep theirs
+		q.NoteBy, q.NoteTime = s.noteStation(), time.Now().UTC().Truncate(time.Second)
 	}
 	if err := s.Store.Save(q); err != nil {
 		s.mu.Unlock()
@@ -1500,6 +1512,7 @@ func (s *Session) backup(dir, tag string) (path string, err error) {
 	defer func() {
 		if err = errors.Join(err, out.Close()); err != nil {
 			os.Remove(dst) // half a copy is no backup
+			os.Remove(logstore.NotesPath(dst))
 			path = ""
 		}
 	}()

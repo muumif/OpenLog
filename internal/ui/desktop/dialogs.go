@@ -228,6 +228,7 @@ func (v *logView) editQSO(q *qso.QSO) {
 	call, tm := text(q.Call), text(q.Time.UTC().Format("2006-01-02 15:04:05"))
 	freq, mode := text(strconv.FormatFloat(q.FreqKHz, 'f', -1, 64)), text(q.Mode)
 	rst, rstRcvd, nr, op := text(q.RST), text(q.RSTRcvd), text(strconv.Itoa(q.Nr)), text(q.Operator)
+	note := text(q.Note)
 	xqso := newEscCheck("not counted (X-QSO)", nil)
 	xqso.SetChecked(q.XQSO)
 	items := []*widget.FormItem{
@@ -246,7 +247,7 @@ func (v *logView) editQSO(q *qso.QSO) {
 		exchEntries[name] = text(edit.Exchange(name))
 		items = append(items, widget.NewFormItem(label, exchEntries[name]))
 	}
-	items = append(items, widget.NewFormItem("Operator", op), widget.NewFormItem("", xqso))
+	items = append(items, widget.NewFormItem("Operator", op), widget.NewFormItem("Note", note), widget.NewFormItem("", xqso))
 
 	var d *dialog.CustomDialog
 	save := widget.NewButton("Save", func() {
@@ -260,6 +261,7 @@ func (v *logView) editQSO(q *qso.QSO) {
 		edit.Nr, _ = strconv.Atoi(strings.TrimSpace(nr.Text))
 		edit.RST, edit.RSTRcvd = strings.TrimSpace(rst.Text), strings.TrimSpace(rstRcvd.Text)
 		edit.Operator, edit.XQSO = strings.ToUpper(strings.TrimSpace(op.Text)), xqso.Checked
+		edit.Note = strings.TrimSpace(note.Text)
 		for name, e := range exchEntries {
 			*edit.ExchangeRef(name) = v.ses.CleanExchange(name, e.Text)
 		}

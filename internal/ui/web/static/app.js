@@ -17,7 +17,7 @@ const api = async (method, path, body) => {
 
 // sent: the serial number a message gave the other station; the QSO is logged with it.
 // exchSent: the call and exchange went out for this QSO (ESM's first Enter).
-const state = { fields: [], contest: {}, running: true, radio: null, checkTimer: 0, bmBand: "", exchSent: false, sent: null };
+const state = { fields: [], contest: {}, running: true, radio: null, checkTimer: 0, bmBand: "", exchSent: false, sent: null, selected: 0, qsos: [] };
 
 // app is /api/app: whether a log is open, recent logs, data folder.
 const app = { open: false, recent: [] };
@@ -316,6 +316,7 @@ document.addEventListener("keydown", async (ev) => {
   if (k === " " && !inNote && document.activeElement.closest("#entryForm") && document.activeElement.tagName === "INPUT") { ev.preventDefault(); return nextField(); }
   if (k === "Tab" && !ev.ctrlKey && !ev.altKey && !ev.metaKey && document.activeElement.closest("#entryForm") && document.activeElement.tagName === "INPUT") { ev.preventDefault(); return tabField(ev.shiftKey); }
   if (alt("W")) { ev.preventDefault(); return wipe(); }
+  if (alt("N")) { ev.preventDefault(); return noteSelected(); }
   if (alt("R")) { ev.preventDefault(); return setRunning(!state.running); }
   if (alt("P")) { ev.preventDefault(); const e = entry(); return api("POST", "/api/spot", { call: e.call, freq: e.freq }).then(() => setStatus("spotted " + e.call), (x) => setStatus(x.message)); }
   if (alt("L")) { ev.preventDefault(); return lookupCall(entry().call); }
@@ -349,21 +350,59 @@ async function renderFKeys() {
 
 async function refreshLog() {
   const qsos = await api("GET", "/api/qsos");
+  state.qsos = qsos;
   const tb = $("log").querySelector("tbody");
   tb.innerHTML = "";
   for (const q of qsos.slice(-300).reverse()) {
     const tr = document.createElement("tr");
     if (q.Calc.Dupe) tr.className = "dupe"; else if (q.Calc.Invalid) tr.className = "invalid";
+    if (q.ID === state.selected) tr.classList.add("selected");
+    if (q.Note) tr.title = "Note: " + q.Note;
     const mult = q.Calc.Mults.filter((m, i) => q.Calc.MultKey & (1 << i)).join(" ");
     const exch = [q.Rcvd, q.RecInfo, q.RecInfo2, q.RecInfo3].filter(Boolean).join(" ");
     for (const v of [q.ID, q.Time.slice(11, 16), q.Band, q.Mode, q.Call, q.RST, q.RSTRcvd, q.Nr, exch, q.Calc.Points, mult]) {
       const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
     }
     if (mult) tr.lastChild.className = "newmult";
+    tr.onclick = () => {
+      // A click selects the QSO (Alt+N notes it); a second click unselects.
+      state.selected = state.selected === q.ID ? 0 : q.ID;
+      for (const r of tb.querySelectorAll("tr.selected")) r.classList.remove("selected");
+      if (state.selected) tr.classList.add("selected");
+    };
     tr.ondblclick = () => editQSO(q);
     tr.oncontextmenu = (e) => openMenu(e, qsoMenu(q));
     tb.appendChild(tr);
   }
+}
+
+// noteSelected opens the note of the QSO selected in the log (Alt+N), or
+// of the last QSO when none is.
+function noteSelected() {
+  const q = state.qsos.find((x) => x.ID === state.selected) || state.qsos[state.qsos.length - 1];
+  if (!q) return setStatus("the log is empty");
+  noteQSO(q);
+}
+
+// noteQSO adds, changes or removes (when emptied) the note on a QSO.
+function noteQSO(q) {
+  const f = $("noteForm");
+  f.innerHTML = `<h2>Note on QSO ${q.ID} with ${esc(q.Call)}</h2>` +
+    `<label>Note<input name="note" size="40" maxlength="255" placeholder="empty: no note" value="${esc(q.Note || "")}"></label>` +
+    '<div class="buttons"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>';
+  const dlg = $("noteDlg");
+  dlg.returnValue = "";
+  dlg.showModal();
+  f.elements.note.focus();
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "save") return $("call").focus();
+    const note = f.elements.note.value.trim();
+    try {
+      await api("PUT", "/api/qso/" + q.ID, { ...q, Note: note, Base: q });
+      setStatus(`QSO ${q.ID} with ${q.Call}: ${note ? "note saved" : "note removed"}`);
+    } catch (e) { setStatus(e.message); }
+    $("call").focus();
+  };
 }
 
 // Exchange columns of a QSO and the contest field each one shows.
@@ -375,7 +414,7 @@ function editQSO(q, typed = q, note = "") {
   const label = Object.fromEntries(state.fields.map((f) => [f.name, f.label]));
   const rows = [["Call", "Call"], ["Time", "Time (UTC)"], ["FreqKHz", "Freq kHz"], ["Mode", "Mode"], ["RST", "RST sent"], ["RSTRcvd", "RST rcvd"], ["Nr", "Nr sent"]];
   for (const [col, field] of Object.entries(exchangeColumns)) if (label[field] || q[col]) rows.push([col, label[field] || col]);
-  rows.push(["Operator", "Operator"]);
+  rows.push(["Operator", "Operator"], ["Note", "Note"]);
   const value = (k) => (k === "Time" ? typed.Time.slice(0, 19).replace("T", " ") : typed[k]);
   const f = $("qsoForm");
   f.innerHTML = `<h2 class="span2">QSO ${q.ID}</h2>` + (note ? `<p class="span2">${esc(note)}</p>` : "") +
@@ -575,6 +614,7 @@ const callMenu = (c) => [
 // qsoMenu is a QSO's menu in the log.
 function qsoMenu(q) {
   return [["Edit QSO…", () => editQSO(q)],
+    ["Note on QSO…", () => noteQSO(q)],
     ...(q.RecFile > 0 ? [["Play recording", () => api("POST", `/api/qso/${q.ID}/play`).catch((x) => setStatus(x.message))]] : []),
     "-",
     ["Exclude from score (X-QSO)", () => api("PUT", "/api/qso/" + q.ID, { ...q, XQSO: !q.XQSO })

@@ -127,11 +127,16 @@ func TestCabrilloState(t *testing.T) {
 
 func TestADIFRoundTrip(t *testing.T) {
 	var b bytes.Buffer
-	if err := WriteADIF(&b, ctx(t)); err != nil {
+	c := ctx(t)
+	c.QSOs[0].Note = "QSL via bureau" // notes are kept beside the log, not exported
+	if err := WriteADIF(&b, c); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(b.String(), "<STX_STRING:2>14 ") {
 		t.Errorf("ADIF_KEYS not applied:\n%s", b.String())
+	}
+	if strings.Contains(b.String(), "QSL via bureau") {
+		t.Errorf("note in the ADIF:\n%s", b.String())
 	}
 	qs, problems, err := ReadADIF(&b)
 	if err != nil || len(problems) > 0 || len(qs) != 1 {

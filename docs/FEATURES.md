@@ -32,6 +32,9 @@
 - **Esc** closes the open dialog or menu, like its Cancel button.
 - **Edit and delete QSOs** in the entry line or an edit window; undo a
   wiped entry; X-QSOs; rescore; lock the log read-only.
+- **Notes on QSOs:** Alt+N adds a note to the QSO selected in the log (or
+  the last one), kept with its time and station ID in a CSV file beside
+  the log (`<log>.notes.csv`).
 - **Periods and serial numbers** per contest rules (per band, per mode).
 - **Contest clock** in the status bar: time to the start or the end, and
   the operating time used where the rules limit it (CQ WPX, WAE, ARRL

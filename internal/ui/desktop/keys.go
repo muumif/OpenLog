@@ -190,6 +190,7 @@ func keyHelpSections() []helpSection {
 		{"Ctrl+Up / Ctrl+Down", "next spot to work above / below (band map)"},
 		{"Alt+F9 / Alt+F10", "CW speed down / up (Alt+V set)"},
 		{"Alt+F  Ctrl+X", "edit last QSO / toggle X-QSO"},
+		{"Alt+N", "note on the selected QSO (else the last)"},
 		{"Ctrl+G  Ctrl+Q", "go to QSO number / last QSO"},
 		{"Ctrl+O", "operator login"},
 		{"Ctrl+M  Ctrl+R", "ESM on/off / repeat CQ loop"},

@@ -21,9 +21,10 @@ import (
 
 // Store is an open log file.
 type Store struct {
-	db   *sql.DB
-	path string
-	mu   sync.Mutex
+	db    *sql.DB
+	path  string
+	mu    sync.Mutex
+	notes *noteFile // the notes on QSOs, a file beside the log (NotesExt)
 }
 
 // busyWait is how long a write waits for another program that has the
@@ -45,6 +46,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if s.notes, err = openNotes(NotesPath(path)); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -52,7 +57,7 @@ func Open(path string) (*Store, error) {
 func (s *Store) Path() string { return s.path }
 
 // Close closes the log.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.db.Close(), s.notes.close()) }
 
 func (s *Store) init() error {
 	var n int
@@ -218,6 +223,7 @@ func (s *Store) QSOs() ([]*qso.QSO, error) {
 		}
 		out = append(out, q)
 	}
+	s.notes.fill(out)
 	return out, rows.Err()
 }
 
@@ -356,7 +362,15 @@ func (s *Store) Save(q *qso.QSO) error {
 
 // SaveAll writes many QSOs in one transaction (import, re-score). QSOs
 // with a zero ID get the next free ids, and a GUID when they have none.
+// Notes that changed then get their rows in the notes file.
 func (s *Store) SaveAll(qsos []*qso.QSO) error {
+	if err := s.saveAll(qsos); err != nil {
+		return err
+	}
+	return s.notes.record(qsos)
+}
+
+func (s *Store) saveAll(qsos []*qso.QSO) error {
 	return s.tx(func(tx *sql.Tx) error {
 		next, err := nextIDTx(tx)
 		if err != nil {

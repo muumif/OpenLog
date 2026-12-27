@@ -158,6 +158,7 @@ func (v *logView) qsoMenu() *fyne.Menu {
 		sep(),
 		item("Edit last QSO…", shortcut(fyne.KeyF, alt), v.editLastQSO),
 		item("Exclude from score (X-QSO)", shortcut(fyne.KeyX, ctrl), v.toggleXQSO),
+		item("Note on QSO…", shortcut(fyne.KeyN, alt), v.noteQSO),
 		sep(),
 		item("Jump to QSO…", shortcut(fyne.KeyG, ctrl), v.gotoQSODialog),
 		item("Jump to newest QSO", shortcut(fyne.KeyQ, ctrl), v.gotoLastQSO),

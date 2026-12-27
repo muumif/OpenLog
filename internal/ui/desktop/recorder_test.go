@@ -84,7 +84,7 @@ func TestRecorderWindow(t *testing.T) {
 	if q.RecFile != 1 {
 		t.Errorf("QSO logged while recording: file %d", q.RecFile)
 	}
-	if menuLabels(v.rowMenu(q)) != "Edit QSO…|Play recording|-|Exclude from score (X-QSO)|Look up callsign" {
+	if menuLabels(v.rowMenu(q)) != "Edit QSO…|Note on QSO…|Play recording|-|Exclude from score (X-QSO)|Look up callsign" {
 		t.Errorf("row menu of a recorded QSO: %s", menuLabels(v.rowMenu(q)))
 	}
 	if !strings.Contains(menuLabels(p.menu()), "Start recording") || p.menu().Items[0].Disabled == p.menu().Items[1].Disabled {

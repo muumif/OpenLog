@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/logstore"
 )
 
 // backupTag marks the server's automatic backups by name: only those are
@@ -34,7 +35,11 @@ func pruneBackups(dir, logPath string) error {
 	}
 	var errs []error
 	for _, t := range oldBackups(made) {
-		errs = append(errs, os.Remove(filepath.Join(dir, app.BackupName(logPath, backupTag, t))))
+		backup := filepath.Join(dir, app.BackupName(logPath, backupTag, t))
+		errs = append(errs, os.Remove(backup))
+		if err := os.Remove(logstore.NotesPath(backup)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err) // its notes go with it
+		}
 	}
 	return errors.Join(errs...)
 }

@@ -63,7 +63,10 @@ func (v *logView) callItems(call string) []*fyne.MenuItem {
 
 // rowMenu is a QSO's menu, in the log and on the check windows' QSO cells.
 func (v *logView) rowMenu(q *qso.QSO) *fyne.Menu {
-	edit := []*fyne.MenuItem{fyne.NewMenuItem("Edit QSO…", func() { v.editQSO(q) })}
+	edit := []*fyne.MenuItem{
+		fyne.NewMenuItem("Edit QSO…", func() { v.editQSO(q) }),
+		fyne.NewMenuItem("Note on QSO…", func() { v.noteDialog(q) }),
+	}
 	if q.RecFile > 0 {
 		edit = append(edit, fyne.NewMenuItem("Play recording", func() {
 			if err := v.st.PlayRecording(*q); err != nil {

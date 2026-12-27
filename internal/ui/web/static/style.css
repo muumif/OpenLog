@@ -56,6 +56,7 @@ table { border-collapse: collapse; width: 100%; font-family: ui-monospace, monos
 th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 tr.dupe td { color: var(--dupe); text-decoration: line-through; }
 tr.invalid td { color: var(--invalid); }
+tr.selected td { background: var(--accent); color: #fff; }
 td.newmult { color: var(--mult); font-weight: 600; }
 table.rate td { border-bottom: none; }
 table.rate td.num { text-align: right; }

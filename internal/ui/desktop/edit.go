@@ -75,9 +75,22 @@ func (l *entryLine) beginEdit(q *qso.QSO) {
 	l.mult.SetText(text)
 	l.az.SetText("")
 	l.v.showCheck(app.CheckResult{})
-	l.showInfo(fmt.Sprintf("Editing QSO %d  ·  Enter saves  ·  Esc cancels  ·  Up/Down moves", q.ID))
+	l.showEditInfo()
 	l.v.log.highlight(q.ID)
 	l.focusCall()
+}
+
+// showEditInfo shows the keys of the in-line edit, and the QSO's note.
+func (l *entryLine) showEditInfo() {
+	q := l.editing
+	if q == nil {
+		return
+	}
+	text := fmt.Sprintf("Editing QSO %d  ·  Enter saves  ·  Esc cancels  ·  Up/Down moves  ·  Alt+N note", q.ID)
+	if q.Note != "" {
+		text += "  ·  Note: " + q.Note
+	}
+	l.showInfo(text)
 }
 
 // endEdit leaves edit mode without saving and restores the new QSO that
