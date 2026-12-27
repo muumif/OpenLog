@@ -119,7 +119,11 @@ func (m *Manager) Join(ctx context.Context, addr, password string) error {
 		ss = syncState{Revs: map[string]int64{}, Pending: map[string]string{}, Client: newClientID()}
 	}
 	ss.Addr, ss.Name, ss.Epoch = addr, w.Server.Name, w.Server.Epoch
-	if err := saveSyncState(SyncPath(path), ss); err != nil {
+	if m.station != nil && m.station.Net != nil && m.station.Net.syncPath == SyncPath(path) {
+		// This copy is open now: its link writes the sync state once more
+		// when it is closed below, so it has to know the address.
+		m.station.Net.setAddr(addr)
+	} else if err := saveSyncState(SyncPath(path), ss); err != nil {
 		return err
 	}
 	netPasswordsMu.Lock()

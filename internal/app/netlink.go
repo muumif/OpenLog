@@ -187,6 +187,13 @@ func (nl *NetLink) Close() {
 	nl.mu.Unlock()
 }
 
+// setAddr changes where the server is reached, from the next connect on.
+func (nl *NetLink) setAddr(addr string) {
+	nl.mu.Lock()
+	nl.ss.Addr = addr
+	nl.mu.Unlock()
+}
+
 // Status is the link's state.
 func (nl *NetLink) Status() NetStatus {
 	nl.mu.Lock()

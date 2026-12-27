@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -1202,4 +1203,53 @@ func TestStationCannotStore(t *testing.T) {
 	if got := sortedCalls(calls(b.ses())); got != "DL1ABC/777 G4XYZ/3" {
 		t.Errorf("B has %q", got)
 	}
+}
+
+// forward is another address of srv; each connection waits delay first.
+func forward(t *testing.T, srv *Server, delay *atomic.Int64) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	to := srv.Addr().String()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				time.Sleep(time.Duration(delay.Load()))
+				d, err := net.Dial("tcp", to)
+				if err != nil {
+					return
+				}
+				defer d.Close()
+				go func() { io.Copy(d, c); d.Close() }()
+				io.Copy(c, d)
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// TestJoinAtNewAddress: the server moved, and the operator connects to
+// its new address with the log open.
+func TestJoinAtNewAddress(t *testing.T) {
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a)
+	addr := forward(t, srv, new(atomic.Int64))
+	if err := a.m.Join(context.Background(), addr, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.net().Status().Addr; got != addr {
+		t.Errorf("the link uses %s, joined %s", got, addr)
+	}
+	a.waitOnline(t)
+	sameEverywhere(t, srv, a)
 }
