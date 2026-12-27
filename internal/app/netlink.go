@@ -138,6 +138,7 @@ type NetLink struct {
 	online    bool // false after OFFLINE
 	digest    bool // send a full digest on the next connect (SYNCALL)
 	saveTimer *time.Timer
+	retry     *time.Timer // sends refused changes again; nil when none are
 	lastInfo  network.StationInfo
 	reserved  map[string]int   // serial number reserved per Session.SerialKey
 	asked     map[string]int64 // serial key → request id waiting for the server
@@ -173,6 +174,9 @@ func (nl *NetLink) Close() {
 	nl.mu.Lock()
 	if nl.saveTimer != nil {
 		nl.saveTimer.Stop()
+	}
+	if nl.retry != nil {
+		nl.retry.Stop()
 	}
 	nl.saveLocked()
 	nl.mu.Unlock()
@@ -498,6 +502,8 @@ func (nl *NetLink) handle(m network.Message) {
 		}
 	case network.KindConflict:
 		nl.conflict(m)
+	case network.KindRefused:
+		nl.refused(m)
 	case network.KindHeader:
 		nl.applyHeader(m.Header)
 	case network.KindStations:
@@ -642,6 +648,35 @@ func (nl *NetLink) ack(m network.Message) {
 		delete(nl.ss.Pending, g)
 	}
 	nl.scheduleSaveLocked()
+}
+
+// refusedRetry is the pause before changes the server could not save are
+// sent again.
+const refusedRetry = 3 * time.Second
+
+// refused keeps a change the server could not save (its log file is
+// locked, its disk full) and sends it again in a while.
+func (nl *NetLink) refused(m network.Message) {
+	nl.mu.Lock()
+	delete(nl.inflight, m.GUID)
+	delete(nl.again, m.GUID)
+	first := nl.retry == nil
+	if first {
+		nl.retry = time.AfterFunc(refusedRetry, func() {
+			nl.mu.Lock()
+			defer nl.mu.Unlock()
+			nl.retry = nil
+			for g := range nl.ss.Pending {
+				if !nl.inflight[g] {
+					nl.sendPendingLocked(g)
+				}
+			}
+		})
+	}
+	nl.mu.Unlock()
+	if first {
+		nl.warn("NOT saved on the server, kept here and sent again: " + m.Reason)
+	}
 }
 
 func (nl *NetLink) change(c network.Change) {

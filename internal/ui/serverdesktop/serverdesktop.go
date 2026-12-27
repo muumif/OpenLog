@@ -61,6 +61,9 @@ type UI struct {
 	net         netForm
 	newLog      *desktop.NewLogCard
 
+	warning  string // the last problem, shown until warnedAt + warnFor
+	warnedAt time.Time
+
 	pendingMu sync.Mutex
 	pending   map[string]bool // refreshes waiting, by later's key
 
@@ -121,7 +124,7 @@ func (u *UI) handle(ev app.Event) {
 		return
 	case server.EventWarning:
 		msg := fmt.Sprint(ev.Data)
-		fyne.Do(func() { u.status.SetText(msg) })
+		fyne.Do(func() { u.warning, u.warnedAt = msg, time.Now() })
 	}
 	u.later("state", u.refresh)
 }
@@ -498,6 +501,9 @@ func (u *UI) chatTab() fyne.CanvasObject {
 	return container.NewBorder(nil, bar, nil, nil, u.chatBox)
 }
 
+// warnFor is how long a problem stays in the status line.
+const warnFor = time.Minute
+
 // refresh shows the server's current state.
 func (u *UI) refresh() {
 	st := u.srv.Status()
@@ -512,6 +518,9 @@ func (u *UI) refresh() {
 			text += " — " + st.Err
 		}
 		u.status.SetText(text)
+	}
+	if u.warning != "" && time.Since(u.warnedAt) < warnFor {
+		u.status.SetText(u.warning)
 	}
 	if st.Running {
 		u.startStop.SetText("Stop server")

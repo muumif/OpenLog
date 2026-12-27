@@ -792,6 +792,7 @@ func (s *Session) Log(e Entry) (*qso.QSO, error) {
 	}
 	s.Engine.Add(q)
 	if err := s.Store.Save(q); err != nil {
+		s.Engine.EvaluateAll(s.qsos) // forget q
 		s.mu.Unlock()
 		return nil, err
 	}
@@ -833,14 +834,14 @@ func (s *Session) Update(q *qso.QSO) error {
 			q.Band = b.Name
 		}
 	}
+	if err := s.Store.Save(q); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	if old.GUID != q.GUID {
 		delete(s.byGUID, old.GUID)
 	}
 	*old = *q
-	if err := s.Store.Save(old); err != nil {
-		s.mu.Unlock()
-		return err
-	}
 	s.index(old)
 	err := s.rescoreLocked()
 	hook, c := s.onLocal, *old
@@ -934,8 +935,7 @@ func (s *Session) mergeLocked(in []*qso.QSO) (added int, saved []*qso.QSO, err e
 			if c.RecFile == 0 { // recordings stay on the station that made them
 				c.RecFile, c.RecPos = old.RecFile, old.RecPos
 			}
-			*old = c
-			toSave = append(toSave, old)
+			toSave = append(toSave, &c)
 			continue
 		}
 		c.ID = 0
@@ -945,11 +945,14 @@ func (s *Session) mergeLocked(in []*qso.QSO) (added int, saved []*qso.QSO, err e
 	if err := s.Store.SaveAll(toSave); err != nil {
 		return 0, nil, err
 	}
-	for _, q := range toSave {
-		if _, ok := s.byID[q.ID]; !ok {
+	for i, q := range toSave { // stored: now the log in memory follows
+		if old, ok := s.byID[q.ID]; ok {
+			*old = *q
+			toSave[i] = old
+		} else {
 			s.qsos = append(s.qsos, q) // new ids are above every id in the log
 		}
-		s.index(q)
+		s.index(toSave[i])
 	}
 	return added, toSave, s.rescoreLocked()
 }
@@ -974,7 +977,7 @@ func (s *Session) SetChangeHook(f func(LocalChange)) {
 // ApplyRemote stores changes decided elsewhere (by the network server):
 // put replaces the QSO with the same GUID or adds it, del removes QSOs
 // by GUID. It skips the read-only check and the change hook, and
-// re-scores once.
+// re-scores once. When it fails, applying the same change again is safe.
 func (s *Session) ApplyRemote(put []*qso.QSO, del []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1033,6 +1036,7 @@ func (s *Session) appendLocked(put []*qso.QSO) error {
 		add[i] = &c
 	}
 	if err := s.Store.SaveAll(add); err != nil {
+		s.Engine.EvaluateAll(s.qsos) // forget put
 		return err
 	}
 	for _, q := range add {

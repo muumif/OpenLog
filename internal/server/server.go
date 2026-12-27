@@ -74,11 +74,16 @@ type Server struct {
 	udp      net.PacketConn
 	running  bool
 	lastErr  string
-	ctx      context.Context // while a log is open
-	cancel   context.CancelFunc
-	clusters *clusterSet
-	numbers  map[string]int // serial numbers handed out, by Session.SerialKey
-	digests  int            // full digests answered (repairs; tests check resume avoids them)
+	// storeErr is why the last change could not be saved; until
+	// storeRetry others are refused at once, without waiting for the
+	// log file while mu is held.
+	storeErr   error
+	storeRetry time.Time
+	ctx        context.Context // while a log is open
+	cancel     context.CancelFunc
+	clusters   *clusterSet
+	numbers    map[string]int // serial numbers handed out, by Session.SerialKey
+	digests    int            // full digests answered (repairs; tests check resume avoids them)
 
 	// updates is the update check (its own lock).
 	updates updates
@@ -688,22 +693,40 @@ func (s *Server) catchUp(cl *client, m network.Message, revs []network.RevOf) {
 	}
 }
 
-// accept applies a station's change: journal first, then the log, then
-// the ack to the station and the change to everyone else, all under mu.
+// storePause is how long changes are refused at once after one could
+// not be saved.
+const storePause = time.Second
+
+// acceptLocked applies a station's change: the log first, then the
+// journal, then the ack to the station and the change to everyone else,
+// all under mu. When either cannot be written the station keeps the
+// change and sends it again (KindRefused). A change stored but not
+// journalled is then stored once more, which changes nothing.
 func (s *Server) acceptLocked(cl *client, guid string, q *qso.QSO) error {
 	del := q == nil
-	seq, err := s.jr.add(guid, cl.id, del)
-	if err != nil {
-		return err
+	refuse := func() error {
+		cl.c.Send(network.Message{Kind: network.KindRefused, GUID: guid, Reason: s.storeErr.Error()})
+		return s.storeErr
 	}
+	if s.storeErr != nil && time.Now().Before(s.storeRetry) {
+		return refuse()
+	}
+	var seq int64
+	var err error
 	if del {
 		err = s.ses.ApplyRemote(nil, []string{guid})
 	} else {
 		err = s.ses.ApplyRemote([]*qso.QSO{q}, nil)
 	}
-	if err != nil {
-		log.Printf("storing %s: %v", guid, err)
+	if err == nil {
+		seq, err = s.jr.add(guid, cl.id, del)
 	}
+	if err != nil {
+		s.storeErr = fmt.Errorf("a QSO from %s could not be saved, %s sends it again: %w", cl.id, cl.id, err)
+		s.storeRetry = time.Now().Add(storePause)
+		return refuse()
+	}
+	s.storeErr = nil
 	cl.c.Send(network.Message{Kind: network.KindAck, GUID: guid, Rev: seq, Seq: seq})
 	ch := s.changeLocked(guid)
 	m := network.Message{Kind: network.KindChange, Change: &ch}
@@ -734,7 +757,9 @@ func (s *Server) put(cl *client, m network.Message) {
 	g := w.GUID
 	r, known := s.jr.revs[g]
 	if known && !r.Del {
-		if cur := s.wireLocked(g); cur != nil && cur.SameContact(w) {
+		// (Based on the current rev it is an edit that was stored but not
+		// journalled, which the other stations have not seen.)
+		if cur := s.wireLocked(g); cur != nil && cur.SameContact(w) && m.BaseRev != r.Seq {
 			// Sent again, e.g. after the ack was lost: nothing new.
 			cl.c.Send(network.Message{Kind: network.KindAck, GUID: g, Rev: r.Seq})
 			return

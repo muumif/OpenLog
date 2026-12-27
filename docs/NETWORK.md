@@ -152,6 +152,7 @@ C → S  qso_put  {qso, base}       base: the rev the edit was made from (0 for 
 C → S  qso_del  {guid, base}
 S → C  ack      {guid, rev, seq}  to the sender; seq 0 means nothing changed (the same content again)
 S → C  change   {seq, by, guid, qso | del}            to every other station
+S → C  refused  {guid, reason}    not saved (log file locked, disk full): the station keeps it and sends it again
 S → C  conflict {guid, change}    base ≠ the server's rev: the server's version, which the station takes
 ```
 
@@ -169,9 +170,13 @@ The server assigns a `seq` and queues its `ack` and `change` messages
 under one lock, so every station sees sequence numbers in increasing
 order. A station that sees a gap (`seq` > last + 1) asks to resume.
 
-Writes are made in this order: first a line in the journal, then the
-SQLite log, then the ack. A change the server has acknowledged is
-therefore on disk.
+Writes are made in this order: first the SQLite log, then a line in the
+journal, then the ack. A change the server has acknowledged is
+therefore on disk. If either write fails, nothing is acknowledged: the
+server sends `refused` and shows a warning, and the station keeps the
+change as pending, warns its operator and sends it again after 3 s.
+Sending a change again is always safe. Stations older than this message
+ignore it and send the change again when they next connect.
 
 ### Catching up
 

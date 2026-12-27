@@ -56,6 +56,7 @@ const (
 	KindAck      Kind = "ack"      // S→C: GUID, Rev, Seq (0: nothing new)
 	KindChange   Kind = "change"   // S→C: Change (another station's change)
 	KindConflict Kind = "conflict" // S→C: GUID, Change (the server's version)
+	KindRefused  Kind = "refused"  // S→C: GUID, Reason (not saved: send it again later)
 
 	KindInfo        Kind = "info"         // C→S: Info (band, mode, freq …)
 	KindStations    Kind = "stations"     // S→C: Stations

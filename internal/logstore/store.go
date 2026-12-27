@@ -26,9 +26,16 @@ type Store struct {
 	mu   sync.Mutex
 }
 
+// busyWait is how long a write waits for another program that has the
+// log file locked before it fails.
+const busyWait = 2 * time.Second
+
 // Open opens or creates a log file and upgrades its schema if needed.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path)
+	// Transactions take the write lock at once: SQLite only waits
+	// (busyWait) for another program's lock at the start of one, not
+	// when a transaction that has read goes on to write.
+	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(%d)&_txlock=immediate", path, busyWait.Milliseconds()))
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +80,9 @@ func (s *Store) init() error {
 	ver, _ := strconv.Atoi(v)
 	if ver > SchemaVersion {
 		return fmt.Errorf("log version %d is newer than supported %d", ver, SchemaVersion)
+	}
+	if ver == SchemaVersion {
+		return s.migrateRSTRcvd()
 	}
 	err := s.tx(func(tx *sql.Tx) error {
 		for ver < SchemaVersion {

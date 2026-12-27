@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"fmt"
 	"net"
 	"os"
@@ -726,4 +727,83 @@ func TestSpotModeFilter(t *testing.T) {
 	if err != nil || !slices.Equal(again.HideSpotModes, []string{cluster.ModePhone, cluster.ModeDigital}) {
 		t.Errorf("server.json filter %v %v", again.HideSpotModes, err)
 	}
+}
+
+// lockLog locks the master log as another program would.
+func lockLog(t *testing.T, srv *Server) (unlock func()) {
+	t.Helper()
+	db, err := sql.Open("sqlite", srv.Status().Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("begin immediate"); err != nil {
+		t.Fatal(err)
+	}
+	return func() { db.Exec("rollback"); db.Close() }
+}
+
+// TestUnsavedChangeIsKept: a QSO the server cannot save is not
+// acknowledged; the station keeps it and it arrives later, everywhere.
+func TestUnsavedChangeIsKept(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a, b)
+	warned, atA := srv.Events.Subscribe(), a.ses().Events.Subscribe()
+
+	unlock := lockLog(t, srv)
+	logQSO(t, a, "OH2AB", "2")
+	for i, ch := range []chan app.Event{warned, atA} {
+		timeout := time.After(5 * time.Second)
+		for ev := (app.Event{}); ev.Type != EventWarning; { // both buses call it "warning"
+			select {
+			case ev = <-ch:
+			case <-timeout:
+				t.Fatalf("no warning at %s", []string{"the server", "the station"}[i])
+			}
+		}
+	}
+	if got := serverCalls(srv); got != "DL1ABC/1" || a.net().Status().Pending != 1 || calls(b.ses()) != "DL1ABC/1" {
+		t.Errorf("unsaved: server %q, A pending %d, B %q", got, a.net().Status().Pending, calls(b.ses()))
+	}
+	unlock()
+	waitFor(t, "the QSO sent again", func() bool { return a.net().Status().Pending == 0 })
+	sameEverywhere(t, srv, a, b)
+
+	if err := srv.OpenLog(srv.Status().Log); err != nil { // and it is still there after a restart
+		t.Fatal(err)
+	}
+	a.waitOnline(t)
+	sameEverywhere(t, srv, a, b)
+	if got := calls(a.ses()); got != "DL1ABC/1 OH2AB/2" {
+		t.Errorf("A has %q", got)
+	}
+}
+
+// TestJournalWriteFails: a QSO stored but not journalled is refused, and
+// sending it again completes it.
+func TestJournalWriteFails(t *testing.T) {
+	srv := newTestServer(t, "")
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a, b)
+	srv.mu.Lock()
+	f := srv.jr.f
+	srv.jr.f, _ = os.Open(srv.jr.path) // read-only: writes fail
+	srv.mu.Unlock()
+	q := a.ses().QSOs()[0]
+	q.Rcvd = "7"
+	if err := a.ses().Update(q); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the edit in the log", func() bool { return serverCalls(srv) == "DL1ABC/7" })
+	if calls(b.ses()) != "DL1ABC/1" || a.net().Status().Pending != 1 {
+		t.Errorf("B %q, A pending %d", calls(b.ses()), a.net().Status().Pending)
+	}
+	srv.mu.Lock()
+	srv.jr.f.Close()
+	srv.jr.f = f
+	srv.mu.Unlock()
+	sameEverywhere(t, srv, a, b)
 }
