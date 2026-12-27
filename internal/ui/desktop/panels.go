@@ -669,8 +669,7 @@ type clusterPanel struct {
 	selected string // node name, or host:port typed in the search box
 	state    *widget.Label
 	cmd      *widget.Entry
-	output   *widget.Label
-	scroll   *container.Scroll
+	output   *LineOutput
 	lines    []string
 	content  fyne.CanvasObject
 }
@@ -703,8 +702,7 @@ func newClusterPanel(v *logView) *clusterPanel {
 	disconnect := newMenuButton("Disconnect", nil, p.showMenu, p.disconnect)
 	p.state = widget.NewLabel("Not connected")
 
-	p.output = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
-	p.scroll = container.NewVScroll(p.output)
+	p.output = NewLineOutput()
 	p.cmd = widget.NewEntry()
 	p.cmd.SetPlaceHolder("cluster command, e.g. SH/DX")
 	p.cmd.OnSubmitted = func(line string) {
@@ -715,7 +713,7 @@ func newClusterPanel(v *logView) *clusterPanel {
 		p.cmd.SetText("")
 	}
 	top := container.NewBorder(nil, nil, nil, container.NewHBox(connect, disconnect), p.search)
-	split := container.NewVSplit(p.list, p.scroll)
+	split := container.NewVSplit(p.list, p.output)
 	split.Offset = 0.35
 	p.content = newMenuArea(container.NewBorder(container.NewVBox(top, p.state), p.cmd, nil, nil, split), p.showMenu)
 	p.filter("")
@@ -792,7 +790,7 @@ func (p *clusterPanel) menu(node string) *fyne.Menu {
 	connect.Disabled = target == ""
 	clear := fyne.NewMenuItem("Clear output", func() {
 		p.lines = nil
-		p.output.SetText("")
+		p.refresh()
 		p.v.entry.focusCall()
 	})
 	return joinMenus(first,
@@ -808,12 +806,17 @@ func (p *clusterPanel) disconnect() {
 	p.state.SetText("Not connected")
 }
 
+// append keeps a line of the node's output. The window shows it with the
+// next refresh: a skimmer feed sends far more lines than redraws are worth.
 func (p *clusterPanel) append(line string) {
 	p.lines = append(p.lines, line)
 	if len(p.lines) > clusterLines {
 		p.lines = p.lines[len(p.lines)-clusterLines:]
 	}
-	p.output.SetText(strings.Join(p.lines, "\n"))
-	p.scroll.Refresh() // let the scroll area grow with the text
-	p.scroll.ScrollToBottom()
+	if p.v.wm.isOpen(winCluster) {
+		p.v.later("cluster", p.refresh)
+	}
 }
+
+// refresh shows the lines kept.
+func (p *clusterPanel) refresh() { p.output.SetLines(p.lines) }

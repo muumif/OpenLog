@@ -130,6 +130,7 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.wm.add(winRate, "Rate", 7, v.rate.content, rect{0.3, 0, side - 0.3, 0.36}, false)
 	v.wm.byID[winRate].onOpen = v.rate.refresh
 	v.wm.add(winCluster, "Cluster", 8, v.cluster.content, rect{0, 0, side, top}, false)
+	v.wm.byID[winCluster].onOpen = v.cluster.refresh
 	v.wm.add(winNetwork, "Network", 9, v.network.content, rect{0.3, top / 2, side - 0.3, top / 2}, false)
 	v.wm.add(winLookup, "Station info", 10, v.lookup.content, rect{0.3, 0, side - 0.3, 0.2}, true)
 	v.wm.add(winStats, "Statistics", 11, v.stats.content, rect{0, 0, side, top}, false)

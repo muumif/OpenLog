@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -645,10 +646,19 @@ func TestLocalContestLayout(t *testing.T) {
 		t.Errorf("host:port selection %q", v.cluster.selected)
 	}
 	v.handle(app.Event{Type: "cluster_line", Data: "Hello ES2MU, this is TEST-1"})
-	if !strings.Contains(v.cluster.output.Text, "Hello ES2MU") {
-		t.Errorf("cluster output %q", v.cluster.output.Text)
+	if v.cluster.output.Text() != "" {
+		t.Error("the closed Cluster window was drawn")
 	}
 	v.wm.show(winCluster)
+	if got := v.cluster.output.Text(); !strings.Contains(got, "Hello ES2MU") {
+		t.Errorf("cluster output %q", got)
+	}
+	for i := range 2 * clusterLines {
+		v.handle(app.Event{Type: "cluster_line", Data: fmt.Sprintf("line %d", i)})
+	}
+	if got := strings.Split(v.cluster.output.Text(), "\n"); len(got) != clusterLines || got[len(got)-1] != fmt.Sprintf("line %d", 2*clusterLines-1) {
+		t.Errorf("%d lines shown, the last %q", len(got), got[len(got)-1])
+	}
 	screenshot(t, u, "cluster.png")
 
 	// Check callsign: ES-LL-KV has a column per period.

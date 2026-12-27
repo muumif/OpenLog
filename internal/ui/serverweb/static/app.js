@@ -44,7 +44,8 @@ function render() {
   renderClusters();
   renderSpotModes();
   renderChat(state.chat);
-  $("clusterOut").textContent = (state.cluster_lines || []).map((l) => `${l.node}: ${l.text}`).join("\n");
+  clusterOut = (state.cluster_lines || []).map((l) => `${l.node}: ${l.text}`).slice(-clusterKeep);
+  $("clusterOut").textContent = clusterOut.join("\n");
   $("clusterOut").scrollTop = 1e9;
   $("nodeList").innerHTML = (state.nodes || []).map((n) => `<option value="${esc(n)}">`).join("");
 }
@@ -188,6 +189,22 @@ function setup() {
   };
 }
 
+// The cluster output shown: the last clusterKeep lines, drawn at most
+// every 200 ms, since a skimmer feed (RBN) sends many lines a second.
+const clusterKeep = 300;
+let clusterOut = [], clusterTimer = null;
+function addClusterLine(line) {
+  clusterOut.push(line);
+  if (clusterOut.length > clusterKeep) clusterOut.shift();
+  clusterTimer ??= setTimeout(() => {
+    clusterTimer = null;
+    const out = $("clusterOut");
+    const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
+    out.textContent = clusterOut.join("\n");
+    if (atEnd) out.scrollTop = 1e9;
+  }, 200);
+}
+
 let pending = null;
 function later() { if (!pending) pending = setTimeout(() => { pending = null; refresh(); }, 250); }
 
@@ -196,10 +213,7 @@ function connect() {
   ws.onmessage = (m) => {
     const ev = JSON.parse(m.data);
     if (ev.type === "cluster_line" && state) {
-      const out = $("clusterOut");
-      const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
-      out.textContent += `\n${ev.data.node}: ${ev.data.text}`;
-      if (atEnd) out.scrollTop = 1e9;
+      addClusterLine(`${ev.data.node}: ${ev.data.text}`);
       return;
     }
     if (ev.type === "warning") showError(new Error(ev.data));

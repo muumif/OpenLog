@@ -591,7 +591,7 @@ function clusterMenu() {
   return [
     ["Connect", () => api("POST", "/api/cluster/connect", { node }).then(() => setStatus("cluster connected"), (x) => setStatus(x.message)), { disabled: !node }],
     ["Disconnect", () => api("POST", "/api/cluster/disconnect").then(() => setStatus("cluster disconnected"), (x) => setStatus(x.message))],
-    ["Clear output", () => { $("cluster").textContent = ""; }],
+    ["Clear output", () => { clusterOut = []; $("cluster").textContent = ""; }],
     "-", ["Cluster settings…", () => openSettings("Cluster")]];
 }
 
@@ -841,6 +841,26 @@ async function openMessages() {
 
 // ---------- events ----------
 
+// Spots and cluster lines come in floods (the RBN skimmers): the band map
+// and the cluster output are drawn at most every 200 ms.
+let bandmapTimer = null;
+function bandmapLater() {
+  bandmapTimer ??= setTimeout(() => { bandmapTimer = null; refreshBandmap(); }, 200);
+}
+
+const clusterKeep = 300; // lines shown
+let clusterOut = [], clusterTimer = null;
+function addClusterLine(line) {
+  clusterOut.push(line);
+  if (clusterOut.length > clusterKeep) clusterOut.shift();
+  clusterTimer ??= setTimeout(() => {
+    clusterTimer = null;
+    const p = $("cluster");
+    p.textContent = clusterOut.join("\n");
+    p.scrollTop = p.scrollHeight;
+  }, 200);
+}
+
 function connectEvents() {
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
   ws.onmessage = (m) => {
@@ -854,9 +874,9 @@ function connectEvents() {
         if (ev.data.mode && [...$("mode").options].some((o) => o.value === ev.data.mode)) $("mode").value = ev.data.mode;
         if (ev.data.radio === 2) worldMap.freq2 = String(ev.data.state.FreqA / 1000);
         break;
-      case "spot": refreshBandmap(); break;
+      case "spot": bandmapLater(); break;
       case "ownspot": worldMapLater(); break;
-      case "cluster_line": { const p = $("cluster"); p.textContent += ev.data + "\n"; p.scrollTop = p.scrollHeight; break; }
+      case "cluster_line": addClusterLine(ev.data); break;
       case "network": if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`); refreshNetwork(); break;
       case "warning": setStatus(ev.data); break;
       case "recorder": refreshRecorder(); break;

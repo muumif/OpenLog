@@ -23,6 +23,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/network"
@@ -52,8 +53,7 @@ type UI struct {
 	logInfo     *widget.Label
 	stations    *widget.Label
 	clusters    *fyne.Container
-	clusterOut  *widget.Label
-	clusterBox  *container.Scroll
+	clusterOut  *desktop.LineOutput
 	cmdNode     *widget.Select
 	spotModes   *widget.Button // the Clusters tab's settings menu: the modes passed on
 	chat        *widget.Label
@@ -62,11 +62,14 @@ type UI struct {
 	newLog      *desktop.NewLogCard
 
 	pendingMu sync.Mutex
-	pending   bool
+	pending   map[string]bool // refreshes waiting, by later's key
 
 	// runLoop starts the event pump, runTask a background job such as
 	// the update check (tests replace them).
 	runLoop, runTask func(func())
+	// runAfter calls a function on another goroutine after a pause
+	// (tests replace it).
+	runAfter func(time.Duration, func())
 }
 
 type netForm struct {
@@ -84,7 +87,8 @@ func New(srv *server.Server) *UI {
 }
 
 func newUI(a fyne.App, srv *server.Server) *UI {
-	u := &UI{App: a, Window: a.NewWindow(AppName), srv: srv, runLoop: func(f func()) { go f() }, runTask: func(f func()) { go f() }}
+	u := &UI{App: a, Window: a.NewWindow(AppName), srv: srv, runLoop: func(f func()) { go f() }, runTask: func(f func()) { go f() },
+		runAfter: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, pending: map[string]bool{}}
 	u.Window.SetMaster()
 	u.Window.Resize(fyne.NewSize(1100, 760))
 	u.build()
@@ -100,38 +104,46 @@ func (u *UI) Run() {
 // start fills the window and follows the server's events.
 func (u *UI) start() {
 	u.refresh()
+	u.refreshClusterLines()
 	ch := u.srv.Events.Subscribe()
 	u.runLoop(func() {
 		for ev := range ch {
-			if ev.Type == server.EventClusterLine {
-				if l, ok := ev.Data.(server.ClusterLine); ok {
-					fyne.Do(func() { u.appendClusterLine(l) })
-				}
-				continue
-			}
-			if ev.Type == server.EventWarning {
-				msg := fmt.Sprint(ev.Data)
-				fyne.Do(func() { u.status.SetText(msg) })
-			}
-			u.later()
+			u.handle(ev)
 		}
 	})
 }
 
-// later coalesces bursts of events into one refresh.
-func (u *UI) later() {
+// handle follows one server event (off the UI thread).
+func (u *UI) handle(ev app.Event) {
+	switch ev.Type {
+	case server.EventClusterLine:
+		u.later("lines", u.refreshClusterLines)
+		return
+	case server.EventWarning:
+		msg := fmt.Sprint(ev.Data)
+		fyne.Do(func() { u.status.SetText(msg) })
+	}
+	u.later("state", u.refresh)
+}
+
+// later coalesces bursts of events (a skimmer feed's lines) into one call
+// of fn on the UI thread, 200 ms after the first. The next one is taken
+// only when fn starts: Fyne's queue has no limit, so work must not be
+// added to it faster than the window gets it done.
+func (u *UI) later(key string, fn func()) {
 	u.pendingMu.Lock()
-	if u.pending {
-		u.pendingMu.Unlock()
+	defer u.pendingMu.Unlock()
+	if u.pending[key] {
 		return
 	}
-	u.pending = true
-	u.pendingMu.Unlock()
-	time.AfterFunc(200*time.Millisecond, func() {
-		u.pendingMu.Lock()
-		u.pending = false
-		u.pendingMu.Unlock()
-		fyne.Do(u.refresh)
+	u.pending[key] = true
+	u.runAfter(200*time.Millisecond, func() {
+		fyne.Do(func() {
+			u.pendingMu.Lock()
+			delete(u.pending, key)
+			u.pendingMu.Unlock()
+			fn()
+		})
 	})
 }
 
@@ -308,9 +320,7 @@ func (u *UI) clustersTab() fyne.CanvasObject {
 		node.SetText("")
 		login.SetText("")
 	})
-	u.clusterOut = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
-	u.clusterOut.Wrapping = fyne.TextWrapWord
-	u.clusterBox = container.NewVScroll(u.clusterOut)
+	u.clusterOut = desktop.NewLineOutput()
 	u.cmdNode = widget.NewSelect(nil, nil)
 	cmd := widget.NewEntry()
 	cmd.SetPlaceHolder("command, e.g. SH/DX 20")
@@ -332,7 +342,7 @@ func (u *UI) clustersTab() fyne.CanvasObject {
 	}
 	addRow := container.NewBorder(nil, nil, nil, container.NewHBox(add, u.spotModes), container.NewGridWithColumns(2, node, login))
 	top := container.NewVBox(u.clusters, addRow, widget.NewSeparator())
-	return container.NewBorder(top, container.NewBorder(nil, nil, u.cmdNode, nil, cmd), nil, nil, u.clusterBox)
+	return container.NewBorder(top, container.NewBorder(nil, nil, u.cmdNode, nil, cmd), nil, nil, u.clusterOut)
 }
 
 // spotMenu is the Clusters tab's settings menu: the modes whose spots
@@ -448,28 +458,17 @@ func (u *UI) refreshClusters() {
 // clusterKeep bounds the lines shown.
 const clusterKeep = 300
 
-func (u *UI) setClusterLines(ls []server.ClusterLine) {
-	var b strings.Builder
+// refreshClusterLines shows the latest output of the nodes.
+func (u *UI) refreshClusterLines() {
+	ls := u.srv.ClusterLines()
 	if len(ls) > clusterKeep {
 		ls = ls[len(ls)-clusterKeep:]
 	}
-	for _, l := range ls {
-		fmt.Fprintf(&b, "%s: %s\n", l.Node, l.Text)
+	lines := make([]string, len(ls))
+	for i, l := range ls {
+		lines[i] = l.Node + ": " + l.Text
 	}
-	u.clusterOut.SetText(strings.TrimRight(b.String(), "\n"))
-	u.clusterBox.Refresh()
-	u.clusterBox.ScrollToBottom()
-}
-
-func (u *UI) appendClusterLine(l server.ClusterLine) {
-	lines := strings.Split(u.clusterOut.Text, "\n")
-	lines = append(lines, l.Node+": "+l.Text)
-	if len(lines) > clusterKeep {
-		lines = lines[len(lines)-clusterKeep:]
-	}
-	u.clusterOut.SetText(strings.TrimLeft(strings.Join(lines, "\n"), "\n"))
-	u.clusterBox.Refresh()
-	u.clusterBox.ScrollToBottom()
+	u.clusterOut.SetLines(lines)
 }
 
 // ---- Stations, Chat ----
@@ -566,9 +565,6 @@ func (u *UI) refresh() {
 
 	u.refreshUpdate()
 	u.refreshClusters()
-	if u.clusterOut.Text == "" {
-		u.setClusterLines(u.srv.ClusterLines())
-	}
 }
 
 // ---- Update check ----

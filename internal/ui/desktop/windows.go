@@ -190,6 +190,12 @@ func (wm *windowManager) hide(id string) {
 	wm.v.entry.focusCall()
 }
 
+// isOpen reports whether a window is on screen.
+func (wm *windowManager) isOpen(id string) bool {
+	p := wm.byID[id]
+	return p != nil && p.win != nil
+}
+
 // toggle opens a closed window or closes an open one (View menu).
 func (wm *windowManager) toggle(id string) {
 	if p := wm.byID[id]; p != nil && p.win != nil && p.closable {
