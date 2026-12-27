@@ -941,3 +941,26 @@ func TestForeignLogUnchanged(t *testing.T) {
 		t.Errorf("serves %s", got)
 	}
 }
+
+// TestBadLogKeepsServing: a log that cannot be opened leaves the one
+// being served, and its stations, alone.
+func TestBadLogKeepsServing(t *testing.T) {
+	srv := newTestServer(t, "")
+	a := join(t, srv, "RUN", "")
+	bad := filepath.Join(t.TempDir(), "bad.opl")
+	if err := os.WriteFile(bad, []byte(strings.Repeat("not a log ", 100)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := srv.Status().Log
+	if err := srv.OpenLog(bad); err == nil {
+		t.Fatal("a file that is no log was opened")
+	}
+	if err := srv.CreateLog(filepath.Join(t.TempDir(), "x.opl"), "NOCONTEST", scoring.Station{Call: "K1ABC"}); err == nil {
+		t.Fatal("a log of an unknown contest was made")
+	}
+	if st := srv.Status(); !st.Running || st.Log != want || st.Stations != 1 {
+		t.Errorf("status %+v", st)
+	}
+	logQSO(t, a, "DL1ABC", "1")
+	sameEverywhere(t, srv, a)
+}

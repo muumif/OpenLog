@@ -59,6 +59,7 @@ type Server struct {
 
 	cfgPath string
 	data    *app.Data
+	opening sync.Mutex // one log is opened at a time
 
 	// mu guards everything below. Each accepted change gets its seq,
 	// is stored and is queued to every station while mu is held, so
@@ -225,9 +226,20 @@ func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 	if s.data == nil {
 		return errors.New("reference data not loaded")
 	}
+	s.opening.Lock()
+	defer s.opening.Unlock()
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
 	wasRunning := s.isRunning()
-	s.Stop()
-	s.closeLog()
+	// The new log is opened before the one being served is closed: when
+	// it cannot be, the stations carry on with the old one. Only the same
+	// file again has to be closed first.
+	reopen := s.serves(path)
+	if reopen {
+		s.Stop()
+		s.closeLog()
+	}
 	ses, err := open()
 	if err != nil {
 		return err
@@ -250,8 +262,9 @@ func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 	}
 	ses.SetOperator(ses.Station().Call)
 	ctx, cancel := context.WithCancel(context.Background())
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
+	if !reopen {
+		s.Stop()
+		s.closeLog()
 	}
 	s.mu.Lock()
 	s.ses, s.jr, s.chat, s.ctx, s.cancel = ses, jr, chat, ctx, cancel
@@ -269,6 +282,21 @@ func (s *Server) attach(path string, open func() (*app.Session, error)) error {
 		return s.Start()
 	}
 	return nil
+}
+
+// serves reports whether path is the open master log.
+func (s *Server) serves(path string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ses == nil {
+		return false
+	}
+	a, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	b, err := os.Stat(s.ses.Store.Path())
+	return err == nil && os.SameFile(a, b)
 }
 
 // closeLog closes the master log, if one is open.
