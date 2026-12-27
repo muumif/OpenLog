@@ -276,6 +276,8 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 	}
 	r := radio.New(codec, port, time.Duration(rc.PollMs)*time.Millisecond)
 	st.Radios[i] = r
+	// Before the radio runs: its first answer may be its only change.
+	states := r.Subscribe()
 	go func() {
 		if err := r.Run(st.ctx); err != nil && st.ctx.Err() == nil {
 			st.Session.Events.Publish(EventWarning, fmt.Sprintf("radio %d stopped: %v", i+1, err))
@@ -283,7 +285,7 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 	}()
 	go st.watchRadioAnswer(i, r, rc.Port)
 	go func() {
-		for s := range r.Subscribe() {
+		for s := range states {
 			s.FreqA += rc.TransverterOffsetKHz * 1000
 			b, _ := band.FromKHz(s.FreqA / 1000)
 			rs := RadioStatus{Radio: i + 1, State: s, Band: b.Name, Mode: s.Mode.LogMode()}
