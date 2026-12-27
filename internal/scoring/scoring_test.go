@@ -175,3 +175,28 @@ list:
 		}
 	}
 }
+
+// TestVarsRSTCut checks {rst_cut}: the report sent with 9 and 0 as the cut
+// numbers N and T, the mode's default report when none was entered.
+func TestVarsRSTCut(t *testing.T) {
+	e := newCQWW(t, "SM7IUN")
+	for _, tt := range []struct {
+		rst, mode, want string
+	}{
+		{"599", "CW", "5NN"},
+		{"", "CW", "5NN"},
+		{"579", "CW", "57N"},
+		{"509", "CW", "5TN"},
+		{"559", "RTTY", "55N"},
+		{"", "SSB", "5N"},
+		{"57", "SSB", "57"},
+	} {
+		q := &qso.QSO{Call: "W1AW", Band: "20", Mode: tt.mode, RST: tt.rst}
+		if got, ok := e.Vars(q)("rst_cut"); !ok || got != tt.want {
+			t.Errorf("{rst_cut} for RST %q %s = %q, %v; want %q", tt.rst, tt.mode, got, ok, tt.want)
+		}
+	}
+	if _, ok := e.Vars(nil)("rst_cut"); ok {
+		t.Error("{rst_cut} resolved without a QSO")
+	}
+}

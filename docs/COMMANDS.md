@@ -78,6 +78,7 @@ sensitive; an unknown name or a lone `{` is sent as typed. The list is
 | `{call}` | the worked station's callsign as entered |
 | `{corrected}` | the callsign as entered now (to send a corrected call) |
 | `{rst}` | report sent (599 / 59 when empty) |
+| `{rst_cut}` | report sent in cut numbers, 9 as N and 0 as T (5NN) |
 | `{rst_rcvd}` | report received |
 | `{serial}` | serial number sent, three digits (001) |
 | `{serial_nopad}` | serial number sent, no leading zeros |

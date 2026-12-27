@@ -81,6 +81,8 @@ func (e *Engine) Vars(q *qso.QSO) macro.Resolver {
 			return strings.ToUpper(q.Call), true
 		case "rst":
 			return orDefaultRST(q.RST, q.Mode), true
+		case "rst_cut":
+			return CutNumbers(orDefaultRST(q.RST, q.Mode)), true
 		case "rst_rcvd":
 			return orDefaultRST(q.RSTRcvd, q.Mode), true
 		case "serial":
@@ -121,6 +123,14 @@ func DefaultRST(mode string) string {
 	}
 	return "599"
 }
+
+// cutDigits are the cut numbers CW operators send for digits: 9 as N and
+// 0 as T, the two every contester reads.
+var cutDigits = strings.NewReplacer("9", "N", "0", "T")
+
+// CutNumbers writes the digits 9 and 0 in s as cut numbers: 599 becomes
+// 5NN, 100 becomes 1TT.
+func CutNumbers(s string) string { return cutDigits.Replace(s) }
 
 // padSerial formats serial n with leading zeros to width digits.
 func padSerial(n, width int) string { return padNumber(strconv.Itoa(n), width) }
