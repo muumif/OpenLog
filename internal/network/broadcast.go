@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/muumif/openlog/internal/band"
 	"github.com/muumif/openlog/internal/qso"
 )
 
@@ -116,18 +117,27 @@ type ContactInfo struct {
 	StationName string   `xml:"StationName"`
 }
 
-// bandMHz returns N1MM's band field (MHz, e.g. "14").
+// bandMHz returns N1MM's band field: whole MHz of the band's lower end
+// ("14", "28"), but "1.8" and "3.5".
 func bandMHz(khz float64) string {
+	if b, ok := band.FromKHz(khz); ok {
+		switch b.Name {
+		case "160":
+			return "1.8"
+		case "80":
+			return "3.5"
+		}
+		khz = b.LowerKHz
+	}
 	return strconv.FormatFloat(float64(int(khz/1000)), 'f', -1, 64)
 }
 
 // SendContact broadcasts a logged QSO.
 func (b *Broadcaster) SendContact(contestName, myCall string, q *qso.QSO) error {
-	rst := q.RST
 	return send(b.QSOs, ContactInfo{App: b.App, ContestName: contestName, Timestamp: q.Time.UTC().Format("2006-01-02 15:04:05"),
 		MyCall: myCall, Band: bandMHz(q.FreqKHz), RXFreq: int64(q.FreqKHz * 100), TXFreq: int64(q.FreqKHz * 100),
 		Operator: q.Operator, Mode: strings.ToUpper(q.Mode), Call: q.Call, CountryPfx: q.Calc.DXCC, WPXPrefix: q.Calc.WPX,
-		Continent: q.Calc.Cont, SNT: rst, SNTNr: q.Nr, RCV: rst, Exchange1: q.Rcvd, Zone: q.Calc.CQZone,
+		Continent: q.Calc.Cont, SNT: q.RST, SNTNr: q.Nr, RCV: q.RSTRcvd, Exchange1: q.Rcvd, Zone: q.Calc.CQZone,
 		Points: int(q.Calc.Points), IsMult1: q.Calc.IsNewMult(1), IsMult2: q.Calc.IsNewMult(2), IsMult3: q.Calc.IsNewMult(3),
 		ID: strings.ReplaceAll(q.GUID, "-", ""), StationName: b.Station})
 }
