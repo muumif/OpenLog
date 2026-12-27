@@ -386,10 +386,16 @@ func (s *Server) Stop() {
 		s.udp.Close()
 		s.udp = nil
 	}
+	// Forgotten here, not when their connections end: messages of theirs
+	// that are still being read belong to this log, not to the one that is
+	// opened next (or to none).
 	for c := range s.clients {
 		c.c.Close()
+		s.forgetLocked(c)
 	}
+	list := s.stationsLocked()
 	s.mu.Unlock()
+	s.Events.Publish(EventStations, list)
 	s.publishStatus()
 }
 
@@ -521,6 +527,10 @@ func (s *Server) handshake(c *network.Conn) (*client, error) {
 		s.mu.Unlock()
 		return nil, errors.New("the server was stopped")
 	}
+	if s.cfg.Password != pw {
+		s.mu.Unlock()
+		return nil, errors.New("the password was changed while the station connected")
+	}
 	if s.ses == nil {
 		s.mu.Unlock()
 		return reject(network.ReasonNoLog)
@@ -590,12 +600,19 @@ func (s *Server) drop(cl *client) {
 		s.mu.Unlock()
 		return // replaced by a newer connection of the same station
 	}
+	s.forgetLocked(cl)
+	s.mu.Unlock()
+	s.stationsChanged()
+}
+
+// forgetLocked takes a station off the connected ones. What it sent that
+// is not handled yet is dropped (s.clients[cl] is checked under mu before
+// any message is acted on); the station sends it again when it is back.
+func (s *Server) forgetLocked(cl *client) {
 	delete(s.clients, cl)
 	in := s.known[cl.id]
 	in.Online, in.TX = false, false
 	s.known[cl.id] = in
-	s.mu.Unlock()
-	s.stationsChanged()
 }
 
 // Stations lists every station seen, connected ones first.
@@ -648,16 +665,18 @@ func (s *Server) SendChat(to, text string) error {
 	if text == "" {
 		return nil
 	}
-	return s.chatFrom(network.ChatMsg{From: ServerStation, To: strings.ToUpper(strings.TrimSpace(to)), Text: text})
+	return s.chatFrom(nil, network.ChatMsg{From: ServerStation, To: strings.ToUpper(strings.TrimSpace(to)), Text: text})
 }
 
-func (s *Server) chatFrom(m network.ChatMsg) error {
+// chatFrom keeps a chat line of the station cl (nil: the server) and
+// passes it on.
+func (s *Server) chatFrom(cl *client, m network.ChatMsg) error {
 	m.Time = time.Now().UTC()
 	if r := []rune(m.Text); len(r) > maxChatText {
 		m.Text = string(r[:maxChatText]) + "…"
 	}
 	s.mu.Lock()
-	if s.chat == nil {
+	if s.chat == nil || (cl != nil && !s.clients[cl]) {
 		s.mu.Unlock()
 		return errors.New("no log is open")
 	}
@@ -689,6 +708,10 @@ func (s *Server) handle(cl *client, m network.Message) {
 	case network.KindInfo:
 		if m.Info != nil {
 			s.mu.Lock()
+			if !s.clients[cl] {
+				s.mu.Unlock()
+				return
+			}
 			in := *m.Info
 			in.ID, in.Addr, in.Online, in.Seen = cl.id, cl.addr, true, time.Now().UTC()
 			cl.info = in
@@ -699,7 +722,7 @@ func (s *Server) handle(cl *client, m network.Message) {
 	case network.KindChat:
 		for _, c := range m.Chat {
 			c.From = cl.id
-			s.chatFrom(c)
+			s.chatFrom(cl, c)
 		}
 	case network.KindSpot:
 		if m.Spot != nil {
@@ -745,6 +768,9 @@ const catchUpPart = 20000
 func (s *Server) catchUp(cl *client, m network.Message, revs []network.RevOf) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.clients[cl] {
+		return
+	}
 	out := network.Message{Kind: network.KindCatchUp, Seq: s.jr.seq}
 	if m.Kind == network.KindResume && m.Epoch == s.jr.epoch {
 		for _, g := range s.jr.sorted(m.Seq) {
@@ -842,7 +868,7 @@ func (s *Server) put(cl *client, m network.Message) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !cl.live {
+	if !cl.live || !s.clients[cl] {
 		return
 	}
 	g := w.GUID
@@ -872,7 +898,7 @@ func (s *Server) del(cl *client, m network.Message) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !cl.live {
+	if !cl.live || !s.clients[cl] {
 		return
 	}
 	r, known := s.jr.revs[g]

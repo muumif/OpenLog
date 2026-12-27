@@ -22,6 +22,7 @@ import (
 	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/fsutil"
+	"github.com/muumif/openlog/internal/logstore"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/scoring"
 	"github.com/muumif/openlog/internal/secret"
@@ -1114,5 +1115,58 @@ func TestCatchUpInParts(t *testing.T) {
 	}
 	if n := len(b.net().Conflicts()) + len(c.net().Conflicts()); n != 0 {
 		t.Errorf("%d conflicts", n)
+	}
+}
+
+// rawStation joins srv as a bare connection that has caught up.
+func rawStation(t testing.TB, srv *Server, id string) *network.Conn {
+	t.Helper()
+	c, _, err := network.Dial(context.Background(), srv.Addr().String(), network.Hello{Station: id, Client: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	c.Send(network.Message{Kind: network.KindDigest})
+	for {
+		m, err := c.Read(5 * time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Kind == network.KindCatchUp && !m.More {
+			return c
+		}
+	}
+}
+
+// wireQSO is the i-th of a series of different QSOs.
+func wireQSO(i int) *network.WireQSO {
+	return &network.WireQSO{GUID: logstore.NewGUID(), Time: time.Date(2026, 5, 30, 0, 0, i, 0, time.UTC),
+		Call: fmt.Sprintf("DL%d%c%c%c", i%10, 'A'+rune(i/6760%26), 'A'+rune(i/260%26), 'A'+rune(i/10%26)),
+		Band: "20", FreqHz: 14025000, Mode: "CW", RST: "599", RSTRcvd: "599", Nr: i + 1, Rcvd: fmt.Sprint(i + 1), Origin: "RAW"}
+}
+
+// TestCloseWhileUploading: QSOs of a station that are still being read
+// when the log is closed or another one opened neither crash the server
+// nor end up in the other log.
+func TestCloseWhileUploading(t *testing.T) {
+	for _, other := range []bool{true, false} {
+		srv := newTestServer(t, "")
+		c := rawStation(t, srv, "RAW")
+		for i := range 2000 {
+			c.Send(network.Message{Kind: network.KindPut, QSO: wireQSO(i)})
+		}
+		waitFor(t, "the first QSOs", func() bool { return srv.Status().QSOs > 10 })
+		if !other {
+			srv.Close()
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		if err := srv.CreateLog(filepath.Join(t.TempDir(), "other.opl"), "CQWPX", scoring.Station{Call: "K2NEW"}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		if n := srv.Status().QSOs; n != 0 {
+			t.Errorf("%d QSOs of the old log in the new one", n)
+		}
 	}
 }

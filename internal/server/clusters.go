@@ -483,7 +483,7 @@ func (cs *clusterSet) refresh(now time.Time) {
 func (s *Server) number(cl *client, m network.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ses == nil {
+	if s.ses == nil || !s.clients[cl] {
 		return
 	}
 	if s.numbers == nil {
