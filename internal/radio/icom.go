@@ -175,6 +175,11 @@ func (c *Icom) Split(buf []byte) ([][]byte, []byte) {
 	for {
 		start := bytes.Index(buf, []byte{0xFE, 0xFE})
 		if start < 0 {
+			// A read can end between the two preamble bytes (an IC-7600
+			// on Windows sends the first FE alone): keep it for the next.
+			if n := len(buf); n > 0 && buf[n-1] == 0xFE {
+				return frames, []byte{0xFE}
+			}
 			return frames, nil
 		}
 		end := bytes.IndexByte(buf[start:], 0xFD)

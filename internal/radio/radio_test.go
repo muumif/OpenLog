@@ -159,6 +159,52 @@ func TestIcomHalfDuplex(t *testing.T) {
 	t.Fatalf("no frequency/mode from the half-duplex radio: %+v", r.State())
 }
 
+// TestIcomSplitPieces feeds the CI-V splitter replies cut between reads as
+// a real IC-7600 delivered them on Windows: the first FE of a frame alone.
+func TestIcomSplitPieces(t *testing.T) {
+	echo := []byte{0xFE, 0xFE, 0x7A, 0xE0, 0x03, 0xFD}
+	reply := []byte{0xFE, 0xFE, 0xE0, 0x7A, 0x03, 0x50, 0x29, 0x10, 0x07, 0x00, 0xFD}
+	whole := append(slices.Clone(echo), reply...)
+	tests := []struct {
+		name   string
+		pieces [][]byte
+	}{
+		{"IC-7600 on Windows", [][]byte{{0xFE}, echo[1:], {0xFE}, reply[1:]}},
+		{"one read", [][]byte{whole}},
+		{"a byte at a time", func() (p [][]byte) {
+			for _, b := range whole {
+				p = append(p, []byte{b})
+			}
+			return
+		}()},
+		{"cut after the first FE of the reply", [][]byte{append(slices.Clone(echo), 0xFE), reply[1:]}},
+		{"noise before", [][]byte{{0x00, 0x13}, {0xFE}, echo[1:], reply}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			codec := NewIcom("Icom IC-7600", 0x7A)
+			var buf []byte
+			var got [][]byte
+			for _, p := range tt.pieces {
+				buf = append(buf, p...)
+				frames, rest := codec.Split(buf)
+				buf = append(buf[:0], rest...)
+				got = append(got, frames...)
+			}
+			if want := [][]byte{echo, reply}; !slices.EqualFunc(got, want, bytes.Equal) {
+				t.Fatalf("frames % X, want % X", got, want)
+			}
+			var s State
+			for _, f := range got {
+				codec.Decode(f, &s)
+			}
+			if s.FreqA != 7102950 {
+				t.Errorf("FreqA %.0f, want 7102950", s.FreqA)
+			}
+		})
+	}
+}
+
 // TestIcomCW checks the keyer speed (0x14 0x0C, 6–48 WPM over 0–255 in
 // BCD) and stop (0x17 0xFF) frames.
 func TestIcomCW(t *testing.T) {
