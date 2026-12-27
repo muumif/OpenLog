@@ -203,6 +203,12 @@ is shorter), oldest first, the latest of each call on each band. The
 station's band map therefore starts full, and spots age by their own
 time. The station receives later spots live.
 
+A catch-up of more than 20,000 changes comes in several `catchup`
+messages, all but the last with `more` set, so that none exceeds the
+line limit. Should the link drop in between, the station starts over
+from its old `seq`. Stations before 2.4 do not know `more` and need the
+new version for logs of that size.
+
 `digest` is the repair path. It is used:
 
 - by `SYNCALL`

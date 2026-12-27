@@ -1090,3 +1090,29 @@ func TestClusterReconnectPause(t *testing.T) {
 		}
 	}
 }
+
+// TestCatchUpInParts: a long catch-up comes in several messages.
+func TestCatchUpInParts(t *testing.T) {
+	srv := newTestServer(t, "")
+	srv.mu.Lock()
+	srv.part = 2
+	srv.mu.Unlock()
+	a, b := join(t, srv, "RUN", ""), join(t, srv, "MULT", "")
+	b.net().SetOnline(false)
+	waitFor(t, "B offline", func() bool { return b.net().Status().State == app.NetOffline })
+	for i := range 7 {
+		logQSO(t, a, fmt.Sprintf("DL%dABC", i), "1")
+	}
+	logQSO(t, b, "OH2AB", "2")
+	sameEverywhere(t, srv, a)
+	b.net().SetOnline(true) // a resume
+	b.waitOnline(t)
+	c := join(t, srv, "NEW", "") // a digest
+	sameEverywhere(t, srv, a, b, c)
+	if n := len(c.ses().QSOs()); n != 8 {
+		t.Errorf("%d QSOs, want 8", n)
+	}
+	if n := len(b.net().Conflicts()) + len(c.net().Conflicts()); n != 0 {
+		t.Errorf("%d conflicts", n)
+	}
+}

@@ -92,6 +92,8 @@ type Server struct {
 	numbers    map[string]int // serial numbers handed out, by Session.SerialKey
 	digests    int            // full digests answered (repairs; tests check resume avoids them)
 
+	part int // changes per catch-up message (catchUpPart; tests change it)
+
 	// updates is the update check (its own lock).
 	updates updates
 
@@ -117,7 +119,7 @@ func New(cfgPath string, data *app.Data) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", cfgPath, err)
 	}
-	s := &Server{cfgPath: cfgPath, data: data, cfg: cfg, pwInFile: inFile, clients: map[*client]bool{}, known: map[string]network.StationInfo{},
+	s := &Server{cfgPath: cfgPath, data: data, cfg: cfg, pwInFile: inFile, part: catchUpPart, clients: map[*client]bool{}, known: map[string]network.StationInfo{},
 		clientOf: map[string]string{}, discoveryAddr: fmt.Sprintf(":%d", network.DiscoveryPort)}
 	s.clusters = newClusterSet(s)
 	s.clusters.loadSpots(s.spotsPath())
@@ -734,6 +736,10 @@ func (s *Server) changeLocked(guid string) network.Change {
 	return c
 }
 
+// catchUpPart is how many changes go in one catch-up message. A longer
+// catch-up takes several, as a message has a size limit (network.Conn).
+const catchUpPart = 20000
+
 // catchUp answers a resume (revs nil: changes after m.Seq) or a digest
 // (revs: what the station holds) and makes the station live.
 func (s *Server) catchUp(cl *client, m network.Message, revs []network.RevOf) {
@@ -765,6 +771,11 @@ func (s *Server) catchUp(cl *client, m network.Message, revs []network.RevOf) {
 		// The band map of a station that just connected starts with
 		// the recent spots. Spots arriving from now on reach it live.
 		out.Spots = s.clusters.recent(s.cfg)
+	}
+	// All parts are queued under mu, so no other change comes in between.
+	for len(out.Changes) > s.part {
+		cl.c.Send(network.Message{Kind: network.KindCatchUp, Changes: out.Changes[:s.part], More: true})
+		out.Changes = out.Changes[s.part:]
 	}
 	cl.c.Send(out)
 	if !cl.live {

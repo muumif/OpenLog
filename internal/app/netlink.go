@@ -543,6 +543,10 @@ func (nl *NetLink) handle(m network.Message) {
 func (nl *NetLink) catchUp(m network.Message) {
 	nl.mu.Lock()
 	nl.applyChangesLocked(m.Changes)
+	if m.More { // a long catch-up: the rest comes in the next messages
+		nl.mu.Unlock()
+		return
+	}
 	for _, g := range m.Want {
 		if _, ok := nl.ss.Pending[g]; !ok {
 			nl.ss.Pending[g] = opPut

@@ -50,7 +50,7 @@ const (
 
 	KindResume   Kind = "resume"   // C→S: Epoch, Seq (last seen): send changes after Seq
 	KindDigest   Kind = "digest"   // C→S: Revs (every local QSO): full repair
-	KindCatchUp  Kind = "catchup"  // S→C: Changes, Want, Seq (server's seq now); the first also Spots
+	KindCatchUp  Kind = "catchup"  // S→C: Changes, Want, Seq (server's seq now); the first also Spots. More: only Changes, the rest follows
 	KindPut      Kind = "qso_put"  // C→S: QSO, BaseRev
 	KindDel      Kind = "qso_del"  // C→S: GUID, BaseRev
 	KindAck      Kind = "ack"      // S→C: GUID, Rev, Seq (0: nothing new)
@@ -102,6 +102,7 @@ type Message struct {
 	Changes []Change `json:"changes,omitempty"`
 	Revs    []RevOf  `json:"revs,omitempty"`
 	Want    []string `json:"want,omitempty"`
+	More    bool     `json:"more,omitempty"`
 
 	Node  string `json:"node,omitempty"`
 	Text  string `json:"text,omitempty"`
