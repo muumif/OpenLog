@@ -60,6 +60,8 @@ type Session struct {
 	scoreDue   bool
 	scoreTimer *time.Timer
 	closed     bool
+
+	backedUp *int64 // Store.Changes at the last AutoBackup; nil before the first
 }
 
 // ErrReadOnly is returned for edits of a read-only log.
@@ -1338,7 +1340,30 @@ func (s *Session) ImportCabrillo(r io.Reader) (int, []string, error) {
 	return n, problems, err
 }
 
-// Backup copies the log file to dir with a timestamped name (auto backup).
+// AutoBackup is Backup, unless nothing was written to the log since the
+// last AutoBackup: then it does nothing and returns "".
+func (s *Session) AutoBackup(dir string) (string, error) {
+	s.mu.Lock()
+	s.scoredLocked()
+	last := s.backedUp
+	s.mu.Unlock()
+	n, err := s.Store.Changes()
+	if err != nil {
+		return "", err
+	}
+	if last != nil && *last == n {
+		return "", nil
+	}
+	path, err := s.Backup(dir)
+	if err == nil {
+		s.mu.Lock()
+		s.backedUp = &n // counted before the copy, so nothing is missed
+		s.mu.Unlock()
+	}
+	return path, err
+}
+
+// Backup copies the log file to dir with a timestamped name.
 func (s *Session) Backup(dir string) (string, error) {
 	name := strings.TrimSuffix(filepath.Base(s.Store.Path()), filepath.Ext(s.Store.Path()))
 	dst := filepath.Join(dir, name+"_"+time.Now().UTC().Format("20060102_150405")+filepath.Ext(s.Store.Path()))

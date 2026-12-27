@@ -196,3 +196,45 @@ func TestApplyRemoteScoresTogether(t *testing.T) {
 		}
 	}
 }
+
+// TestAutoBackupOnlyWhenChanged: no backup of a log that is unchanged.
+func TestAutoBackupOnlyWhenChanged(t *testing.T) {
+	s := bigLog(t, 20)
+	backup := func() string {
+		t.Helper()
+		path, err := s.AutoBackup(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if backup() == "" {
+		t.Error("no first backup")
+	}
+	if p := backup(); p != "" {
+		t.Errorf("unchanged log copied to %s", p)
+	}
+	q := s.QSOs()[3]
+	q.Rcvd = "9"
+	if err := s.Update(q); err != nil {
+		t.Fatal(err)
+	}
+	p := backup()
+	if p == "" {
+		t.Fatal("no backup after an edit")
+	}
+	c, err := OpenLog(s.Data, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if got := c.QSOs(); len(got) != 20 || got[3].Rcvd != "9" {
+		t.Errorf("the backup has %d QSOs", len(got))
+	}
+	if err := s.DeleteGUID(q.GUID); err != nil {
+		t.Fatal(err)
+	}
+	if backup() == "" {
+		t.Error("no backup after a delete")
+	}
+}

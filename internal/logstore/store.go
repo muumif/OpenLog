@@ -118,6 +118,13 @@ func (s *Store) tx(fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
+// Changes counts the rows written since the log was opened; it only
+// grows, and stays the same while nothing is written.
+func (s *Store) Changes() (n int64, err error) {
+	err = s.db.QueryRow("select total_changes()").Scan(&n)
+	return n, err
+}
+
 // QuickCheck runs SQLite's integrity check.
 func (s *Store) QuickCheck() error {
 	var res string
