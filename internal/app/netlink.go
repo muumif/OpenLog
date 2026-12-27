@@ -445,17 +445,44 @@ func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message
 	}
 	nl.setStatus(NetSyncing, "")
 	go nl.keepAlive(ctx, c)
-	for {
-		m, err := c.Read(network.DeadAfter)
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+	in := make(chan network.Message, maxBatch)
+	var lost error
+	go func() {
+		defer close(in)
+		for {
+			m, err := c.Read(network.DeadAfter)
+			if err != nil {
+				lost = err
+				return
 			}
-			return fmt.Errorf("link lost: %w", err)
+			in <- m // read below until in is closed
 		}
+	}()
+	for m := range in {
+		// Changes that wait (another station uploads its log) are stored
+		// together, so that this station's own acks do not queue behind
+		// them.
+		var changes []network.Change
+		for ; m.Kind == network.KindChange; m = <-in {
+			if m.Change != nil {
+				changes = append(changes, *m.Change)
+			}
+			if len(changes) >= maxBatch || len(in) == 0 {
+				m = network.Message{}
+				break
+			}
+		}
+		nl.changes(changes)
 		nl.handle(m)
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return fmt.Errorf("link lost: %w", lost)
 }
+
+// maxBatch is how many of the server's changes are stored together.
+const maxBatch = 100
 
 // keepAlive pings and reports station info while c is open.
 func (nl *NetLink) keepAlive(ctx context.Context, c *network.Conn) {
@@ -530,10 +557,6 @@ func (nl *NetLink) handle(m network.Message) {
 		nl.catchUp(m)
 	case network.KindAck:
 		nl.ack(m)
-	case network.KindChange:
-		if m.Change != nil {
-			nl.change(*m.Change)
-		}
 	case network.KindConflict:
 		nl.conflict(m)
 	case network.KindRefused:
@@ -757,19 +780,34 @@ func (nl *NetLink) refused(m network.Message) {
 	}
 }
 
-func (nl *NetLink) change(c network.Change) {
+// changes stores changes the server passed on, in order. Those of one QSO
+// are stored one after the other, all others together.
+func (nl *NetLink) changes(cs []network.Change) {
 	nl.mu.Lock()
-	if !nl.caughtUp || !nl.seqLocked(c.Seq) {
-		nl.mu.Unlock()
-		return
-	}
-	if nl.applyChangesLocked([]network.Change{c}) {
-		nl.ss.LastSeq = c.Seq
+	defer nl.mu.Unlock()
+	for len(cs) > 0 {
+		var part []network.Change
+		guids := map[string]bool{}
+		next := nl.ss.LastSeq + 1
+		for len(part) < len(cs) && cs[len(part)].Seq == next && !guids[cs[len(part)].GUID] {
+			c := cs[len(part)]
+			part, guids[c.GUID] = append(part, c), true
+			next++
+		}
+		if len(part) == 0 { // seen already, or some are missing
+			part = cs[:1]
+		}
+		cs = cs[len(part):]
+		if !nl.caughtUp || !nl.seqLocked(part[0].Seq) {
+			continue
+		}
+		if !nl.applyChangesLocked(part) {
+			nl.syncFailedLocked()
+			return
+		}
+		nl.ss.LastSeq = part[len(part)-1].Seq
 		nl.scheduleSaveLocked()
-	} else {
-		nl.syncFailedLocked()
 	}
-	nl.mu.Unlock()
 }
 
 func (nl *NetLink) conflict(m network.Message) {

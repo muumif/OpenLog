@@ -36,7 +36,7 @@ var (
 )
 
 // refData loads the reference data once, skipping without it.
-func refData(t *testing.T) *app.Data {
+func refData(t testing.TB) *app.Data {
 	t.Helper()
 	if _, err := os.Stat("../../data/cty_wt_mod.dat"); err != nil {
 		t.Skip("reference data not downloaded: go run ./cmd/openlog update -data data")
@@ -49,7 +49,7 @@ func refData(t *testing.T) *app.Data {
 }
 
 // newTestServer serves a new CQ WPX log on loopback.
-func newTestServer(t *testing.T, password string) *Server {
+func newTestServer(t testing.TB, password string) *Server {
 	t.Helper()
 	data := refData(t)
 	dir := t.TempDir()
@@ -90,7 +90,7 @@ type station struct {
 func (st *station) ses() *app.Session { s, _ := st.m.Current(); return s }
 func (st *station) net() *app.NetLink { _, s := st.m.Current(); return s.Net }
 
-func join(t *testing.T, srv *Server, id, password string) *station {
+func join(t testing.TB, srv *Server, id, password string) *station {
 	t.Helper()
 	dir := t.TempDir()
 	m, err := app.NewManagerData(filepath.Join(dir, "settings.json"), refData(t))
@@ -109,13 +109,13 @@ func join(t *testing.T, srv *Server, id, password string) *station {
 	return st
 }
 
-func (st *station) waitOnline(t *testing.T) {
+func (st *station) waitOnline(t testing.TB) {
 	t.Helper()
 	waitFor(t, "station online", func() bool { return st.net().Status().State == app.NetOnline })
 }
 
 // waitFor polls cond for up to 5 s.
-func waitFor(t *testing.T, what string, cond func() bool) {
+func waitFor(t testing.TB, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for !cond() {
@@ -137,7 +137,7 @@ func calls(s *app.Session) string {
 
 func serverCalls(s *Server) string { return calls(s.Session()) }
 
-func logQSO(t *testing.T, st *station, call, nr string) {
+func logQSO(t testing.TB, st *station, call, nr string) {
 	t.Helper()
 	if _, err := st.ses().Log(app.Entry{Call: call, FreqKHz: 14025, Mode: "CW", Rcvd: nr}); err != nil {
 		t.Fatal(err)
@@ -1591,5 +1591,35 @@ func TestUploadRefusedTogether(t *testing.T) {
 	send(network.KindAck)
 	if st := srv.Status(); st.QSOs != n || st.Seq != n {
 		t.Errorf("%d QSOs, seq %d", st.QSOs, st.Seq)
+	}
+}
+
+// TestOthersKeepUpWithUpload: a station stores the QSOs another one
+// uploads together, not one by one, which would keep its own acks waiting.
+func TestOthersKeepUpWithUpload(t *testing.T) {
+	srv := newTestServer(t, "")
+	b := join(t, srv, "MULT", "")
+	var stored atomic.Int64
+	events := b.ses().Events.Subscribe()
+	go func() {
+		for ev := range events {
+			if ev.Type == app.EventRescore {
+				stored.Add(1)
+			}
+		}
+	}()
+	defer b.ses().Events.Unsubscribe(events)
+	c := rawStation(t, srv, "RAW")
+	const n = 1000
+	for i := range n {
+		w := wireQSO(0)
+		w.Call, w.Time = fmt.Sprintf("DL%dABC", i), w.Time.Add(time.Duration(i)*time.Second)
+		c.Send(network.Message{Kind: network.KindPut, QSO: w})
+	}
+	waitFor(t, "the upload", func() bool { return srv.Status().QSOs == n })
+	logQSO(t, b, "G4XYZ", "1")
+	sameEverywhere(t, srv, b)
+	if got := stored.Load(); got > n/2 {
+		t.Errorf("%d QSOs stored in %d parts", n, got)
 	}
 }
