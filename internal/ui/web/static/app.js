@@ -879,8 +879,13 @@ function connectEvents() {
     switch (ev.type) {
       case "qso": case "delete": case "rescore": refreshAll(); break;
       case "radio":
+        if (ev.data.lost) { // the paired station's: its last frequency stays
+          state.radio = null;
+          $("radio1").textContent = "Radio 1: —";
+          break;
+        }
         state.radio = ev.data;
-        $("radio1").textContent = `Radio ${ev.data.radio}: ${(ev.data.state.FreqA / 1000).toFixed(1)} ${ev.data.mode}${ev.data.state.TX ? " TX" : ""}`;
+        $("radio1").textContent = `Radio ${ev.data.from || ev.data.radio}: ${(ev.data.state.FreqA / 1000).toFixed(1)} ${ev.data.mode}${ev.data.state.TX ? " TX" : ""}`;
         if (!$("freq").matches(":focus")) $("freq").value = (ev.data.state.FreqA / 1000).toFixed(1);
         if (ev.data.mode && [...$("mode").options].some((o) => o.value === ev.data.mode)) $("mode").value = ev.data.mode;
         if (ev.data.radio === 2) worldMap.freq2 = String(ev.data.state.FreqA / 1000);

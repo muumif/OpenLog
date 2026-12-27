@@ -41,7 +41,10 @@ type Config struct {
 	// HideSpotModes are the mode groups (cluster.Modes) whose spots the
 	// server does not pass on; empty passes every spot.
 	HideSpotModes []string `json:"hide_spot_modes,omitempty"`
-	LiveScore     struct {
+	// RadioFrom pairs stations: each key is a station with no radio of its
+	// own that follows the frequency and mode of the station it maps to.
+	RadioFrom map[string]string `json:"radio_from,omitempty"`
+	LiveScore struct {
 		Enabled     bool   `json:"enabled"`
 		URL         string `json:"url"`
 		IntervalMin int    `json:"interval_min"`

@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"log"
+	"strconv"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -75,7 +76,7 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 
 	v.scoreLbl = widget.NewLabelWithStyle("Score 0", fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
 	v.scoreLbl.Importance = widget.HighImportance
-	v.radioLbl = widget.NewLabel("Radio 1: no CAT")
+	v.radioLbl = widget.NewLabel(noRadio)
 	v.opLbl = widget.NewLabel("")
 	v.clockLbl = widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
 	if _, ok := ses.BandChangeRule(); ok {
@@ -450,13 +451,24 @@ func (v *logView) updateBandChange(now time.Time) {
 	}
 }
 
+// noRadio is the status bar's radio text while no radio answers.
+const noRadio = "Radio 1: no CAT"
+
 func (v *logView) onRadio(rs app.RadioStatus) {
+	if rs.Lost { // the paired station's: its last frequency stays
+		v.radioLbl.SetText(noRadio)
+		return
+	}
 	tx := ""
 	if rs.State.TX {
 		tx = " TX"
 	}
 	khz := rs.State.FreqA / 1000
-	v.radioLbl.SetText(fmt.Sprintf("Radio %d: %.1f %s%s", rs.Radio, khz, rs.Mode, tx))
+	name := strconv.Itoa(rs.Radio)
+	if rs.From != "" {
+		name = rs.From
+	}
+	v.radioLbl.SetText(fmt.Sprintf("Radio %s: %.1f %s%s", name, khz, rs.Mode, tx))
 	if rs.Radio == 2 && rs.Band != v.worldMap.radio2 {
 		v.worldMap.radio2 = rs.Band
 		v.later("worldmap", v.worldMap.refresh)

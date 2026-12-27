@@ -52,6 +52,11 @@ type UI struct {
 	logPath     *widget.Label // the master log's file, on one line
 	logInfo     *widget.Label
 	stations    *widget.Label
+	pairs       *fyne.Container // the paired stations, a row each
+	pairsShown  []server.RadioPair
+	pairIDs     []string // the stations offered in pairStation and pairFrom
+	pairStation *widget.SelectEntry
+	pairFrom    *widget.SelectEntry
 	clusters    *fyne.Container
 	clusterRows []*widget.Label        // the text of each row of clusters
 	clusterCfgs []server.ClusterConfig // what the rows were made for
@@ -499,7 +504,62 @@ func (u *UI) refreshClusterLines() {
 
 func (u *UI) stationsTab() fyne.CanvasObject {
 	u.stations = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
-	return container.NewVScroll(u.stations)
+	head := widget.NewLabelWithStyle("Radio pairing", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	hint := widget.NewLabel("A station without a radio follows another's frequency and mode.")
+	hint.Importance = widget.LowImportance
+	u.pairs = container.NewVBox()
+	u.pairStation, u.pairFrom = widget.NewSelectEntry(nil), widget.NewSelectEntry(nil)
+	u.pairStation.SetPlaceHolder("station, e.g. RUN2")
+	u.pairFrom.SetPlaceHolder("follows, e.g. RUN1")
+	add := widget.NewButtonWithIcon("Pair", theme.ContentAddIcon(), func() {
+		if strings.TrimSpace(u.pairStation.Text) == "" || strings.TrimSpace(u.pairFrom.Text) == "" {
+			return
+		}
+		if u.pairRadio(u.pairStation.Text, u.pairFrom.Text) {
+			u.pairStation.SetText("")
+			u.pairFrom.SetText("")
+		}
+	})
+	pairing := container.NewVBox(widget.NewSeparator(), container.NewHBox(head, hint), u.pairs,
+		container.NewBorder(nil, nil, nil, add, container.NewGridWithColumns(2, u.pairStation, u.pairFrom)))
+	return container.NewBorder(nil, pairing, nil, nil, container.NewVScroll(u.stations))
+}
+
+// pairRadio makes a station follow another's radio ("" ends it) and
+// reports whether the server took it.
+func (u *UI) pairRadio(station, from string) bool {
+	err := u.srv.PairRadio(station, from)
+	if err != nil {
+		u.showError(err)
+	}
+	u.refresh()
+	return err == nil
+}
+
+// refreshPairs shows the paired stations. The rows and the choices are
+// made again only when they changed, not whenever a station tunes.
+func (u *UI) refreshPairs() {
+	var ids []string
+	for _, s := range u.srv.Stations() {
+		ids = append(ids, s.ID)
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, u.pairIDs) {
+		u.pairIDs = ids
+		u.pairStation.SetOptions(ids)
+		u.pairFrom.SetOptions(ids)
+	}
+	pairs := u.srv.RadioPairs()
+	if slices.Equal(pairs, u.pairsShown) {
+		return
+	}
+	u.pairsShown = pairs
+	u.pairs.RemoveAll()
+	for _, p := range pairs {
+		u.pairs.Add(container.NewBorder(nil, nil, nil,
+			widget.NewButtonWithIcon("", theme.DeleteIcon(), func() { u.pairRadio(p.Station, "") }),
+			widget.NewLabel(p.Station+" follows "+p.From)))
+	}
 }
 
 func (u *UI) chatTab() fyne.CanvasObject {
@@ -591,6 +651,7 @@ func (u *UI) refresh() {
 		b.WriteString("No station has joined yet. Stations join from their log chooser (Network servers).\n")
 	}
 	setText(u.stations, strings.TrimRight(b.String(), "\n"))
+	u.refreshPairs()
 
 	var cb strings.Builder
 	for _, m := range u.srv.Chat() {

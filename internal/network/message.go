@@ -164,6 +164,9 @@ type StationInfo struct {
 	Seen     time.Time `json:"seen"`
 	Addr     string    `json:"addr,omitempty"` // filled in by the server
 	Online   bool      `json:"online"`
+	// RadioFrom is the station whose radio this one follows (frequency
+	// and mode), "" for none. Set by the server.
+	RadioFrom string `json:"radio_from,omitempty"`
 }
 
 // Spot is a DX spot passed between server and stations.

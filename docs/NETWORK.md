@@ -38,6 +38,7 @@ The configuration is `server.json` in the user config directory
 | `clusters` | `[{node, login_call, enabled}]`: any number of DX clusters at once; `node` is a built-in name (`cluster.Nodes`, the same list as the logger's Settings → Cluster) or `host:port`, and `login_call` defaults to the log's callsign |
 | `spot_age_min` | how long a spot stays on the band maps |
 | `hide_spot_modes` | mode groups whose spots are not passed on: `CW`, `PH` (phone), `RY` (RTTY), `DG` (FT8, FT4, PSK and other data modes); empty or missing passes all. Set in the Clusters tab's settings menu |
+| `radio_from` | paired stations, `{"RUN2": "RUN1"}`: RUN2 follows the frequency and mode of RUN1's radio. Set in the Stations tab |
 | `livescore`, `auto_backup` | live score reporting and backups of the master log. While a station is connected it doesn't report a live score of its own. |
 | `admin_addr` | the web admin page (headless server) |
 | `data_dir`, `log_dir` | the downloaded reference files, and where new logs go (default `Documents/OpenLog Server`) |
@@ -86,6 +87,26 @@ server's, and `NETWORK` opens the connect dialog
 
 macOS asks once whether OpenLog may use the local network. Discovery
 needs that permission. Connecting by address works either way.
+
+### Pairing stations
+
+Two operators can share one radio, for example RUN1 with the radio's CAT
+and RUN2 beside it without. In the server's Stations tab, under **Radio
+pairing**, enter RUN2 and the station it follows, RUN1. From then on RUN2
+shows RUN1's frequency and mode in its entry line and logs with them.
+
+- Only frequency and mode are shared, one way. RUN2 cannot tune the radio.
+- RUN2 must have no radio 1 of its own in its settings: its own radio
+  comes first.
+- RUN1 must have a radio that answers. A frequency typed at RUN1 without a
+  radio is not passed on.
+- A frequency typed at RUN2 stays until RUN1's radio moves.
+- When RUN1 or the server goes offline, RUN2 is warned and keeps the last
+  frequency and mode.
+- Several stations can follow the same one. The pairs are kept in
+  `server.json`; a station need not be connected to be paired.
+
+RUN2 needs version 2.5 or later; RUN1 can be older.
 
 ## Ports
 
@@ -239,7 +260,7 @@ which the station then sends.
 
 ```
 C → S  info        {info}           band, mode, freq_hz, op, run, tx: when it changes, at most twice a second
-S → C  stations    {stations}       everyone, with QSO counts and last seen
+S → C  stations    {stations}       everyone, with QSO counts and last seen; radio_from: the station whose radio it follows
 both   chat        {chat}           to: "" is everyone; the server keeps it and passes it on
 S → C  spot        {spot}           from the server's clusters (source: the node), or from another station
 C → S  spot        {spot}           a station's own spot: to the server's clusters and the other stations

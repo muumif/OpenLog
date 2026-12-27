@@ -41,6 +41,7 @@ function render() {
   }
   if (state.update) showUpdate(state.update);
   renderStations(state.stations);
+  renderPairs();
   renderClusters();
   renderSpotModes();
   renderChat(state.chat);
@@ -89,6 +90,14 @@ function renderStations(list) {
       `<td>${(s.freq_hz / 1000).toFixed(1)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td><td>${esc(s.addr)}</td></tr>`).join(""));
 }
 
+// renderPairs lists the stations that follow another's radio.
+function renderPairs() {
+  const from = state.config.radio_from || {};
+  setHTML("pairs", Object.keys(from).sort().map((id) => `<tr><td>${esc(id)} follows ${esc(from[id])}</td>` +
+    `<td><button data-unpair="${esc(id)}">Remove</button></td></tr>`).join(""));
+  setHTML("stationList", (state.stations || []).map((s) => s.id).sort().map((id) => `<option value="${esc(id)}">`).join(""));
+}
+
 function renderClusters() {
   const cfgs = state.config.clusters || [], sts = state.clusters || [];
   setHTML("clusters", "<tr><th>Node</th><th>Login</th><th>State</th><th>Spots</th><th></th></tr>" +
@@ -124,6 +133,14 @@ async function saveConfig(change) {
   change(c);
   try { await api("PUT", "/api/config", c); showError(null); } catch (e) { showError(e); }
   refresh();
+}
+
+// pairRadio makes a station follow another's radio ("" ends it).
+async function pairRadio(station, from) {
+  let ok = true;
+  try { await api("POST", "/api/pair", { station, from }); showError(null); } catch (e) { ok = false; showError(e); }
+  refresh();
+  return ok;
 }
 
 function setup() {
@@ -176,6 +193,12 @@ function setup() {
       document.activeElement?.blur();
     });
   };
+  $("addPair").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!$("pairStation").value.trim() || !$("pairFrom").value.trim()) return;
+    if (await pairRadio($("pairStation").value, $("pairFrom").value)) $("pairStation").value = $("pairFrom").value = "";
+  };
+  $("pairs").onclick = (e) => { if (e.target.dataset.unpair) pairRadio(e.target.dataset.unpair, ""); };
   $("addCluster").onsubmit = (e) => {
     e.preventDefault();
     const node = $("clusterNode").value.trim();

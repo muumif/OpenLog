@@ -91,6 +91,34 @@ func TestServerWindow(t *testing.T) {
 		t.Error("a new chat line is not shown")
 	}
 
+	// The Stations tab pairs stations.
+	u.pairRadio("run2", "RUN")
+	if got := srv.RadioPairs(); len(got) != 1 || got[0].Station != "RUN2" || len(u.pairs.Objects) != 1 {
+		t.Errorf("pairs %v, %d rows", got, len(u.pairs.Objects))
+	}
+	pair := u.pairs.Objects[0]
+	u.refresh()
+	if u.pairs.Objects[0] != pair {
+		t.Error("the pair rows were made again")
+	}
+	if out := os.Getenv("OPENLOG_SCREENSHOTS"); out != "" {
+		for _, o := range u.Window.Content().(*fyne.Container).Objects {
+			if tabs, ok := o.(*container.AppTabs); ok {
+				tabs.SelectIndex(3)
+			}
+		}
+		f, err := os.Create(filepath.Join(out, "server-stations.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(f, u.Window.Canvas().Capture())
+		f.Close()
+	}
+	u.pairRadio("RUN2", "")
+	if len(srv.RadioPairs()) != 0 || len(u.pairs.Objects) != 0 {
+		t.Error("the pair was not ended")
+	}
+
 	// The Clusters tab's settings menu chooses the modes passed on.
 	item := func(prefix string) *fyne.MenuItem {
 		for _, it := range u.spotMenu().Items {

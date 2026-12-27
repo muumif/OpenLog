@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -145,6 +146,11 @@ func (s *Server) Config() Config {
 // match.
 func (s *Server) SetConfig(c Config) error {
 	c.HideSpotModes = cluster.CleanModes(c.HideSpotModes)
+	pairs, err := cleanPairs(c.RadioFrom)
+	if err != nil {
+		return err
+	}
+	c.RadioFrom = pairs
 	s.saving.Lock()
 	s.mu.Lock()
 	old := s.cfg
@@ -155,10 +161,13 @@ func (s *Server) SetConfig(c Config) error {
 	if c.Password != old.Password {
 		s.pwInFile = storePassword(s.cfgPath, c.Password)
 	}
-	err := writeConfig(s.cfgPath, c, s.pwInFile)
+	err = writeConfig(s.cfgPath, c, s.pwInFile)
 	s.saving.Unlock()
 	if err != nil {
 		return err
+	}
+	if !maps.Equal(old.RadioFrom, c.RadioFrom) {
+		s.stationsChanged()
 	}
 	if running && (old.Listen != c.Listen || old.Password != c.Password || old.Discovery != c.Discovery) {
 		s.Stop()
@@ -716,6 +725,7 @@ func (s *Server) Stations() []network.StationInfo {
 func (s *Server) stationsLocked() []network.StationInfo {
 	out := make([]network.StationInfo, 0, len(s.known))
 	for _, in := range s.known {
+		in.RadioFrom = s.cfg.RadioFrom[in.ID]
 		out = append(out, in)
 	}
 	sort.Slice(out, func(i, j int) bool {

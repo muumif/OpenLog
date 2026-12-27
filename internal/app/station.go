@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,12 @@ type RadioStatus struct {
 	State radio.State `json:"state"`
 	Band  string      `json:"band"`
 	Mode  string      `json:"mode"`
+	// From is the station whose radio this is, when the network server
+	// paired this one with it; "" for a radio of our own.
+	From string `json:"from,omitempty"`
+	// Lost tells that the radio of From is no longer followed; the rest
+	// is what it was last.
+	Lost bool `json:"lost,omitempty"`
 }
 
 // StartStation brings up everything configured in settings. Failures of
@@ -635,9 +642,64 @@ func (st *Station) entryFreq(e Entry) Entry {
 			if e.Mode == "" {
 				e.Mode = s.Mode.LogMode()
 			}
+		} else if rs := st.followed(); rs != nil {
+			e.FreqKHz = rs.State.FreqA / 1000
+			if e.Mode == "" {
+				e.Mode = rs.Mode
+			}
 		}
 	}
 	return e
+}
+
+// followed is the radio of the station this one is paired with, or nil.
+func (st *Station) followed() *RadioStatus {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if rs := st.radioNow[0]; rs != nil && rs.From != "" {
+		return rs
+	}
+	return nil
+}
+
+// followRadio takes the frequency and mode of the station that the server
+// paired this one (self) with as radio 1's, from the server's station
+// list. A radio of our own always comes first. The front ends hear of it
+// only when it changed, so a frequency typed meanwhile stays until then.
+func (st *Station) followRadio(self string, list []network.StationInfo) {
+	if st.Radios[0] != nil {
+		return
+	}
+	find := func(id string) (in network.StationInfo) {
+		if i := slices.IndexFunc(list, func(s network.StationInfo) bool { return s.ID == id }); i >= 0 {
+			in = list[i]
+		}
+		return in
+	}
+	var now *RadioStatus
+	// A station without a radio reports no mode: its frequency is only a
+	// guess, not worth following.
+	if from := find(self).RadioFrom; from != "" {
+		if in := find(from); in.Online && in.Mode != "" && in.FreqHz > 0 {
+			now = &RadioStatus{Radio: 1, From: from, Band: in.Band, Mode: in.Mode,
+				State: radio.State{FreqA: float64(in.FreqHz), Mode: radio.Mode(in.Mode), Updated: time.Now()}}
+		}
+	}
+	st.mu.Lock()
+	old := st.radioNow[0]
+	st.radioNow[0] = now
+	st.mu.Unlock()
+	switch {
+	case now != nil:
+		if old == nil || old.From != now.From || old.State.FreqA != now.State.FreqA || old.Mode != now.Mode {
+			st.Session.Events.Publish(EventRadio, *now)
+		}
+	case old != nil:
+		lost := *old
+		lost.Lost = true
+		st.Session.Events.Publish(EventRadio, lost)
+		st.Session.Events.Publish(EventWarning, "the radio of "+old.From+" is no longer followed: check the frequency and mode")
+	}
 }
 
 // SetSpeed sets the CW keyer speed and returns the speed now set.

@@ -86,7 +86,8 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
   a window, or headless with a web admin page) keeps the master log, the
   serial numbers, the cluster feed and the chat. Stations find it on the
   LAN, keep their own copy, log offline and catch up when back; edit
-  conflicts are shown and can be re-applied.
+  conflicts are shown and can be re-applied. Stations can be paired, so
+  that one without a radio follows another's frequency and mode.
 - **N1MM-compatible UDP broadcasts** (radio info, contacts, spots, rotor).
 - **Live score** reporting to score servers.
 - **QRZ.com and HamQTH lookups**, cached on disk and used offline.

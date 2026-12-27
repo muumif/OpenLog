@@ -45,6 +45,7 @@ func New(srv *server.Server) *Handler {
 		"POST /api/stop":        h.stop,
 		"PUT /api/config":       h.setConfig,
 		"POST /api/chat":        h.chat,
+		"POST /api/pair":        h.pair,
 		"POST /api/cluster/cmd": h.clusterCmd,
 		"GET /api/default-path": h.defaultPath,
 		"GET /api/update":       h.updateCheck,
@@ -219,6 +220,19 @@ func (h *Handler) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.srv.SendChat(req.To, req.Text); err != nil {
 		fail(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, req)
+}
+
+// pair makes a station follow another's radio, or ends that.
+func (h *Handler) pair(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Station, From string }
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := h.srv.PairRadio(req.Station, req.From); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, req)

@@ -328,6 +328,9 @@ func (nl *NetLink) run(ctx context.Context) {
 			clear(nl.reserved) // numbers reserved but not logged are skipped
 			clear(nl.asked)
 			nl.mu.Unlock()
+			if ctx.Err() == nil {
+				nl.st.followRadio(nl.hello.Station, nil)
+			}
 		}
 		if refusedForGood(err) {
 			nl.mu.Lock()
@@ -443,6 +446,7 @@ func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message
 	if w.Header != nil {
 		nl.applyHeader(w.Header)
 	}
+	nl.st.followRadio(nl.hello.Station, w.Stations)
 	nl.setStatus(NetSyncing, "")
 	go nl.keepAlive(ctx, c)
 	in := make(chan network.Message, maxBatch)
@@ -510,7 +514,12 @@ func (nl *NetLink) sendInfo(c *network.Conn) {
 	in := network.StationInfo{ID: nl.hello.Station, Operator: nl.s.Operator(), Running: nl.st.Running()}
 	if r := nl.st.Radios[0]; r != nil {
 		rs := r.State()
-		in.FreqHz, in.TX, in.Mode = int64(rs.FreqA), rs.TX, rs.Mode.LogMode()
+		in.TX, in.Mode = rs.TX, rs.Mode.LogMode()
+		if rs.FreqA > 0 { // 0 until the radio answers
+			in.FreqHz = network.HzOf(rs.FreqA/1000 + nl.st.Settings.Radios[0].TransverterOffsetKHz)
+		}
+	} else if rs := nl.st.followed(); rs != nil {
+		in.FreqHz, in.Mode = int64(rs.State.FreqA), rs.Mode
 	} else {
 		in.FreqHz = network.HzOf(nl.s.DefaultFreqKHz())
 	}
@@ -567,6 +576,7 @@ func (nl *NetLink) handle(m network.Message) {
 		nl.mu.Lock()
 		nl.stations = m.Stations
 		nl.mu.Unlock()
+		nl.st.followRadio(nl.hello.Station, m.Stations)
 		nl.publish(m)
 	case network.KindChat:
 		nl.mu.Lock()
