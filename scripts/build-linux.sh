@@ -248,9 +248,11 @@ License: GPL-3.0-or-later
  /usr/lib/openlog/THIRD_PARTY_LICENSES.txt.
 COPYRIGHT
 	DEPENDS="libc6, libgl1, libegl1, libx11-6, libxext6, libxrandr2, libxxf86vm1, libxi6, libxcursor1, libxinerama1, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0"
+	# dpkg ranks 2.5.0-alpha1 above 2.5.0, but 2.5.0~alpha1 below it.
+	DEBVERSION="$(echo "$VERSION" | sed 's/-/~/')"
 	cat > "$ROOT/DEBIAN/control" <<CONTROL
 Package: openlog
-Version: $VERSION
+Version: $DEBVERSION
 Architecture: $DEBARCH
 Maintainer: ${MAINTAINER:-muumif <muumif@users.noreply.github.com>}
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)

@@ -137,6 +137,9 @@ A release is the tag `v<version.Number>` pushed to GitHub.
 (`scripts/windows/openlog.nsi`) and portable `.zip`, the Apple silicon `.dmg` and the `.deb`,
 and publishes them as a GitHub release. A tag with a suffix
 (`v1.1.0-rc1`) is a pre-release, which the update check skips.
+To have a version tested before its release, set `version.Number` to
+`2.5.0-alpha1` (then `-alpha2` …) and push the tag `v2.5.0-alpha1`; drop
+the suffix for the release, which the testers' update check then offers.
 The release notes are the commits since the previous release, grouped by
 their prefix (`feat:`, `docs:`, `fix:`, anything else under "Other
 changes"); `./scripts/release-notes.sh v2.3.0` previews them.
