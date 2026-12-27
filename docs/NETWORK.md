@@ -129,7 +129,9 @@ the same ID (refused).
 
 A station is rejected for a wrong or missing password, a different
 protocol version, a station ID that is already connected, or when the
-server has no log open. The welcome carries the server's `epoch` (which
+server has no log open. The station's operator is told why. For the last
+two reasons it goes on trying; for the others it stays offline until
+`ONLINE`, or until it joins again with the right password. The welcome carries the server's `epoch` (which
 identifies its log), the log header, and the last 200 chat lines.
 
 ### Ordering: server sequence numbers

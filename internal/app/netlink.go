@@ -343,18 +343,17 @@ func (nl *NetLink) warn(msg string) {
 func (nl *NetLink) run(ctx context.Context) {
 	defer close(nl.done)
 	backoff := time.Second
+	warned := "" // why the server refuses this station for now
 	for ctx.Err() == nil {
 		nl.mu.Lock()
 		on, addr := nl.online, nl.ss.Addr
 		nl.mu.Unlock()
 		if !on {
 			nl.setStatus(NetOffline, "")
-			select {
-			case <-ctx.Done():
+			if !nl.waitOnline(ctx) {
 				return
-			case <-nl.wake:
-				continue
 			}
+			continue
 		}
 		nl.setStatus(NetConnecting, "")
 		nl.mu.Lock()
@@ -384,15 +383,23 @@ func (nl *NetLink) run(ctx context.Context) {
 			clear(nl.reserved) // numbers reserved but not logged are skipped
 			clear(nl.asked)
 			nl.mu.Unlock()
-			var rej *network.RejectError
-			if errors.As(err, &rej) || errors.Is(err, errWrongLog) {
-				nl.setStatus(NetOffline, err.Error())
-				nl.warn(err.Error())
-				nl.mu.Lock()
-				nl.online = false // retrying would not help: ONLINE tries again
-				nl.mu.Unlock()
-				continue
+		}
+		if refusedForGood(err) {
+			nl.mu.Lock()
+			nl.online = false // retrying would not help: ONLINE tries again
+			nl.mu.Unlock()
+			nl.stopped(err)
+			if !nl.waitOnline(ctx) {
+				return
 			}
+			continue
+		}
+		var rej *network.RejectError
+		if !errors.As(err, &rej) {
+			warned = ""
+		} else if warned != rej.Reason {
+			warned = rej.Reason // once, not at every attempt
+			nl.warn(err.Error() + "; trying again")
 		}
 		if ctx.Err() != nil {
 			return
@@ -416,6 +423,46 @@ func (nl *NetLink) run(ctx context.Context) {
 		}
 		backoff = min(backoff*2, 10*time.Second)
 	}
+}
+
+// waitOnline waits for ONLINE; false when ctx ended.
+func (nl *NetLink) waitOnline(ctx context.Context) bool {
+	for {
+		nl.mu.Lock()
+		on := nl.online
+		nl.mu.Unlock()
+		if on {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-nl.wake:
+		}
+	}
+}
+
+// stopped tells the operator that the link gave up and what to do.
+func (nl *NetLink) stopped(err error) {
+	nl.setStatus(NetOffline, err.Error())
+	var rej *network.RejectError
+	what := "ONLINE tries again"
+	if errors.Is(err, network.ErrPasswordNeeded) || errors.As(err, &rej) && rej.Reason == network.ReasonPassword {
+		what = "connect to the server again (NETWORK) with the new password"
+	}
+	nl.warn(err.Error() + ". Working offline: " + what)
+}
+
+// refusedForGood reports whether trying again cannot help until someone
+// changes something: another password, version or log. A server that has
+// no log open yet, or still holds this station's old link, is tried
+// again.
+func refusedForGood(err error) bool {
+	var rej *network.RejectError
+	if errors.As(err, &rej) {
+		return rej.Reason != network.ReasonNoLog && rej.Reason != network.ReasonStationID
+	}
+	return errors.Is(err, errWrongLog) || errors.Is(err, network.ErrPasswordNeeded)
 }
 
 // errWrongLog: the server now serves another log than this copy.

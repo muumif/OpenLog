@@ -1279,3 +1279,37 @@ func TestOfflineWhileConnecting(t *testing.T) {
 	a.net().SetOnline(true)
 	a.waitOnline(t)
 }
+
+// TestRefusedStationStops: after the password was changed a station tells
+// its operator and stops trying, and gets in by joining again.
+func TestRefusedStationStops(t *testing.T) {
+	srv := newTestServer(t, "one")
+	a := join(t, srv, "RUN", "one")
+	events := a.ses().Events.Subscribe()
+	cfg := srv.Config()
+	cfg.Password = "two"
+	if err := srv.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	warnings, tries, end := 0, 0, time.After(5*time.Second)
+	for done := false; !done; {
+		select {
+		case ev := <-events:
+			if ev.Type == app.EventWarning {
+				warnings++
+			}
+			if m, ok := ev.Data.(network.Message); ok && m.Text == app.NetConnecting {
+				tries++
+			}
+		case <-end:
+			done = true
+		}
+	}
+	if st := a.net().Status(); warnings != 1 || tries > 2 || !strings.Contains(st.Err, network.ReasonPassword) {
+		t.Errorf("%d warnings, %d attempts, %+v", warnings, tries, st)
+	}
+	if err := a.m.Join(context.Background(), srv.Addr().String(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	a.waitOnline(t)
+}
