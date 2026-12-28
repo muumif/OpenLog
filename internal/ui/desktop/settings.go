@@ -90,6 +90,7 @@ func (u *UI) showSettings(open string) {
 			u.showChooser() // the data folder may have changed
 		}
 	}, u.Window)
+	enterConfirms(ed.pages, d.Confirm)
 	d.Resize(fyne.NewSize(820, 640))
 	d.SetOnClosed(u.focusCall)
 	showDialog(d, u.Window)

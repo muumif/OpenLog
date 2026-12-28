@@ -941,6 +941,31 @@ func testMessages(t *testing.T, u *UI) {
 	u.view.messagesDialog()
 	screenshot(t, u, "messages.png")
 	u.Window.Canvas().Overlays().Top().Hide()
+
+	// Enter in a message saves the set, and in the note dialog the note.
+	c := u.Window.Canvas()
+	u.view.messagesDialog()
+	top := c.Overlays().Top()
+	var f1 *fieldEntry
+	for _, o := range test.LaidOutObjects(top) {
+		if e, ok := o.(*fieldEntry); ok && f1 == nil {
+			f1 = e
+		}
+	}
+	f1.SetText("CQ TEST {mycall}")
+	f1.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if got := u.view.ses.Messages()[app.MessageKeys[0].RunID()]; got != "CQ TEST {mycall}" || c.Overlays().Top() == top {
+		t.Errorf("Enter in the messages: F1 %q, dialog open %v", got, c.Overlays().Top() == top)
+	}
+	q := u.view.lastQSO()
+	u.view.noteDialog(q)
+	top = c.Overlays().Top()
+	note := c.Focused().(*fieldEntry)
+	test.Type(note, "weak signal")
+	note.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if now, _ := u.view.ses.QSO(q.ID); now.Note != "weak signal" || c.Overlays().Top() == top {
+		t.Errorf("Enter in the note: note %q, dialog open %v", now.Note, c.Overlays().Top() == top)
+	}
 }
 
 // TestSolar opens the Solar data window on a stand-in for the feed and

@@ -24,7 +24,8 @@ import (
 	"github.com/muumif/openlog/internal/scoring"
 )
 
-// formDialog shows form items in a scrolling confirm dialog.
+// formDialog shows form items in a scrolling confirm dialog; Enter in one
+// of its text fields confirms it.
 func formDialog(w fyne.Window, title, confirm string, items []*widget.FormItem, size fyne.Size, ok func()) {
 	form := widget.NewForm(items...)
 	d := dialog.NewCustomConfirm(title, confirm, "Cancel", container.NewVScroll(form), func(yes bool) {
@@ -32,8 +33,45 @@ func formDialog(w fyne.Window, title, confirm string, items []*widget.FormItem, 
 			ok()
 		}
 	}, w)
+	enterConfirms(form, d.Confirm)
 	d.Resize(size)
 	showDialog(d, w)
+}
+
+// enterConfirms makes Enter in the one-line text fields of a dialog's
+// content do what its confirm button does (Save, Send, Connect…), as Esc
+// does its Cancel. A field with an Enter action of its own keeps it.
+func enterConfirms(content fyne.CanvasObject, confirm func()) {
+	submit := func(string) { confirm() }
+	set := func(e *widget.Entry) {
+		if !e.MultiLine && e.OnSubmitted == nil {
+			e.OnSubmitted = submit
+		}
+	}
+	var walk func(o fyne.CanvasObject)
+	walk = func(o fyne.CanvasObject) {
+		switch o := o.(type) {
+		case *fieldEntry:
+			set(&o.Entry)
+		case *widget.SelectEntry:
+			set(&o.Entry)
+		case *widget.Form:
+			for _, it := range o.Items {
+				walk(it.Widget)
+			}
+		case *container.Scroll:
+			walk(o.Content)
+		case *container.AppTabs:
+			for _, it := range o.Items {
+				walk(it.Content)
+			}
+		case *fyne.Container:
+			for _, c := range o.Objects {
+				walk(c)
+			}
+		}
+	}
+	walk(content)
 }
 
 // listerFor returns a dialog start location for dir, or nil if it does
@@ -95,6 +133,7 @@ func (v *logView) stationDialog() {
 		}
 		v.u.showLog() // exchange fields and header follow the new configuration
 	}, v.u.Window)
+	enterConfirms(content, d.Confirm)
 	d.Resize(fyne.NewSize(600, 660))
 	d.SetOnClosed(v.u.focusCall)
 	showDialog(d, v.u.Window)
@@ -155,6 +194,7 @@ func (v *logView) messagesDialog() {
 			v.u.showError(err)
 		}
 	}, v.u.Window)
+	enterConfirms(rows, d.Confirm)
 	d.Resize(fyne.NewSize(960, 560))
 	showDialog(d, v.u.Window)
 }
@@ -277,6 +317,8 @@ func (v *logView) editQSO(q *qso.QSO) {
 		v.entry.focusCall()
 	})
 	save.Importance = widget.HighImportance
+	form := widget.NewForm(items...)
+	enterConfirms(form, save.OnTapped)
 	del := widget.NewButton("Delete", func() {
 		showDialog(dialog.NewConfirm("Delete QSO", fmt.Sprintf("Delete QSO %d with %s?", q.ID, q.Call), func(yes bool) {
 			if !yes {
@@ -291,7 +333,7 @@ func (v *logView) editQSO(q *qso.QSO) {
 	})
 	del.Importance = widget.DangerImportance
 	cancel := widget.NewButton("Cancel", func() { d.Hide(); v.entry.focusCall() })
-	d = dialog.NewCustomWithoutButtons(fmt.Sprintf("QSO %d", q.ID), widget.NewForm(items...), v.u.Window)
+	d = dialog.NewCustomWithoutButtons(fmt.Sprintf("QSO %d", q.ID), form, v.u.Window)
 	d.SetButtons([]fyne.CanvasObject{del, cancel, save})
 	d.Resize(fyne.NewSize(480, 0))
 	d.SetOnClosed(v.entry.focusCall) // Esc

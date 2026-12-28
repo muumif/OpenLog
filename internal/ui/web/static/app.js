@@ -917,6 +917,15 @@ function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMu
 
 // ---------- dialogs ----------
 
+// Enter in a dialog's text field presses its primary button (Save), as in
+// the desktop app: a plain Enter would press the form's first button,
+// which is Cancel. A field that takes Enter itself stops it first.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.target.tagName !== "INPUT") return;
+  const primary = e.target.closest('dialog form[method="dialog"]')?.querySelector("button.primary");
+  if (primary) { e.preventDefault(); primary.click(); }
+});
+
 // openStation edits the log's own station in the sections the program
 // lays out (app.StationLayout), as the desktop app does. Fields it does
 // not show keep their values.

@@ -58,6 +58,53 @@ func TestEscapeClosesDialogs(t *testing.T) {
 	}
 }
 
+// TestEnterConfirms confirms dialogs with Enter: from a text field in a
+// form, a password field, a field in a scrolling tab, a combo box, and
+// from the fields of formDialog. A multi-line field and one with its
+// own Enter action keep theirs.
+func TestEnterConfirms(t *testing.T) {
+	a := test.NewTempApp(t)
+	w := a.NewWindow("enter")
+	w.Resize(fyne.NewSize(800, 600))
+	enter := &fyne.KeyEvent{Name: fyne.KeyReturn}
+
+	text, pw, tabbed, combo := newTextEntry(), newPasswordEntry(), newTextEntry(), widget.NewSelectEntry([]string{"a"})
+	multi, own := newTextEntry(), newTextEntry()
+	multi.MultiLine = true
+	ownRan := false
+	own.OnSubmitted = func(string) { ownRan = true }
+	tabs := container.NewAppTabs(container.NewTabItem("Page", container.NewVScroll(container.NewVBox(tabbed))))
+	content := container.NewVBox(widget.NewForm(widget.NewFormItem("Text", text), widget.NewFormItem("Password", pw)),
+		tabs, combo, multi, own)
+	w.SetContent(content)
+	confirmed := 0
+	enterConfirms(content, func() { confirmed++ })
+	for i, e := range []fyne.Focusable{text, pw, tabbed, combo} {
+		before := confirmed
+		e.TypedKey(enter)
+		if confirmed != before+1 {
+			t.Errorf("field %d (%T): Enter did not confirm", i, e)
+		}
+	}
+	confirmed = 0
+	multi.TypedKey(enter)
+	own.TypedKey(enter)
+	if confirmed != 0 || !ownRan || multi.Text != "\n" {
+		t.Errorf("multi-line %q, own action %v, confirmed %d", multi.Text, ownRan, confirmed)
+	}
+
+	// formDialog: Enter saves and closes, as its confirm button does.
+	w.SetContent(widget.NewLabel(""))
+	field := newTextEntry()
+	saved := ""
+	formDialog(w, "Note", "Save", []*widget.FormItem{widget.NewFormItem("Note", field)}, fyne.NewSize(400, 160), func() { saved = field.Text })
+	test.Type(field, "worked on 2nd try")
+	field.TypedKey(enter)
+	if saved != "worked on 2nd try" || w.Canvas().Overlays().Top() != nil {
+		t.Errorf("formDialog Enter: saved %q, dialog open %v", saved, w.Canvas().Overlays().Top() != nil)
+	}
+}
+
 // TestSearchSelect searches the radio models: the list narrows to the
 // options with every word, Enter picks the first, Esc closes the list
 // without changing the choice.

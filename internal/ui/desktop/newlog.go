@@ -142,7 +142,7 @@ func NewNewLogCard(o NewLogOptions) *NewLogCard {
 	row("Assisted", n.assisted, true)
 	row("Band", n.band, true)
 	row("Log file", container.NewBorder(nil, nil, nil, folder, n.path), false)
-	n.call.OnSubmitted = func(string) { n.create() }
+	enterConfirms(n.form, n.create) // Enter in any field creates the log
 	n.Content = Panel("New log", "Pick a contest to start a log", container.NewBorder(n.search, nil, nil, nil, n.list))
 	n.filter("")
 	return n
