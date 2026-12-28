@@ -76,7 +76,8 @@ While a station is connected:
 
 - The station data is read-only, because the server owns the log header.
 - The Network window (View → Network, Alt+J) shows the stations, the
-  chat, any conflicts, and the connection state.
+  chat, any conflicts, and the connection state. A chat line from
+  another station lights the chat once.
 - The station connects to no cluster itself: the server does, for every
   station. The Cluster window shows the server's clusters and their
   state, and their feed; its command line goes to the server's first

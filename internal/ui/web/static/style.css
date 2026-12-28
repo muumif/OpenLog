@@ -81,6 +81,9 @@ table.rate tr.group td { border-top: 1px solid var(--border); }
 .spot.s2 { color: var(--invalid); text-decoration: line-through; }
 .spot.s3 { color: var(--invalid); }
 #clusterVia { margin: 4px 0; }
+/* the Network panel lit once by a chat line from another station */
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 38%, var(--panel)); } to { background: var(--panel); } }
+.panel.flash { animation: flash .4s ease-out; }
 pre#cluster { height: 180px; overflow: auto; font-size: 12px; margin: 4px 0; }
 footer { padding: 8px 16px; color: var(--muted); font-size: 12px; }
 footer .legal { margin: 4px 0 0; }

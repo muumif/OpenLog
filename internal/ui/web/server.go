@@ -518,7 +518,7 @@ func (s *Server) networkLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.Station.Net.Status()
-	writeJSON(w, map[string]any{"joined": true, "state": st.State, "server": st.Server})
+	writeJSON(w, map[string]any{"joined": true, "state": st.State, "server": st.Server, "station": s.Station.Net.StationID()})
 }
 
 // networkOnline goes offline or back online (ONLINE / OFFLINE).

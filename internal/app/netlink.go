@@ -550,6 +550,15 @@ func (nl *NetLink) sendTyping(c *network.Conn) {
 	}
 }
 
+// StationID is this station's ID on the server.
+func (nl *NetLink) StationID() string { return nl.hello.Station }
+
+// FromOthers reports whether a chat message has a line from another
+// station, which the chat shows by flashing once.
+func (nl *NetLink) FromOthers(m network.Message) bool {
+	return m.Kind == network.KindChat && slices.ContainsFunc(m.Chat, func(c network.ChatMsg) bool { return c.From != nl.hello.Station })
+}
+
 // ClusterText says where the station's spots come from, for the Cluster
 // window: the server's cluster connections and their state.
 func (nl *NetLink) ClusterText() string {

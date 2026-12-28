@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,9 +99,37 @@ func TestJoinNetworkServer(t *testing.T) {
 	u.view.wm.show(winNetwork)
 	screenshot(t, u, "log-network.png")
 
+	// A chat line from another station lights the chat once; one's own
+	// does not.
+	v := u.view
+	var unlight func()
+	u.runAfter = func(d time.Duration, f func()) {
+		if d == chatFlashFor {
+			unlight = f
+		} else {
+			f()
+		}
+	}
+	chat := func(from string) {
+		v.handle(app.Event{Type: app.EventNetwork, Data: network.Message{Kind: network.KindChat,
+			Chat: []network.ChatMsg{{From: from, Text: "QSY 7012"}}}})
+	}
+	chat("RUN")
+	if unlight != nil || v.network.chatFlash.FillColor != color.Transparent {
+		t.Error("the chat flashed for one's own line")
+	}
+	chat("MULT")
+	if unlight == nil || v.network.chatFlash.FillColor == color.Transparent {
+		t.Fatal("the chat did not flash for MULT's line")
+	}
+	unlight()
+	if v.network.chatFlash.FillColor != color.Transparent {
+		t.Error("the chat stays lit")
+	}
+	u.runAfter = func(_ time.Duration, f func()) { f() }
+
 	// The server connects to the clusters, not the station: the Cluster
 	// window says so and has nothing to connect.
-	v := u.view
 	v.cluster.netState()
 	if got, want := v.cluster.state.Text, "Spots come from the network server, which has no cluster set up"; got != want {
 		t.Errorf("Cluster window %q, want %q", got, want)

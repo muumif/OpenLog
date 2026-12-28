@@ -719,6 +719,18 @@ setInterval(() => {
   api("POST", "/api/network/typing", { call }).catch(() => {});
 }, 150);
 
+// flashChat lights the Network panel once for a chat line from another
+// station, as the desktop's Network window does.
+let ownStation = null;
+async function flashChat(lines) {
+  ownStation ??= (await api("GET", "/api/network/link").catch(() => ({}))).station || "";
+  if (!lines.some((c) => c.from !== ownStation)) return;
+  const panel = $("network").closest("section");
+  panel.classList.remove("flash");
+  void panel.offsetWidth; // restart the animation for a line soon after another
+  panel.classList.add("flash");
+}
+
 async function refreshNetwork() {
   const st = await api("GET", "/api/network");
   $("network").innerHTML = st.length ? "<table>" + st.map((s) => `<tr><td>${esc(s.id)}</td><td>${esc(s.op)}</td><td>${esc(s.band)}</td><td>${esc(s.mode)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${esc(s.qsos)}</td></tr>`).join("") + "</table>" : "Not on a network server (join one from the desktop program)";
@@ -993,7 +1005,10 @@ function connectEvents() {
       case "ownspot": worldMapLater(); break;
       case "cluster_line": addClusterLine(ev.data); break;
       case "network":
-        if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`);
+        if (ev.data.k === "chat") {
+          for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`);
+          flashChat(ev.data.chat || []);
+        }
         if (ev.data.k === "typing" || ev.data.k === "stations") refreshPartners();
         if (ev.data.k === "clusters" || ev.data.k === "state") refreshClusterState();
         if (ev.data.k !== "typing") refreshNetwork(); // the Network window has nothing of what is typed

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -193,6 +195,7 @@ type networkPanel struct {
 	conflicts *fyne.Container
 	chat      *widget.Label
 	chatBox   *container.Scroll
+	chatFlash *canvas.Rectangle // behind the chat, lit for a moment by a new line (flash)
 	talk      *widget.Entry
 	online    *menuButton
 	content   fyne.CanvasObject
@@ -225,8 +228,24 @@ func newNetworkPanel(v *logView) *networkPanel {
 	resync := newMenuButton("Compare logs", nil, p.showMenu, p.resync)
 	top := container.NewVBox(container.NewBorder(nil, nil, nil, container.NewHBox(p.online, resync), p.state),
 		p.stations, p.conflicts, widget.NewSeparator())
-	p.content = newMenuArea(container.NewBorder(top, p.talk, nil, nil, p.chatBox), p.showMenu)
+	p.chatFlash = canvas.NewRectangle(color.Transparent)
+	p.content = newMenuArea(container.NewBorder(top, p.talk, nil, nil, container.NewStack(p.chatFlash, p.chatBox)), p.showMenu)
 	return p
+}
+
+// chatFlashFor is how long the chat stays lit for a new line.
+const chatFlashFor = 400 * time.Millisecond
+
+// flash lights the chat once, for a line from another station.
+func (p *networkPanel) flash() {
+	p.chatFlash.FillColor = theme.Color(theme.ColorNameSelection)
+	p.chatFlash.Refresh()
+	p.v.u.runAfter(chatFlashFor, func() {
+		fyne.Do(func() {
+			p.chatFlash.FillColor = color.Transparent
+			p.chatFlash.Refresh()
+		})
+	})
 }
 
 // toggleOnline goes offline or back online, or joins a server when the

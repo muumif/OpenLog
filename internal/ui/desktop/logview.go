@@ -316,6 +316,9 @@ func (v *logView) handle(ev app.Event) {
 			for _, c := range m.Chat {
 				v.entry.setStatus(c.From + ": " + c.Text)
 			}
+			if v.st.Net != nil && v.st.Net.FromOthers(m) && v.wm.isOpen(winNetwork) {
+				v.network.flash()
+			}
 		}
 		if m.Kind == network.KindClusters || m.Kind == "state" {
 			v.later("clusterstate", v.cluster.netState)
