@@ -62,9 +62,6 @@ uses (`OPON` → `OP`, `OPOFF` → `OPOUT`, `SNP` → `SP`, `AUTOCQ` →
 `app.OtherLoggerWords`). Shorter words (`DL`, `K`) and anything with a
 digit or `/` are callsigns.
 
-The browser UI handles frequencies typed in the call field but not yet the
-commands.
-
 ## Message placeholders
 
 Function key messages (the contest's `messages:` and the ones edited with

@@ -47,10 +47,9 @@ The configuration is `server.json` in the user config directory
 The password is never written to `server.json`. It is kept in the system
 credential store (service "OpenLog", account `server-password`).
 
-The admin page uses the same checks as the browser UI. It only answers
-requests whose `Host` is an IP address or `localhost`, and it refuses
-cross-origin requests. It has no password of its own, so anyone who can
-reach the address can run the server. The default address
+The admin page only answers requests whose `Host` is an IP address or
+`localhost`, and it refuses cross-origin requests. It has no password of
+its own, so anyone who can reach the address can run the server. The default address
 `127.0.0.1:8074` keeps it on the server's own computer. Put it on the
 LAN (`-admin 0.0.0.0:8074`) only on a network you trust.
 

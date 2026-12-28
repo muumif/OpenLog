@@ -154,9 +154,6 @@ type Settings struct {
 		FileMinutes int    `json:"file_minutes"` // start a new file after this long
 		AutoStart   bool   `json:"auto_start"`   // start recording when the log opens
 	} `json:"recorder"`
-	UI struct {
-		Addr string `json:"addr"` // web UI listen address
-	} `json:"ui"`
 	// LogFields switches the optional log and entry line columns
 	// ("Log and entry fields"); the others follow the contest.
 	LogFields struct {
@@ -193,7 +190,6 @@ func Defaults() Settings {
 	s.Cluster.SpotAgeMin = 60
 	s.LiveScore.IntervalMin = 5
 	s.AutoBackup.IntervalMin = 10
-	s.UI.Addr = "127.0.0.1:8073"
 	s.ESM = true
 	s.RepeatSeconds = 6
 	s.LogFields.Lines = 6

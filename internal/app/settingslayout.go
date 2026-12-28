@@ -201,9 +201,6 @@ func buildSettingsLayout() []SettingsPage {
 				check("update_reference_data", "Keep country files and call database up to date"),
 				check("contest_calendar", "Show the contest calendar on the start screen"),
 			}},
-			{Title: "Browser UI", Fields: []Setting{
-				text("ui.addr", "Listen address", "Where “openlog run” serves the browser UI, e.g. 127.0.0.1:8073."),
-			}},
 		}},
 		{Title: "Operating", Sections: []SettingsSection{
 			{Title: "Entry", Fields: []Setting{

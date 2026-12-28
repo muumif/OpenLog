@@ -133,9 +133,6 @@ line; layouts are saved per log.
   current choice are hidden, and the contest and station dialog groups
   the log's station, location, category and Cabrillo contact fields.
 
-The browser UI (`openlog run`) has the same logging panels, the world map
-and solar data, for a second screen or a tablet.
-
 ## Not yet
 
 - Contests: QTCs (WAE), check windows, call-history files, points
@@ -148,5 +145,4 @@ and solar data, for a second screen or a tablet.
 - UI: band plan editor, floating OS windows, the skeds, band notes, QSY
   and gridsquare map windows, rate options and targets, copying the world
   map as an image, keyboard and colour editors, scripting.
-- Browser UI: joining a server, the call-field commands, movable windows.
 - EDI import; LGS, OBF and XDT formats.

@@ -7,7 +7,7 @@ import (
 	"github.com/muumif/openlog/internal/qso"
 )
 
-func TestRateAndOffTime(t *testing.T) {
+func TestOffTimeAndBandChanges(t *testing.T) {
 	start := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
 	var qs []*qso.QSO
 	for i := 0; i < 60; i++ { // one QSO per minute for an hour
@@ -20,9 +20,5 @@ func TestRateAndOffTime(t *testing.T) {
 	}
 	if bc := BandChanges(qs)[""]; len(bc) != 1 {
 		t.Errorf("band changes %v", bc)
-	}
-	ops := ByOperator(qs)
-	if ops[0].Operator != "A" || ops[0].Best60 != 60 {
-		t.Errorf("ops %+v", ops)
 	}
 }

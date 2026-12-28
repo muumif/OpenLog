@@ -2,8 +2,7 @@ package app
 
 import "sync"
 
-// Event types published on a session's Bus. The browser UI receives the
-// same strings in Event.Type.
+// Event types published on a session's Bus, in Event.Type.
 const (
 	EventQSO         = "qso"          // a QSO was logged (Data: *qso.QSO)
 	EventDelete      = "delete"       // a QSO was deleted (Data: its id)

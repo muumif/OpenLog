@@ -58,19 +58,17 @@ Your own contest files go in `contests/` beside the settings file
 (`openlog/settings.json` in your user config folder); a file there with
 the same id replaces the built-in one.
 
-## Command line and browser UI
+## Command line
 
 ```sh
 openlog contests wpx                 # list contests matching "wpx"
 openlog new -contest cqww -call SM7IUN -grid JO65 -log cqww.opl
-openlog run                          # browser UI at http://127.0.0.1:8073
 openlog export -log cqww.opl -format cabrillo -o cqww.log
 openlog update                       # get newer country files and call database now, if any
 openlog version -check               # print the version, check for a newer one
 ```
 
-The browser UI is useful for a second screen or a tablet; address it by
-IP or `localhost`. Both front ends share the settings file. The QRZ.com /
+The command line shares the desktop app's settings file. The QRZ.com /
 HamQTH password is kept in the system keychain (entry "OpenLog"), not in
 the file.
 

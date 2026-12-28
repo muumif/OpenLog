@@ -50,7 +50,7 @@ From the source tree:
 
 ```sh
 go run ./cmd/openlog-desktop                 # desktop app
-go build -o openlog ./cmd/openlog            # CLI + browser UI
+go build -o openlog ./cmd/openlog            # CLI
 go run ./cmd/openlog-server                  # network server, headless (CGO off); admin page http://127.0.0.1:8074
 go run ./cmd/openlog-server-desktop          # network server with a window
 go build ./... && go vet ./...
@@ -80,14 +80,12 @@ QSOs against each contest's rules; `TestCommandsDocumented` checks that
 ## Layout
 
 Front ends only present. Logging logic belongs in `internal/app` and
-below, so the desktop and browser UIs stay in step: a behaviour changed in
-one is mirrored in the other (`internal/ui/web/static/app.js`) in the same
-change.
+below, where the CLI shares it and tests reach it without a window.
 
 | Path | Role |
 |---|---|
 | `cmd/openlog-desktop` | native desktop app (Fyne), the main front end |
-| `cmd/openlog` | CLI (`contests new run score export import validate update version`) and browser UI (`run`) |
+| `cmd/openlog` | CLI (`contests radios new score export import validate update version`) |
 | `cmd/openlog-server`, `cmd/openlog-server-desktop` | multi-op network server: headless with a web admin page, and with a window; config `server.json` |
 | `contests` | built-in contest definitions (`*.yaml`, CC BY 4.0, `go:embed`) |
 | `internal/app` | `Session` (open log + rules), `Station` (hardware/services), `Manager` (open/create/switch logs, settings, `Join` a server), `NetLink` (a station's link to the server, `.sync.json`), `Commands`, event `Bus` |
@@ -105,7 +103,6 @@ change.
 | `internal/version`, `internal/update` | `version.Number`; the update check against GitHub's latest release |
 | `internal/httpx`, `internal/fsutil` | HTTP with timeout, status check and size limit; atomic file writes |
 | `internal/ui/desktop` | Fyne UI: chooser, log view (`logview.go`), movable windows (`windows.go`), columns, entry line, call-field commands, menus (`menu.go`), keys (`keys.go`), dialogs, settings |
-| `internal/ui/web` | browser UI: `Shell` (chooser/settings API) wraps `Server` (per-log API + `/ws`); static files embedded |
 | `internal/ui/serverweb`, `internal/ui/serverdesktop` | the server's web admin page and window; both only present `internal/server` |
 | `internal/ui/icon` | app icon drawn in code (window and `scripts/mkicon`); `docs/openlog-icon.png` is its 512-pixel render for the README (`go run ./scripts/mkicon -size 512 docs/openlog-icon.png`) |
 
@@ -182,9 +179,8 @@ changes"); `./scripts/release-notes.sh v2.3.0` previews them.
   `openlog.log` there. The data folder (`app.ResolveDataDir`, default
   `data/` beside it) only holds downloaded files. Missing files give empty
   databases and a `Data.MissingNote` warning, never an error.
-- **Settings dialog.** Both front ends draw it from `app.SettingsLayout`
-  (pages, sections, labels, choices, hiding rules; the browser fetches
-  it from `/api/app/layout`). A new setting gets a place there, or in
+- **Settings dialog.** The desktop app draws it from `app.SettingsLayout`
+  (pages, sections, labels, choices, hiding rules). A new setting gets a place there, or in
   `SettingsUnlisted` when a window keeps it in its own right-click menu;
   `TestSettingsLayoutComplete` fails otherwise. The contest and station
   dialog follows `app.StationLayout` the same way.
@@ -193,9 +189,9 @@ changes"); `./scripts/release-notes.sh v2.3.0` previews them.
   `config/secrets.go` moves them on Load/Save). A new password setting
   gets an account there and is blanked in `write`. Tests get an in-memory
   store.
-- **Browser UI security.** `Shell` rejects cross-origin requests and
-  `Host` headers that are not an IP or `localhost` (`web.LocalRequest`,
-  also used by the server's admin page). Keep that for new endpoints.
+- **Admin page security.** The server's web admin page rejects
+  cross-origin requests and `Host` headers that are not an IP or
+  `localhost` (`serverweb.localRequest`). Keep that for new endpoints.
 - **Multi-op network.** The server orders changes by its own sequence
   numbers (`seq`, a QSO's `rev`); never compare client clocks or
   `Timestamp`. Every change carries the `base` rev it was made from.
@@ -205,7 +201,8 @@ changes"); `./scripts/release-notes.sh v2.3.0` previews them.
 - **Licence.** GPL-3.0-or-later. A new dependency must be compatible (MIT,
   BSD, ISC, Apache-2.0, MPL-2.0 …); `scripts/mklicenses` carries its
   notice into the bundles. The notice the UIs show is `export.Copyright` /
-  `export.LicenseNotice` and the footer in `index.html`.
+  `export.LicenseNotice` and the admin page footer
+  (`internal/ui/serverweb/static/index.html`).
 
 ## Desktop UI
 
@@ -249,7 +246,7 @@ changes"); `./scripts/release-notes.sh v2.3.0` previews them.
   page. They reuse the main menus' actions and wording. The window's
   buttons, rows and cells open the menu themselves (`menuButton`,
   `menuArea`, `menuRow`, `tapCell.popup`); `TestWindowMenus` right-clicks
-  each window. The browser UI's panels have the same menus (`onMenu`).
+  each window.
 - **Dialogs.** Cancel on the left, the confirm action on the right with a
   verb ("Save", "Create"). Size for the content, about 360–960 wide.
 - **Server UIs.** The server window and its web admin page have the same

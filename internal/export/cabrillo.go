@@ -26,7 +26,7 @@ const (
 )
 
 // Copyright and licence notice shown by every user interface (About
-// dialog, browser footer, command-line help), as the GPL asks of
+// dialog, command-line help), as the GPL asks of
 // interactive programs.
 const (
 	Copyright     = "Copyright (C) 2026 muumif"

@@ -265,7 +265,7 @@ Description: ham radio contest logger
  OpenLog logs ham radio contests: entry line with check partials, dupe
  and multiplier checking, live score, band map, DX cluster, CAT radio
  control, CW keying and Cabrillo/ADIF export. Run openlog-desktop, or
- openlog for the command line and browser interface. For multi-op
+ openlog for the command line. For multi-op
  stations, openlog-server (headless, web admin page) or
  openlog-server-desktop keeps the shared log, DX cluster spots and chat.
 CONTROL

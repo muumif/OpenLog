@@ -28,7 +28,7 @@ import (
 var ErrNoData = errors.New("reference data not loaded")
 
 // Manager owns the open log and its station for interactive front ends
-// (the desktop window and the browser UI) that open, create and switch
+// (the desktop window) that open, create and switch
 // logs while running. At most one log is open at a time.
 type Manager struct {
 	SettingsPath string

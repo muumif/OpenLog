@@ -5,7 +5,6 @@
 //	openlog contests [search]            list contest definitions
 //	openlog radios                       list supported transceivers
 //	openlog new -contest CQWW -call SM7IUN [-grid JO65] [-exchange 14] -log file.opl
-//	openlog run -log file.opl            start the logging UI (http://127.0.0.1:8073)
 //	openlog score -log file.opl          print the score summary
 //	openlog export -log file.opl -format cabrillo|adif|text|csv|edi|summary [-o out]
 //	openlog import -log file.opl -format adif|cabrillo input
@@ -20,9 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -36,7 +33,6 @@ import (
 	"github.com/muumif/openlog/internal/radio"
 	"github.com/muumif/openlog/internal/refdata"
 	"github.com/muumif/openlog/internal/scoring"
-	"github.com/muumif/openlog/internal/ui/web"
 	"github.com/muumif/openlog/internal/update"
 )
 
@@ -58,7 +54,7 @@ func main() {
 	case "new":
 		err = cmdNew(args)
 	case "run":
-		err = cmdRun(args)
+		err = fmt.Errorf("the browser UI was removed; start openlog-desktop")
 	case "score":
 		err = cmdExport(append(args, "-format", "summary"))
 	case "export":
@@ -90,7 +86,6 @@ commands:
   contests [search]   list contest definitions
   radios              list supported transceivers
   new                 create a log for a contest
-  run                 start the logging user interface
   score               print the score summary
   export              export Cabrillo, ADIF, text, CSV, EDI or summary
   import              import ADIF or Cabrillo QSOs into a log
@@ -259,52 +254,6 @@ func openSession(c common, path string) (config.Settings, *app.Session, error) {
 	}
 	s, err := app.OpenLog(data, path)
 	return cfg, s, err
-}
-
-func cmdRun(args []string) error {
-	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	var c common
-	c.register(fs)
-	path := fs.String("log", "", "log file (default: last used; none opens the log chooser)")
-	addr := fs.String("addr", "", "UI listen address (default from settings)")
-	fs.Parse(args)
-	m, err := app.NewManager(c.settings, c.dataDir)
-	if err != nil {
-		return err
-	}
-	defer m.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	report(m.FetchReferenceData(ctx, 0))
-	cancel()
-	if m.Settings().UpdateReferenceData {
-		go func() { report(m.FetchReferenceData(context.Background(), refdata.MaxAge)) }()
-	}
-	if *path == "" {
-		*path = m.Settings().LastLog
-	}
-	if *path != "" {
-		if err := m.Open(*path); err != nil {
-			return err
-		}
-	}
-	if *addr == "" {
-		*addr = m.Settings().UI.Addr
-	}
-	srv := &http.Server{Addr: *addr, Handler: web.NewShell(m)}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	go func() {
-		<-ctx.Done()
-		srv.Shutdown(context.Background())
-	}()
-	if s, _ := m.Current(); s != nil {
-		fmt.Printf("%s — %s, %d QSOs\n", s.Def.Name(), s.Station().Call, len(s.QSOs()))
-	}
-	fmt.Printf("open http://%s\n", *addr)
-	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
-		return err
-	}
-	return nil
 }
 
 func cmdExport(args []string) error {

@@ -19,7 +19,6 @@ import (
 	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/export"
 	"github.com/muumif/openlog/internal/server"
-	"github.com/muumif/openlog/internal/ui/web"
 )
 
 //go:embed static
@@ -57,7 +56,7 @@ func New(srv *server.Server) *Handler {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !web.LocalRequest(r) {
+	if !localRequest(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
