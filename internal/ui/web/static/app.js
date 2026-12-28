@@ -1426,15 +1426,37 @@ async function boot() {
   await initLog();
 }
 
+// cwFrom is the first character of a CW line that shows when only fits
+// characters fit, as in the desktop app: the start is cut so that the end
+// shows, but never past the character being keyed.
+function cwFrom(length, sent, fits) {
+  return !(fits > 0) || length <= fits ? 0 : Math.min(length - fits, sent);
+}
+
+// cwCharWidth is the width of one character of the CW line (monospace).
+let cwCharPx = 0;
+function cwCharWidth(el) {
+  if (!cwCharPx) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = getComputedStyle(el).font;
+    cwCharPx = ctx.measureText("M").width;
+  }
+  return cwCharPx || Infinity; // not measurable yet: nothing is cut
+}
+
 // showCW draws the CW line under the entry line, as the desktop does:
-// the message being sent with its keyed characters coloured; a finished
-// one is blanked after a moment unless another follows.
+// the message being sent with its keyed characters coloured; a line too
+// long loses its start (cwFrom); a finished one is blanked after a moment
+// unless another follows.
 let cwSeq = 0;
 function showCW(c) {
   const seq = ++cwSeq;
+  const el = $("cwSent");
   const text = [...(c.text || "")], sent = Math.min(Math.max(c.sent || 0, 0), text.length);
-  $("cwSent").innerHTML = text.length
-    ? `<span class="sent">${esc(text.slice(0, sent).join(""))}</span>${esc(text.slice(sent).join(""))}` : "&nbsp;";
+  // A line longer than its place loses its start, the rest drawn from the left edge.
+  const from = cwFrom(text.length, sent, Math.floor(el.clientWidth / cwCharWidth(el)));
+  el.innerHTML = text.length
+    ? `<span class="sent">${esc(text.slice(from, sent).join(""))}</span>${esc(text.slice(Math.max(from, sent)).join(""))}` : "&nbsp;";
   if (text.length && sent === text.length) setTimeout(() => { if (seq === cwSeq) showCW({ text: "", sent: 0 }); }, 1500);
 }
 

@@ -4,11 +4,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
@@ -94,6 +96,23 @@ func TestCWLine(t *testing.T) {
 		t.Errorf("8 keyed: %q + %q", s, w)
 	}
 	screenshot(t, v.u, "cw-line.png")
+	// A line longer than the entry line loses its start, never past the
+	// character being keyed, and does not widen the entry block.
+	width := l.content.MinSize().Width
+	long := strings.Repeat("ES2MU ", 80)
+	l.showCW(app.CWSent{Text: long, Sent: 10})
+	if s, w := cwText(l); s != "" || w != long[10:] {
+		t.Errorf("long line, 10 keyed: %q + %q", s, w)
+	}
+	l.showCW(app.CWSent{Text: long, Sent: len(long) - 5})
+	s, w := cwText(l)
+	if shown := s + w; len(shown) >= len(long) || !strings.HasSuffix(long, shown) || w != long[len(long)-5:] ||
+		float32(len(shown))*fyne.MeasureText("M", theme.TextSize(), fyne.TextStyle{Bold: true, Monospace: true}).Width > l.cw.Size().Width {
+		t.Errorf("long line, nearly keyed: %d of %d characters shown, %q waiting", len(shown), len(long), w)
+	}
+	if l.content.MinSize().Width != width {
+		t.Errorf("a long CW line widened the entry block: %v, was %v", l.content.MinSize().Width, width)
+	}
 	l.showCW(app.CWSent{Text: "CQ CQ ES2MU ES2MU", Sent: 17}) // done: blanked after a moment
 	if s, w := cwText(l); !l.cw.Visible() || s != "" || w != "" {
 		t.Errorf("finished: visible %v, %q + %q", l.cw.Visible(), s, w)

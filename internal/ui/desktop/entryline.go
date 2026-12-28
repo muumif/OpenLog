@@ -243,6 +243,7 @@ func newEntryLine(v *logView) *entryLine {
 	}
 	l.info = widget.NewRichText()
 	l.cw = widget.NewRichText()
+	l.cw.Truncation = fyne.TextTruncateClip // as wide as the entry line, never wider (showCW)
 	l.showCW(app.CWSent{})
 	l.status = widget.NewLabel("")
 	l.status.Importance = widget.WarningImportance
@@ -849,11 +850,12 @@ const (
 )
 
 // showCW draws the CW line under the entry line: the message being sent
-// with its keyed characters coloured. An empty message blanks it; a
-// finished one is blanked after cwLinger unless another follows. The
-// line keeps its height so the entry block does not jump; with a keyer
-// that cannot tell what it has sent (CAT) or the setting off it is not
-// there at all.
+// with its keyed characters coloured. A line longer than the entry line
+// loses its start (cwFrom), the rest drawn from the left edge. An empty
+// message blanks it; a finished one is blanked after cwLinger unless
+// another follows. The line keeps its height so the entry block does
+// not jump; with a keyer that cannot tell what it has sent (CAT) or the
+// setting off it is not there at all.
 func (l *entryLine) showCW(c app.CWSent) {
 	l.cwSeq++
 	if !l.v.st.ShowsCW() {
@@ -868,17 +870,23 @@ func (l *entryLine) showCW(c app.CWSent) {
 	}
 	text := []rune(c.Text)
 	sent := min(max(c.Sent, 0), len(text))
+	style := fyne.TextStyle{Bold: true, Monospace: true}
 	seg := func(s string, color fyne.ThemeColorName) *widget.TextSegment {
 		st := widget.RichTextStyleInline
-		st.ColorName, st.TextStyle = color, fyne.TextStyle{Bold: true, Monospace: true}
+		st.ColorName, st.TextStyle = color, style
 		return &widget.TextSegment{Text: s, Style: st}
 	}
+	fits := 0 // characters that fit the line; 0 before it is laid out: all
+	if w := l.cw.Size().Width - 2*theme.InnerPadding(); w > 0 {
+		fits = int(w / fyne.MeasureText("M", theme.TextSize(), style).Width)
+	}
+	from := cwFrom(len(text), sent, fits)
 	l.cw.Segments = nil
-	if sent > 0 {
-		l.cw.Segments = append(l.cw.Segments, seg(string(text[:sent]), cwSentColor))
+	if sent > from {
+		l.cw.Segments = append(l.cw.Segments, seg(string(text[from:sent]), cwSentColor))
 	}
 	if sent < len(text) {
-		l.cw.Segments = append(l.cw.Segments, seg(string(text[sent:]), cwPendingColor))
+		l.cw.Segments = append(l.cw.Segments, seg(string(text[max(from, sent):]), cwPendingColor))
 	}
 	l.cw.Refresh()
 	if sent == len(text) {
@@ -891,6 +899,16 @@ func (l *entryLine) showCW(c app.CWSent) {
 			})
 		})
 	}
+}
+
+// cwFrom is the first character of a CW line of length characters, sent
+// of them keyed, that shows when only fits characters fit: the start is
+// cut so that the end shows, but never past the character being keyed.
+func cwFrom(length, sent, fits int) int {
+	if fits <= 0 || length <= fits {
+		return 0
+	}
+	return min(length-fits, sent)
 }
 
 // showInfo puts a plain message in the info line below the entry line.
