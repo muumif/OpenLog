@@ -272,6 +272,12 @@ func testMenus(t *testing.T, u *UI) {
 		t.Errorf("all bands: %d spots", len(bm.spots))
 	}
 
+	// A spot of our call is told on the status line.
+	v.handle(app.Event{Type: app.EventOwnSpot, Data: app.Spotted{Note: "Spotted by OH6BG on 14025.0 at 12:00Z"}})
+	if e.status.Text != "Spotted by OH6BG on 14025.0 at 12:00Z" {
+		t.Errorf("own spot status %q", e.status.Text)
+	}
+
 	// The right-click menu chooses the modes shown, saved in settings.
 	v.st.BandMap.Add(cluster.Spot{Call: "JA1ZZZ", FreqKHz: 14074, Comment: "FT8 -12 dB", Spotter: "K1TTT", Time: now})
 	bm.refresh()

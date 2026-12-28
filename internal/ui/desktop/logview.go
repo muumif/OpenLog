@@ -300,6 +300,9 @@ func (v *logView) handle(ev app.Event) {
 		v.later("bandmap", v.bandmap.refresh)
 	case app.EventOwnSpot:
 		v.later("worldmap", v.worldMap.refresh)
+		if s, ok := ev.Data.(app.Spotted); ok && s.Note != "" {
+			v.entry.setStatus(s.Note)
+		}
 	case app.EventClusterLine:
 		if line, ok := ev.Data.(string); ok {
 			v.cluster.append(line)

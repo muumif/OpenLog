@@ -1011,7 +1011,10 @@ function connectEvents() {
         if (ev.data.radio === 2) worldMap.freq2 = String(ev.data.state.FreqA / 1000);
         break;
       case "spot": bandmapLater(); break;
-      case "ownspot": worldMapLater(); break;
+      case "ownspot":
+        worldMapLater();
+        if (ev.data.note) setStatus(ev.data.note); // spotted by someone
+        break;
       case "cluster_line": addClusterLine(ev.data); break;
       case "network":
         if (ev.data.k === "chat") {

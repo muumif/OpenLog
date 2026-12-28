@@ -779,10 +779,14 @@ func (s *Session) Bearing(call string) (deg, km float64, country string, ok bool
 	return deg, km, m.Entity.Name, true
 }
 
-// SpotStatus classifies a spotted call for the band map: invalid on this
-// band or mode, a dupe, a new multiplier or a needed QSO. It only runs the
-// scoring preview, so it is cheap enough for every spot on each refresh.
+// SpotStatus classifies a spotted call for the band map: our own call,
+// invalid on this band or mode, a dupe, a new multiplier or a needed QSO.
+// It only runs the scoring preview, so it is cheap enough for every spot
+// on each refresh.
 func (s *Session) SpotStatus(call string, khz float64) cluster.Status {
+	if own := s.Station().Call; own != "" && strings.EqualFold(call, own) {
+		return cluster.StatusOwn
+	}
 	q := s.toQSO(Entry{Call: call, FreqKHz: khz})
 	s.mu.Lock()
 	calc := s.engine().Preview(q)

@@ -9,6 +9,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
@@ -118,5 +119,21 @@ func TestContestClockText(t *testing.T) {
 	c.MaxOperating, c.Now = 0, start.Add(time.Hour)
 	if got, _ := contestClockText(c); got != "Ends in 47:00:00" {
 		t.Errorf("no operating limit: %q", got)
+	}
+}
+
+// TestSpotColors: our own call has a band map colour of its own, unlike
+// any other status's.
+func TestSpotColors(t *testing.T) {
+	a := test.NewTempApp(t)
+	a.Settings().SetTheme(newTheme())
+	own := spotColor(cluster.StatusOwn)
+	for _, s := range []cluster.Status{cluster.StatusNew, cluster.StatusMult, cluster.StatusDupe, cluster.StatusInvalid} {
+		if spotColor(s) == own {
+			t.Errorf("status %d has the own call's colour", s)
+		}
+	}
+	if own == theme.Color(theme.ColorNamePlaceHolder) { // the mode headings
+		t.Error("own call coloured like the mode headings")
 	}
 }

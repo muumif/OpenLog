@@ -457,7 +457,7 @@ func newBandmapPanel(v *logView) *bandmapPanel {
 		}
 		s := p.spots[row.spot]
 		t.Text = fmt.Sprintf("%8.1f  %-10s %s  %s", s.FreqKHz, s.Call, s.Time.UTC().Format("15:04"), s.Spotter)
-		t.TextStyle.Bold = s.Status == cluster.StatusMult
+		t.TextStyle.Bold = s.Status == cluster.StatusMult || s.Status == cluster.StatusOwn
 		t.Color = spotColor(s.Status)
 		t.Refresh()
 	}
@@ -592,10 +592,15 @@ func (r *spotRow) TappedSecondary(ev *fyne.PointEvent) { r.p.v.popMenu(r.p.fullM
 
 func (r *spotRow) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(r.text) }
 
+// spotColor is a band map spot's colour by its status: green for a new
+// multiplier, grey for a dupe or one that does not count, blue for our
+// own call.
 func spotColor(s cluster.Status) color.Color {
 	switch s {
 	case cluster.StatusMult:
 		return theme.Color(theme.ColorNameSuccess)
+	case cluster.StatusOwn:
+		return theme.Color(theme.ColorNamePrimary)
 	case cluster.StatusDupe, cluster.StatusInvalid:
 		return theme.Color(theme.ColorNameDisabled)
 	}

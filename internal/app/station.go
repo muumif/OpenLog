@@ -46,16 +46,19 @@ type Station struct {
 	Recorder  *audio.Recorder // the contest recorder; set up even with no devices chosen
 
 	mu       sync.Mutex
-	cluster  *cluster.Client       // the DX cluster connection, if any
-	running  bool                  // run (CQ) mode vs S&P
-	ownSpots []OwnSpot             // spots of our call, for the world map
-	grids    map[string]gridAnswer // QRZ.com / HamQTH grids by call
-	worldMap *worldmap.Map         // keeps the drawn earth between redraws
-	radioNow [2]*RadioStatus       // each radio's last status, for views opened later
-	cw       []CWSent              // messages being keyed, the first one now; nil unless tracked
-	trackCW  bool                  // the keyer reports its progress and ShowSent is on
-	ctx      context.Context
-	cancel   context.CancelFunc
+	cluster  *cluster.Client // the DX cluster connection, if any
+	running  bool            // run (CQ) mode vs S&P
+	ownSpots []OwnSpot       // spots of our call, for the world map
+	// skimmerNoted is when a skimmer spot of our call was last told, by
+	// band (spotted).
+	skimmerNoted map[string]time.Time
+	grids        map[string]gridAnswer // QRZ.com / HamQTH grids by call
+	worldMap     *worldmap.Map         // keeps the drawn earth between redraws
+	radioNow     [2]*RadioStatus       // each radio's last status, for views opened later
+	cw           []CWSent              // messages being keyed, the first one now; nil unless tracked
+	trackCW      bool                  // the keyer reports its progress and ShowSent is on
+	ctx          context.Context
+	cancel       context.CancelFunc
 }
 
 // RadioStatus is published as a "radio" event.
@@ -442,9 +445,7 @@ func (st *Station) ConnectCluster(name string) error {
 	}()
 	go func() {
 		for sp := range c.Spots {
-			if st.addOwnSpot(sp) {
-				st.Session.Events.Publish(EventOwnSpot, sp)
-			}
+			st.ownSpot(sp, time.Now())
 			if e := st.BandMap.Add(sp); e != nil {
 				st.Session.Events.Publish(EventSpot, e)
 				st.Broadcast.SendSpot(sp.Call, sp.FreqKHz, sp.Spotter, sp.Comment, "", sp.Time)

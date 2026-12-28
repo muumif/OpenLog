@@ -80,6 +80,7 @@ table.rate tr.group td { border-top: 1px solid var(--border); }
 .spot.s1 { color: var(--mult); font-weight: 700; }
 .spot.s2 { color: var(--invalid); text-decoration: line-through; }
 .spot.s3 { color: var(--invalid); }
+.spot.s4 { color: var(--accent); font-weight: 700; } /* our own call */
 #clusterVia { margin: 4px 0; }
 /* the Network panel lit once by a chat line from another station */
 @keyframes flash { from { background: color-mix(in srgb, var(--accent) 38%, var(--panel)); } to { background: var(--panel); } }

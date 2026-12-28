@@ -20,6 +20,7 @@ const (
 	StatusMult                  // needed QSO and new multiplier
 	StatusDupe                  // already worked
 	StatusInvalid               // cannot be worked in this contest
+	StatusOwn                   // our own call: a spot of us
 )
 
 // Evaluator classifies a spot (dupe / mult / new) using the scoring engine.
@@ -193,7 +194,7 @@ func ParseSort(s string) SortBy {
 }
 
 // valueRank orders statuses for ByValue.
-var valueRank = map[Status]int{StatusMult: 0, StatusNew: 1, StatusDupe: 2, StatusInvalid: 3}
+var valueRank = map[Status]int{StatusMult: 0, StatusNew: 1, StatusDupe: 2, StatusInvalid: 3, StatusOwn: 4}
 
 // modeRank orders mode groups for ByMode; unknown last.
 func modeRank(mode string) int {

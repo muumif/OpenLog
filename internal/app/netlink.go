@@ -760,8 +760,10 @@ func (nl *NetLink) catchUp(m network.Message) {
 func (nl *NetLink) addSpots(spots []network.Spot) {
 	var last *cluster.Entry
 	for _, sp := range spots {
-		if e := nl.st.BandMap.Add(cluster.Spot{Call: sp.Call, FreqKHz: network.KHzOf(sp.FreqHz), Spotter: sp.Spotter,
-			Comment: sp.Comment, Time: sp.Time, Source: sp.Source, Skimmer: sp.Skimmer, SNR: sp.SNR, WPM: sp.WPM}); e != nil {
+		cs := cluster.Spot{Call: sp.Call, FreqKHz: network.KHzOf(sp.FreqHz), Spotter: sp.Spotter,
+			Comment: sp.Comment, Time: sp.Time, Source: sp.Source, Skimmer: sp.Skimmer, SNR: sp.SNR, WPM: sp.WPM}
+		nl.st.ownSpot(cs, time.Now())
+		if e := nl.st.BandMap.Add(cs); e != nil {
 			last = e
 		}
 	}
