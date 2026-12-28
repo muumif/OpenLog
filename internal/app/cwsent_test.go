@@ -39,8 +39,10 @@ func cwEvents(ch chan Event) []CWSent {
 }
 
 // TestCWSent: function key messages are published as the CW line as the
-// keyer reports them keyed, queued messages after one another; Esc
-// clears the line, and without ShowSent or with CAT keying there is none.
+// keyer reports them keyed; a message queued while one is being sent is
+// added to the line, one queued after all are keyed starts a new line.
+// Esc clears the line, and without ShowSent or with CAT keying there is
+// none.
 func TestCWSent(t *testing.T) {
 	data := loadData(t)
 	s, err := NewLog(data, filepath.Join(t.TempDir(), "cw.opl"), "CQWW", scoring.Station{Call: "ES2MU"})
@@ -64,15 +66,24 @@ func TestCWSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, second := keyer.Plain(k.sent[0]), keyer.Plain(k.sent[1])
+	line := first + " " + second
 	got := cwEvents(ch)
-	if len(got) != 1 || got[0] != (CWSent{Text: first}) {
-		t.Fatalf("after sending: %+v, want %q from its start", got, first)
+	if len(got) != 2 || got[0] != (CWSent{Text: first}) || got[1] != (CWSent{Text: line}) {
+		t.Fatalf("after sending: %+v, want %q, then %q, from the start", got, first, line)
 	}
 	k.onSent(2)
 	k.onSent(len(first)) // the rest of the first and 2 of the second
-	want := []CWSent{{first, 2}, {first, len(first)}, {second, 0}, {second, 2}}
-	if got := cwEvents(ch); len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || got[3] != want[3] {
+	want := []CWSent{{line, 2}, {line, len(first) + 1 + 2}}
+	if got := cwEvents(ch); len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("progress %+v, want %+v", got, want)
+	}
+	k.onSent(len(second) - 2) // all keyed
+	if got := cwEvents(ch); len(got) != 1 || got[0] != (CWSent{line, len([]rune(line))}) {
+		t.Errorf("all keyed: %+v", got)
+	}
+	st.SendMessage("4", e) // after the line is done: a new one
+	if got := cwEvents(ch); len(got) != 1 || got[0] != (CWSent{Text: keyer.Plain(k.sent[2])}) {
+		t.Errorf("a message after the line was keyed: %+v, want a new line", got)
 	}
 	st.Abort()
 	if got := cwEvents(ch); len(got) != 1 || got[0] != (CWSent{}) {

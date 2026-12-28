@@ -67,7 +67,8 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
   changes from the keyboard or `++`/`--` in messages; `{rst_cut}` sends
   the report in cut numbers (5NN).
 - **Live CW line** under the entry line: the message being sent, each
-  character coloured as it is keyed (WinKeyer, including microHAM's
+  character coloured as it is keyed; a message queued meanwhile is added
+  to the line (F4 twice shows the call twice) (WinKeyer, including microHAM's
   WinKey port, and serial DTR/RTS keying; not CAT). On by default, off
   in the keyer settings.
 - **Voice keyer** (WAV files per key).
