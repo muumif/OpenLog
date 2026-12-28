@@ -89,6 +89,7 @@ type station struct {
 
 func (st *station) ses() *app.Session { s, _ := st.m.Current(); return s }
 func (st *station) net() *app.NetLink { _, s := st.m.Current(); return s.Net }
+func (st *station) st() *app.Station  { _, s := st.m.Current(); return s }
 
 func join(t testing.TB, srv *Server, id, password string) *station {
 	t.Helper()
@@ -535,6 +536,13 @@ func TestClustersSpotsReachStations(t *testing.T) {
 	n2 := node("DX de OH8X:       14025.1  JA1XYZ       CW 18 dB 28 WPM CQ        1234Z")
 	srv := newTestServer(t, "")
 	a := join(t, srv, "RUN", "")
+	_, st := a.m.Current()
+	if got, want := st.ClusterVia(), "Spots come from the network server, which has no cluster set up"; got != want {
+		t.Errorf("RUN's Cluster window before: %q, want %q", got, want)
+	}
+	if err := st.ConnectCluster(n1); !errors.Is(err, app.ErrClusterOnServer) {
+		t.Errorf("a station on the server connected to a cluster itself: %v", err)
+	}
 	cfg := srv.Config()
 	cfg.Clusters = []ClusterConfig{{Node: n1, Enabled: true}, {Node: n2, Enabled: true}}
 	if err := srv.SetConfig(cfg); err != nil {
@@ -544,7 +552,12 @@ func TestClustersSpotsReachStations(t *testing.T) {
 		cs := srv.Clusters()
 		return len(cs) == 2 && cs[0].State == ClusterConnected && cs[1].State == ClusterConnected
 	})
-	_, st := a.m.Current()
+	// The stations are told the state, also one joining later.
+	want := "Via the network server: " + n1 + " connected · " + n2 + " connected"
+	waitFor(t, "the clusters' state at RUN", func() bool { return st.ClusterVia() == want })
+	if got := join(t, srv, "MULT", "").st().ClusterVia(); got != want {
+		t.Errorf("a station joining later: %q, want %q", got, want)
+	}
 	waitFor(t, "the spot in A's band map", func() bool { return len(st.BandMap.Band("20", 0)) == 1 })
 	if e := st.BandMap.Band("20", 0)[0]; e.Call != "JA1XYZ" || e.Count != 1 {
 		t.Errorf("band map entry %+v (spotted on two nodes, passed on once)", e)

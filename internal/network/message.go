@@ -65,6 +65,7 @@ const (
 	KindSpot        Kind = "spot"         // both: Spot
 	KindClusterLine Kind = "cluster_line" // S→C: Node, Text
 	KindClusterCmd  Kind = "cluster_cmd"  // C→S: Node, Text
+	KindClusters    Kind = "clusters"     // S→C: Clusters, the state of the server's cluster connections when it changes
 	KindNumberReq   Kind = "nr_req"       // C→S: Band, Mode, ReqID
 	KindNumber      Kind = "nr"           // S→C: ReqID, Nr
 	KindTyping      Kind = "typing"       // C→S: Text (the call being typed); S→C to its partners: Station, Text
@@ -105,6 +106,10 @@ type Message struct {
 	Revs    []RevOf  `json:"revs,omitempty"`
 	Want    []string `json:"want,omitempty"`
 	More    bool     `json:"more,omitempty"`
+
+	// Clusters is the state of the server's cluster connections, in the
+	// welcome and in KindClusters; empty (not nil) when it has none.
+	Clusters []ClusterState `json:"clusters,omitzero"`
 
 	Node  string `json:"node,omitempty"`
 	Text  string `json:"text,omitempty"`
@@ -190,6 +195,13 @@ func Partners(self string, list []StationInfo) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// ClusterState is one of the server's cluster connections, as the
+// stations' Cluster windows show it.
+type ClusterState struct {
+	Node  string `json:"node"`
+	State string `json:"state"` // connected, connecting, reconnecting or off
 }
 
 // Spot is a DX spot passed between server and stations.

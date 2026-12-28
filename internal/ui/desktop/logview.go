@@ -317,6 +317,9 @@ func (v *logView) handle(ev app.Event) {
 				v.entry.setStatus(c.From + ": " + c.Text)
 			}
 		}
+		if m.Kind == network.KindClusters || m.Kind == "state" {
+			v.later("clusterstate", v.cluster.netState)
+		}
 		if m.Kind == network.KindTyping || m.Kind == network.KindStations {
 			v.later("partner", v.partner.refresh)
 		}

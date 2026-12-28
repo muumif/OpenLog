@@ -408,9 +408,17 @@ func (st *Station) spotStatus(call string, khz float64) cluster.Status {
 	return st.Session.SpotStatus(call, khz)
 }
 
+// ErrClusterOnServer is ConnectCluster's answer on a network server,
+// which connects to the clusters for every station.
+var ErrClusterOnServer = errors.New("on a network server the server connects to the clusters (its Clusters tab)")
+
 // ConnectCluster connects to a node of cluster.Nodes by name, or to
-// "host:port".
+// "host:port". A station on a network server does not: its spots come
+// from the server (ErrClusterOnServer).
 func (st *Station) ConnectCluster(name string) error {
+	if st.Net != nil {
+		return ErrClusterOnServer
+	}
 	n, ok := cluster.FindNode(name)
 	if !ok {
 		return fmt.Errorf("unknown cluster node %q: choose one from the list or type host:port", name)
@@ -471,11 +479,24 @@ func (st *Station) clusterClient() *cluster.Client {
 	return st.cluster
 }
 
+// ClusterVia is the Cluster window's text on a network server (where the
+// spots come from, NetLink.ClusterText), "" on none.
+func (st *Station) ClusterVia() string {
+	if st.Net == nil {
+		return ""
+	}
+	return st.Net.ClusterText()
+}
+
 // ClusterConnected reports whether a cluster connection is open.
 func (st *Station) ClusterConnected() bool { return st.clusterClient() != nil }
 
-// SendCluster sends a command line to the cluster node.
+// SendCluster sends a command line to the cluster node; on a network
+// server, to the server's first cluster.
 func (st *Station) SendCluster(line string) error {
+	if st.Net != nil {
+		return st.Net.ClusterCmd("", line)
+	}
 	c := st.clusterClient()
 	if c == nil {
 		return fmt.Errorf("cluster not connected")

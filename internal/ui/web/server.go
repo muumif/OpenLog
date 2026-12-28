@@ -68,6 +68,7 @@ func New(s *app.Session, st *app.Station) *Server {
 		"POST /api/speed":              srv.speed,
 		"POST /api/qsy":                srv.qsy,
 		"POST /api/spot":               srv.spot,
+		"GET /api/cluster":             srv.clusterState,
 		"POST /api/cluster/connect":    srv.clusterConnect,
 		"POST /api/cluster/send":       srv.clusterSend,
 		"POST /api/cluster/disconnect": srv.clusterDisconnect,
@@ -433,10 +434,20 @@ func (s *Server) clusterConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Station.ConnectCluster(req.Node); err != nil {
-		fail(w, 502, err)
+		code := 502
+		if errors.Is(err, app.ErrClusterOnServer) {
+			code = 409
+		}
+		fail(w, code, err)
 		return
 	}
 	writeJSON(w, map[string]string{"connected": req.Node})
+}
+
+// clusterState says where the spots come from on a network server
+// (Station.ClusterVia): via is "" on none.
+func (s *Server) clusterState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]string{"via": s.Station.ClusterVia()})
 }
 
 func (s *Server) clusterSend(w http.ResponseWriter, r *http.Request) {

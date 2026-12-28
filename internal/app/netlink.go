@@ -87,11 +87,12 @@ type NetLink struct {
 	closed    bool        // Close was called
 	unstored  bool        // part of the running catch-up could not be stored
 	lastInfo  network.StationInfo
-	typed     string            // the call being typed here, for the partners (Typing)
-	typedSent string            // what the server has of it
-	partnered map[string]string // the call being typed at each partner station
-	reserved  map[string]int    // serial number reserved per Session.SerialKey
-	asked     map[string]int64  // serial key → request id waiting for the server
+	typed     string                 // the call being typed here, for the partners (Typing)
+	typedSent string                 // what the server has of it
+	partnered map[string]string      // the call being typed at each partner station
+	clusters  []network.ClusterState // the server's cluster connections; nil from a server that does not tell
+	reserved  map[string]int         // serial number reserved per Session.SerialKey
+	asked     map[string]int64       // serial key → request id waiting for the server
 	reqID     int64
 	wake      chan struct{}
 	cancel    context.CancelFunc
@@ -442,6 +443,7 @@ func (nl *NetLink) serve(ctx context.Context, c *network.Conn, w network.Message
 	nl.lastInfo = network.StationInfo{}
 	nl.typedSent = "" // a new link: the server knows nothing typed here yet
 	nl.partnered = map[string]string{}
+	nl.clusters = w.Clusters
 	if nl.digest {
 		nl.digest, nl.ss.LastSeq = false, 0
 	}
@@ -546,6 +548,26 @@ func (nl *NetLink) sendTyping(c *network.Conn) {
 	if changed {
 		c.Send(network.Message{Kind: network.KindTyping, Text: typed})
 	}
+}
+
+// ClusterText says where the station's spots come from, for the Cluster
+// window: the server's cluster connections and their state.
+func (nl *NetLink) ClusterText() string {
+	nl.mu.Lock()
+	defer nl.mu.Unlock()
+	switch {
+	case nl.conn == nil:
+		return "Spots come from the network server, which is not connected"
+	case nl.clusters == nil: // a server before 2.5
+		return "Spots come from the network server's clusters"
+	case len(nl.clusters) == 0:
+		return "Spots come from the network server, which has no cluster set up"
+	}
+	parts := make([]string, len(nl.clusters))
+	for i, c := range nl.clusters {
+		parts[i] = c.Node + " " + c.State
+	}
+	return "Via the network server: " + strings.Join(parts, " · ")
 }
 
 // PartnerCall is a partner station and the call being typed there.
@@ -675,6 +697,11 @@ func (nl *NetLink) handle(m network.Message) {
 		nl.publish(m)
 	case network.KindClusterLine:
 		nl.s.Events.Publish(EventClusterLine, m.Node+": "+m.Text)
+	case network.KindClusters:
+		nl.mu.Lock()
+		nl.clusters = m.Clusters
+		nl.mu.Unlock()
+		nl.publish(m)
 	}
 }
 

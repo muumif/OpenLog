@@ -745,6 +745,14 @@ func newClusterPanel(v *logView) *clusterPanel {
 		}
 		p.cmd.SetText("")
 	}
+	if v.st.Net != nil {
+		// On a network server the server connects to the clusters: the
+		// window shows them, their feed, and sends commands there.
+		p.cmd.SetPlaceHolder("command for the server's cluster, e.g. SH/DX")
+		p.content = newMenuArea(container.NewBorder(p.state, p.cmd, nil, nil, p.output), p.showMenu)
+		p.netState()
+		return p
+	}
 	top := container.NewBorder(nil, nil, nil, container.NewHBox(connect, disconnect), p.search)
 	split := container.NewVSplit(p.list, p.output)
 	split.Offset = 0.35
@@ -755,6 +763,13 @@ func newClusterPanel(v *logView) *clusterPanel {
 		p.state.SetText("Not connected · default node " + def)
 	}
 	return p
+}
+
+// netState shows the network server's cluster connections, on a server.
+func (p *clusterPanel) netState() {
+	if via := p.v.st.ClusterVia(); via != "" {
+		p.state.SetText(via)
+	}
 }
 
 // filter shows the nodes whose name or host contains every search word;
@@ -811,6 +826,15 @@ func (p *clusterPanel) connect(node string) {
 // menu is the Cluster window's right-click menu; node is the node row
 // right-clicked, "" for none.
 func (p *clusterPanel) menu(node string) *fyne.Menu {
+	clear := fyne.NewMenuItem("Clear output", func() {
+		p.lines = nil
+		p.refresh()
+		p.v.entry.focusCall()
+	})
+	settings := []*fyne.MenuItem{p.v.settingsItem("Cluster settings…", "Cluster")}
+	if p.v.st.Net != nil { // the server connects to the clusters
+		return joinMenus([]*fyne.MenuItem{clear}, settings)
+	}
 	var first []*fyne.MenuItem
 	if node != "" {
 		first = []*fyne.MenuItem{fyne.NewMenuItem("Connect to "+node, func() { p.connect(node) })}
@@ -821,14 +845,7 @@ func (p *clusterPanel) menu(node string) *fyne.Menu {
 	}
 	connect := fyne.NewMenuItem("Connect", func() { p.connect(target) })
 	connect.Disabled = target == ""
-	clear := fyne.NewMenuItem("Clear output", func() {
-		p.lines = nil
-		p.refresh()
-		p.v.entry.focusCall()
-	})
-	return joinMenus(first,
-		[]*fyne.MenuItem{connect, fyne.NewMenuItem("Disconnect", p.disconnect), clear},
-		[]*fyne.MenuItem{p.v.settingsItem("Cluster settings…", "Cluster")})
+	return joinMenus(first, []*fyne.MenuItem{connect, fyne.NewMenuItem("Disconnect", p.disconnect), clear}, settings)
 }
 
 func (p *clusterPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(""), ev) }

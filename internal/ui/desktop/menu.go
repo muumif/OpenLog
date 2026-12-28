@@ -232,11 +232,17 @@ func (v *logView) keyerMenu() *fyne.Menu {
 
 // spotsMenu is the Spots menu: the cluster connection, spotting and the
 // band map.
+// On a network server they are greyed out: the server connects to the
+// clusters.
 func (v *logView) spotsMenu() *fyne.Menu {
+	connect := fyne.NewMenuItem("Connect to cluster", func() { v.cluster.connect(v.u.Manager.Settings().Cluster.Node) })
+	choose := fyne.NewMenuItem("Choose cluster node…", func() { v.wm.show(winCluster); v.u.Window.Canvas().Focus(v.cluster.search) })
+	disconnect := fyne.NewMenuItem("Disconnect", v.cluster.disconnect)
+	if v.st.Net != nil {
+		connect.Disabled, choose.Disabled, disconnect.Disabled = true, true, true
+	}
 	return fyne.NewMenu("Spots",
-		fyne.NewMenuItem("Connect to cluster", func() { v.cluster.connect(v.u.Manager.Settings().Cluster.Node) }),
-		fyne.NewMenuItem("Choose cluster node…", func() { v.wm.show(winCluster); v.u.Window.Canvas().Focus(v.cluster.search) }),
-		fyne.NewMenuItem("Disconnect", v.cluster.disconnect),
+		connect, choose, disconnect,
 		item("Cluster command…", shortcut(fyne.KeyT, alt), v.clusterTalk),
 		sep(),
 		item("Spot this station", shortcut(fyne.KeyF3, alt), v.spotEntry),

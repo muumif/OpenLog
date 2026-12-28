@@ -88,7 +88,8 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
   multiplier colours, aging, sorting and a mode filter; Ctrl+Up / Ctrl+Down tunes to the next spot still to work.
 - **Multi-op network** ([NETWORK.md](NETWORK.md)): a server program (with
   a window, or headless with a web admin page) keeps the master log, the
-  serial numbers, the cluster feed and the chat. Stations find it on the
+  serial numbers, the cluster connections (each station's Cluster window
+  shows them and their state) and the chat. Stations find it on the
   LAN, keep their own copy, log offline and catch up when back; edit
   conflicts are shown and can be re-applied. Stations can be paired as
   partners: each sees the call the other is typing (`P:` above the entry

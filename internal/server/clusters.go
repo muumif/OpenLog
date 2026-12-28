@@ -64,11 +64,12 @@ const SpotsFile = "spots.json"
 type clusterSet struct {
 	s *Server
 
-	mu    sync.Mutex
-	conns map[string]*clusterConn // by ClusterConfig.Node
-	sent  map[string]sentSpot     // band|call → last spot passed on
-	dirty bool                    // sent changed since it was saved
-	lines []ClusterLine
+	publish sync.Mutex // held by changed
+	mu      sync.Mutex
+	conns   map[string]*clusterConn // by ClusterConfig.Node
+	sent    map[string]sentSpot     // band|call → last spot passed on
+	dirty   bool                    // sent changed since it was saved
+	lines   []ClusterLine
 }
 
 // sentSpot is a spot passed on to the stations, and when.
@@ -175,7 +176,25 @@ func (cs *clusterSet) statuses() []ClusterStatus {
 	return out
 }
 
-func (cs *clusterSet) changed() { cs.s.Events.Publish(EventClusters, cs.statuses()) }
+// changed tells the server's UIs and the stations that a connection
+// changed. publish keeps two changes from passing each other.
+func (cs *clusterSet) changed() {
+	cs.publish.Lock()
+	defer cs.publish.Unlock()
+	sts := cs.statuses()
+	wire := make([]network.ClusterState, 0, len(sts))
+	for _, st := range sts {
+		wire = append(wire, network.ClusterState{Node: st.Node, State: st.State})
+	}
+	s := cs.s
+	s.mu.Lock()
+	s.clusterStates = wire
+	for c := range s.clients {
+		c.c.Send(network.Message{Kind: network.KindClusters, Clusters: wire})
+	}
+	s.mu.Unlock()
+	s.Events.Publish(EventClusters, sts)
+}
 
 func (cc *clusterConn) set(state, errText string) {
 	cc.mu.Lock()

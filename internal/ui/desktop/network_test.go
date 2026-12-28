@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,4 +97,25 @@ func TestJoinNetworkServer(t *testing.T) {
 	}
 	u.view.wm.show(winNetwork)
 	screenshot(t, u, "log-network.png")
+
+	// The server connects to the clusters, not the station: the Cluster
+	// window says so and has nothing to connect.
+	v := u.view
+	v.cluster.netState()
+	if got, want := v.cluster.state.Text, "Spots come from the network server, which has no cluster set up"; got != want {
+		t.Errorf("Cluster window %q, want %q", got, want)
+	}
+	if err := st.ConnectCluster("RBN"); !errors.Is(err, app.ErrClusterOnServer) {
+		t.Errorf("ConnectCluster on a server: %v", err)
+	}
+	for _, it := range v.cluster.menu("").Items {
+		if it.Label == "Connect" || it.Label == "Disconnect" {
+			t.Errorf("the Cluster window's menu offers %q on a server", it.Label)
+		}
+	}
+	for _, it := range v.spotsMenu().Items[:3] {
+		if !it.Disabled {
+			t.Errorf("Spots → %s is not greyed out on a server", it.Label)
+		}
+	}
 }

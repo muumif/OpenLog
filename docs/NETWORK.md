@@ -77,8 +77,11 @@ While a station is connected:
 - The station data is read-only, because the server owns the log header.
 - The Network window (View → Network, Alt+J) shows the stations, the
   chat, any conflicts, and the connection state.
-- The Cluster window shows the server's cluster feed, and its command
-  line goes to the server's cluster connections.
+- The station connects to no cluster itself: the server does, for every
+  station. The Cluster window shows the server's clusters and their
+  state, and their feed; its command line goes to the server's first
+  cluster. Connecting to a cluster (the Spots menu, the window) is
+  greyed out.
 
 Call-field commands: `ONLINE` connects again, `OFFLINE` disconnects
 while logging goes on, `SYNCALL` compares the whole log with the
@@ -147,7 +150,7 @@ a server rejects any other version.
 ```
 S → C  challenge {proto, nonce, auth}             nonce: 16 random bytes, fresh per connection
 C → S  hello     {proto, stn, client, op, mac}    mac = hex HMAC-SHA256(password, nonce + "|" + stn)
-S → C  welcome   {server, header, chat, stations} or reject {reason}, then close
+S → C  welcome   {server, header, chat, stations, clusters} or reject {reason}, then close
 ```
 
 `client` is a random ID of the station's copy of the log, kept in its
@@ -279,6 +282,7 @@ both   chat        {chat}           to: "" is everyone; the server keeps it and 
 S → C  spot        {spot}           from the server's clusters (source: the node), or from another station
 C → S  spot        {spot}           a station's own spot: to the server's clusters and the other stations
 S → C  cluster_line {node, text}    the server's cluster output
+S → C  clusters    {clusters}       the state of the server's cluster connections [{node, state}], when one changes; also in the welcome
 C → S  cluster_cmd  {node, text}    a command for one cluster ("" is the first connected one but the RBN)
 C → S  nr_req      {band, mode, req}
 S → C  nr          {req, nr}

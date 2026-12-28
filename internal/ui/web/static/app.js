@@ -658,14 +658,29 @@ async function recorderAction(what) {
   $("call").focus();
 }
 
-// clusterMenu is the Cluster panel's menu.
+// clusterMenu is the Cluster panel's menu. On a network server the
+// server connects to the clusters, so there is nothing to connect.
 function clusterMenu() {
   const node = $("clusterNode").value.trim();
+  const clear = ["Clear output", () => { clusterOut = []; $("cluster").textContent = ""; }];
+  if (clusterVia) return [clear, "-", ["Cluster settings…", () => openSettings("Cluster")]];
   return [
     ["Connect", () => api("POST", "/api/cluster/connect", { node }).then(() => setStatus("cluster connected"), (x) => setStatus(x.message)), { disabled: !node }],
     ["Disconnect", () => api("POST", "/api/cluster/disconnect").then(() => setStatus("cluster disconnected"), (x) => setStatus(x.message))],
     ["Clear output", () => { clusterOut = []; $("cluster").textContent = ""; }],
     "-", ["Cluster settings…", () => openSettings("Cluster")]];
+}
+
+// refreshClusterState shows, on a network server, the server's cluster
+// connections in place of the node to connect to.
+let clusterVia = "";
+async function refreshClusterState() {
+  const st = await api("GET", "/api/cluster").catch(() => ({ via: "" }));
+  clusterVia = st.via;
+  $("clusterForm").hidden = !!clusterVia;
+  $("clusterVia").hidden = !clusterVia;
+  $("clusterVia").textContent = clusterVia;
+  $("clusterLine").placeholder = clusterVia ? "command for the server's cluster, e.g. SH/DX" : "cluster command";
 }
 
 // networkMenu is the Network panel's menu: going offline or online,
@@ -886,7 +901,7 @@ function setupWorldMap() {
   window.addEventListener("resize", worldMapLater);
 }
 
-function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshPartners(); refreshWorldMap(); refreshBandChange(); refreshContestClock(); }
+function refreshAll() { refreshLog(); refreshSummary(); refreshRate(); refreshMults(); refreshBandmap(); refreshNetwork(); refreshPartners(); refreshClusterState(); refreshWorldMap(); refreshBandChange(); refreshContestClock(); }
 
 // ---------- dialogs ----------
 
@@ -980,6 +995,7 @@ function connectEvents() {
       case "network":
         if (ev.data.k === "chat") for (const c of ev.data.chat || []) setStatus(`${c.from}: ${c.text}`);
         if (ev.data.k === "typing" || ev.data.k === "stations") refreshPartners();
+        if (ev.data.k === "clusters" || ev.data.k === "state") refreshClusterState();
         if (ev.data.k !== "typing") refreshNetwork(); // the Network window has nothing of what is typed
         break;
       case "warning": setStatus(ev.data); break;

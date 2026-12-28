@@ -91,8 +91,11 @@ type Server struct {
 	ctx        context.Context // while a log is open
 	cancel     context.CancelFunc
 	clusters   *clusterSet
-	numbers    map[string]int // serial numbers handed out, by Session.SerialKey
-	digests    int            // full digests answered (repairs; tests check resume avoids them)
+	// clusterStates is what the stations were last told of the cluster
+	// connections (clusterSet.changed), under mu.
+	clusterStates []network.ClusterState
+	numbers       map[string]int // serial numbers handed out, by Session.SerialKey
+	digests       int            // full digests answered (repairs; tests check resume avoids them)
 
 	part int // changes per catch-up message (catchUpPart; tests change it)
 
@@ -678,7 +681,10 @@ func (s *Server) handshake(c *network.Conn) (*client, error) {
 	s.clients[cl] = true
 	info = s.infoLocked()
 	w := network.Message{Kind: network.KindWelcome, Server: &info, Header: s.ses.Header(), Chat: s.chat.recentFor(id),
-		Stations: s.stationsLocked()}
+		Stations: s.stationsLocked(), Clusters: s.clusterStates}
+	if w.Clusters == nil { // none told yet: none connected
+		w.Clusters = []network.ClusterState{}
+	}
 	c.Send(w)
 	partners := s.partnersLocked(id)
 	for o := range s.clients { // what its partners are typing now
