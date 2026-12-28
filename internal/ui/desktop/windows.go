@@ -9,7 +9,10 @@ import (
 
 // The log and entry line are the fixed background of the main window and
 // the other panels are inner windows above it that can be moved, resized,
-// closed and reopened. Layouts are kept per log in the formlayout table
+// closed and reopened. A window keeps the size it was given: content
+// that outgrows it (a long name in Station info) scrolls inside it. Only a
+// default placement is made big enough, as the window opens, for what it
+// shows then. Layouts are kept per log in the formlayout table
 // under form ids from layoutFormBase, so other rows in the same table
 // are left alone.
 const layoutFormBase = 9000
@@ -47,6 +50,7 @@ type panelWindow struct {
 	pos       fyne.Position
 	size      fyne.Size
 	placed    bool // pos/size hold a real placement (restored or used)
+	fit       bool // the placement is a default one: grow it to the content when opened
 	win       *container.InnerWindow
 	menu      *fyne.MenuItem // View menu item showing the open state
 	restore   *placement     // placement before maximising
@@ -106,7 +110,30 @@ func (wm *windowManager) defaultPlace(p *panelWindow) {
 	s := wm.size
 	p.pos = fyne.NewPos(p.place.x*s.Width, p.place.y*s.Height)
 	p.size = fyne.NewSize(p.place.w*s.Width, p.place.h*s.Height)
-	p.placed = true
+	p.placed, p.fit = true, true
+}
+
+// fitSize is the smallest size of p's window that shows its content
+// whole, as it is now; the window itself only needs room for its title
+// bar, the content scrolling in it.
+func fitSize(p *panelWindow) fyne.Size {
+	body := p.win.Content.Objects[0]
+	p.win.Content.Objects[0] = p.content
+	min := p.win.MinSize()
+	p.win.Content.Objects[0] = body
+	return min
+}
+
+// sizeWindow gives p's open window its placement, grown to fit the
+// content when the placement is a default one.
+func sizeWindow(p *panelWindow) {
+	size := p.size
+	if p.fit {
+		size = size.Max(fitSize(p))
+		p.fit = false
+	}
+	p.win.Move(p.pos)
+	p.win.Resize(size)
 }
 
 // attach creates the inner window for an open panel.
@@ -114,7 +141,7 @@ func (wm *windowManager) attach(p *panelWindow) {
 	if !p.placed {
 		wm.defaultPlace(p)
 	}
-	w := container.NewInnerWindow(p.title, p.content)
+	w := container.NewInnerWindow(p.title, container.NewScroll(p.content))
 	w.CloseIntercept = func() {
 		if p.closable {
 			wm.hide(p.id)
@@ -135,9 +162,8 @@ func (wm *windowManager) attach(p *panelWindow) {
 		min, size := w.MinSize(), w.Size().Add(ev.Dragged)
 		w.Resize(fyne.NewSize(max(min.Width, size.Width), max(min.Height, size.Height)))
 	}
-	w.Move(p.pos)
-	w.Resize(p.size)
 	p.win, p.open = w, true
+	sizeWindow(p)
 	wm.area.Add(w)
 	wm.raise(w)
 	wm.syncMenu(p)
@@ -233,8 +259,7 @@ func (wm *windowManager) resetPositions() {
 	for _, p := range wm.windows {
 		wm.defaultPlace(p)
 		if p.win != nil {
-			p.win.Move(p.pos)
-			p.win.Resize(p.size)
+			sizeWindow(p)
 		}
 	}
 }
@@ -288,6 +313,7 @@ func (wm *windowManager) restoreSaved() bool {
 			if l.FormID == p.formID && l.Width > 0 && l.Height > 0 {
 				p.pos = fyne.NewPos(float32(l.X), float32(l.Y))
 				p.size = fyne.NewSize(float32(l.Width), float32(l.Height))
+				p.fit = false
 				p.open = l.Visible || !p.closable
 				p.placed, found = true, true
 			}
@@ -316,20 +342,15 @@ func (wm *windowManager) load() {
 }
 
 // areaLayout fills the area with the background (the log) and leaves the
-// windows where they were put, no smaller than their content allows. It
-// reports the first real size, which the default arrangement is computed
-// from.
+// windows where and as large as they were put: they do not grow with
+// their content. It reports the first real size, which the default
+// arrangement is computed from.
 type areaLayout struct{ onSize func(fyne.Size) }
 
 func (l *areaLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	for i, o := range objs {
-		if i == 0 {
-			o.Move(fyne.NewPos(0, 0))
-			o.Resize(size)
-			continue
-		}
-		min, cur := o.MinSize(), o.Size()
-		o.Resize(fyne.NewSize(max(min.Width, cur.Width), max(min.Height, cur.Height)))
+	if len(objs) > 0 {
+		objs[0].Move(fyne.NewPos(0, 0))
+		objs[0].Resize(size)
 	}
 	if size.Width > 0 && size.Height > 0 {
 		l.onSize(size)

@@ -514,6 +514,18 @@ func testMenus(t *testing.T, u *UI) {
 		t.Error("the log is not the fixed background")
 	}
 
+	// A window does not grow with its content: a long name in Station
+	// info scrolls inside it.
+	v.wm.show(winLookup)
+	look := v.wm.byID[winLookup]
+	before := look.win.Size()
+	v.lookup.show("K1ABC", lookup.Result{Call: "K1ABC", Name: strings.Repeat("Very Long Name ", 12), Source: "QRZ.com"}, nil, "")
+	v.wm.area.Refresh()
+	if fitSize(look).Width <= before.Width || look.win.Size() != before {
+		t.Errorf("Station info with a long name: %v, was %v (content needs %v)", look.win.Size(), before, fitSize(look))
+	}
+	v.wm.hide(winLookup)
+
 	// A moved window keeps its place when the log is reopened.
 	sum := v.wm.byID[winSummary]
 	sum.win.Move(fyne.NewPos(123, 45))
