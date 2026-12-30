@@ -106,11 +106,20 @@ func (wm *windowManager) arrange(size fyne.Size) {
 }
 
 // defaultPlace converts a panel's default placement to the area size.
+// A window that would reach down over the log block at the bottom left
+// (taller or wider with two entry lines) ends above it.
 func (wm *windowManager) defaultPlace(p *panelWindow) {
 	s := wm.size
 	p.pos = fyne.NewPos(p.place.x*s.Width, p.place.y*s.Height)
 	p.size = fyne.NewSize(p.place.w*s.Width, p.place.h*s.Height)
 	p.placed, p.fit = true, true
+	if b := wm.v.logBlock; b != nil {
+		block := b.MinSize()
+		free := s.Height - block.Height // the top of the log block
+		if p.pos.X < block.Width && p.pos.Y < free && p.pos.Y+p.size.Height > free {
+			p.size.Height = free - p.pos.Y
+		}
+	}
 }
 
 // fitSize is the smallest size of p's window that shows its content
