@@ -74,6 +74,7 @@ func TestSettingsLayoutComplete(t *testing.T) {
 					reflect.Int:     {SettingNumber, SettingChoose, SettingCIVAddr},
 					reflect.Float64: {SettingNumber},
 					reflect.String:  {SettingText, SettingChoose, SettingCombo, SettingFolder, SettingPassword, SettingPort, SettingModel, SettingAudioIn},
+					reflect.Map:     {SettingKeys},
 				}[v.Kind()]
 				if !strings.Contains(" "+strings.Join(want, " ")+" ", " "+f.Kind+" ") {
 					t.Errorf("%s: kind %s for a %s", f.Path, f.Kind, v.Kind())
@@ -102,7 +103,7 @@ func TestSettingsLayoutComplete(t *testing.T) {
 			t.Errorf("%s: shown %d times, want once (or add it to SettingsUnlisted)", leaf, seen[leaf])
 		}
 	}
-	for _, name := range []string{"Keyer", "Recorder", "Callsign lookup", "Radios", "Log columns"} {
+	for _, name := range []string{"Keyer", "Recorder", "Callsign lookup", "Radios", "Log columns", "Keyboard"} {
 		if _, _, ok := SettingsPageFor(name); !ok {
 			t.Errorf("SettingsPageFor(%q): not found", name)
 		}

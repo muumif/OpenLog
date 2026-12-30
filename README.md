@@ -47,7 +47,8 @@ arrive it still logs, but countries, zones and check partials are unknown.
 The desktop app opens the last log, or the log chooser: recent logs, Open,
 New log, and the contest calendar. **Help → Keyboard and commands** lists
 the shortcut keys and the commands typed in the call field
-([docs/COMMANDS.md](docs/COMMANDS.md)). Radios, keyer, SO2R, rotator,
+([docs/COMMANDS.md](docs/COMMANDS.md)); **Settings → Keyboard** changes
+the keys. Radios, keyer, SO2R, rotator,
 cluster, lookup and the rest are set up from the **Settings** menu;
 [docs/RADIOS.md](docs/RADIOS.md) lists the hardware tested so far.
 

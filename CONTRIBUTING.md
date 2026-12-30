@@ -222,9 +222,13 @@ read and write on openlog_web.
   reaches only the deepest widget under the mouse that takes input, so the
   widgets the operator clicks must implement `TappedSecondary` themselves;
   test with `clickTarget` (`desktop_test.go`).
-- **Keys.** Entry-line bindings are one table in `keys.go` (also
-  registered on the canvas for when nothing is focused); menu shortcuts in
-  `menu.go`. Menu shortcuts need a modifier; plain keys (F1, F11, Enter,
+- **Keys.** Every shortcut is an action in one table, `keyActions` in
+  `keys.go`: its id (the name in settings.json `keys`; never rename one),
+  menu, label and default keys. Menu items with keys are made with
+  `u.bound(id, …)`; the help and Settings → Keyboard follow the table,
+  and the operator's keys replace the defaults. Entry-line actions are
+  also registered on the canvas for when nothing is focused. Shortcuts
+  need a modifier; plain keys (F1, F11, Enter,
   Space) are handled in `fieldEntry.TypedKey`/`TypedRune`. Ctrl is the
   Control key on every OS; Cmd only for Mac conventions (Cmd+N/O/, and
   Cmd+1…7). On macOS Option+letter types a symbol, so entry fields filter

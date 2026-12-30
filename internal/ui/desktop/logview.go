@@ -8,7 +8,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -628,13 +627,12 @@ func (v *logView) captureKeys(on bool) {
 		v.entry.focusCall()
 		v.entry.call.TypedKey(k)
 	})
-	for _, ch := range activeChords() {
-		sc := &desktop.CustomShortcut{KeyName: ch.key, Modifier: ch.mod}
+	for _, sc := range v.u.chordShortcuts() {
 		v.chords = append(v.chords, sc)
 		c.AddShortcut(sc, func(fyne.Shortcut) {
 			if !v.dialogOpen() {
 				v.entry.focusCall()
-				ch.run(v)
+				v.runChord(sc)
 			}
 		})
 	}

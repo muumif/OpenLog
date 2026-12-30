@@ -25,6 +25,8 @@
 - **Call rating:** the entry line's border shows whether a call is known.
 - **Prefill** of the exchange from earlier QSOs with the station.
 - **Contest keyboard:** ESM, run and S&P messages, F-keys, Ins and +.
+- **Shortcut keys** changed in Settings → Keyboard, for a key the desktop
+  takes (Alt+F10 on GNOME) or a habit from another logger.
 - **Commands** typed in the call field ([COMMANDS.md](COMMANDS.md)),
   with "Did you mean …?" for a typo.
 - **Edit, delete and undo** QSOs; X-QSOs; lock the log.
@@ -91,5 +93,5 @@ Movable windows over the log, with the layout saved per log:
   passing a frequency between stations.
 - Windows: band plan editor, floating windows, skeds, band notes, QSY and
   grid square maps, rate options and targets, copying the world map,
-  keyboard and colour editors, scripting.
+  colour editors, scripting.
 - EDI import; LGS, OBF and XDT formats.

@@ -114,6 +114,8 @@ func TestScreens(t *testing.T) {
 	screenshot(t, u, "settings.png")
 	u.showSettings("Radios")
 	screenshot(t, u, "settings-radio.png")
+	u.showSettings("Keyboard")
+	screenshot(t, u, "settings-keyboard.png")
 	testMessages(t, u)
 	testMenus(t, u)
 	u.closeView()
@@ -402,9 +404,9 @@ func testMenus(t *testing.T, u *UI) {
 	if c.Focused() != search {
 		t.Error("the help search does not have the keyboard")
 	}
-	test.Type(search, "self-spot")
-	if !strings.Contains(text.Text, "spot / self-spot") || strings.Contains(text.Text, "Entry line") {
-		t.Errorf("help search self-spot:\n%s", text.Text)
+	test.Type(search, "spot myself")
+	if !strings.Contains(text.Text, "Ctrl+S") || strings.Contains(text.Text, "Entry line") {
+		t.Errorf("help search spot myself:\n%s", text.Text)
 	}
 	search.TypedKey(escKey)
 	if c.Overlays().Top() != nil || c.Focused() != e.call {

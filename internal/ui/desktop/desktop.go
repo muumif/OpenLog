@@ -36,6 +36,11 @@ type UI struct {
 	chooser *chooser        // nil while a log is shown
 	release *update.Release // a newer release found by the update check, or nil
 
+	// keys are the shortcuts the settings bind (keys.go) and keyItems the
+	// menu items of their actions, both as the menus were last built.
+	keys     keyMap
+	keyItems map[string]*fyne.MenuItem
+
 	// Concurrency hooks. Tests replace them so that everything runs on
 	// the test goroutine, which is the UI thread of Fyne's test driver.
 	runLoop  func(func())                // long-running loops: event pump, clock

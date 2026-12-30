@@ -72,6 +72,7 @@ const (
 	SettingPort     = "port"     // a transport spec, the serial ports offered
 	SettingModel    = "model"    // a radio model, searchable
 	SettingAudioIn  = "audio_in" // a capture device, the devices offered
+	SettingKeys     = "keys"     // the keyboard shortcuts: each front end lists its own commands
 )
 
 // SettingsUnlisted are the settings the dialog leaves out, by path
@@ -221,6 +222,12 @@ func buildSettingsLayout() []SettingsPage {
 				number("auto_backup.interval_min", "Every (min)"),
 				folder("auto_backup.dir", "Folder", "Empty: beside the log."),
 			)},
+		}},
+		{Title: "Keyboard", Sections: []SettingsSection{
+			{Title: "Shortcuts", Hint: "Click a box and press the keys: the first replaces the keys shown, more add to them. " +
+				"Backspace takes them away; the arrow puts the default back. A shortcut needs Ctrl, Alt or Cmd. " +
+				"Keys the desktop keeps for itself (Alt+F10 on some Linux desktops) never reach OpenLog.",
+				Fields: []Setting{{Path: "keys", Label: "Shortcuts", Kind: SettingKeys}}},
 		}},
 		{Title: "Radios", Sections: append(append([]SettingsSection{
 			{Title: "Setup", Fields: []Setting{

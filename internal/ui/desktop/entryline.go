@@ -111,13 +111,12 @@ func (e *fieldEntry) TypedRune(r rune) {
 	e.Entry.TypedRune(r)
 }
 
-// TypedShortcut takes the entry-line chords that are not menu items:
-// Alt+W (initialize QSO) and Ctrl+Enter (log without sending).
+// TypedShortcut takes the keys bound to an action (keys.go) that the
+// menu has not: the entry-line ones, a menu action's keys after its
+// first, and those Fyne reports as editing shortcuts (Ctrl+Z, Ctrl+A,
+// Ctrl+X). Copy and paste keep working.
 func (e *fieldEntry) TypedShortcut(s fyne.Shortcut) {
-	cs, ok := s.(*desktop.CustomShortcut)
-	if !ok {
-		cs, ok = entryChord(s)
-	}
+	cs, ok := customOf(s)
 	if ok && e.onChord != nil && e.onChord(cs) {
 		return
 	}

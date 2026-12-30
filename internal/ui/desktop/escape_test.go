@@ -147,22 +147,28 @@ func TestSearchSelect(t *testing.T) {
 // TestKeyHelpSearch narrows Help → Keyboard and commands to the rows with
 // every word, under their section titles.
 func TestKeyHelpSearch(t *testing.T) {
-	all := keyHelp("")
-	for _, want := range []string{"Entry line", "Ctrl+Tab", "Message placeholders", "On a Mac"} {
+	keys := keyBindings(nil)
+	all := keyHelp(keys, "")
+	for _, want := range []string{"Entry line", "Ctrl+Tab", "Alt+F10  Alt+PgUp", "Ctrl+W  Alt+W", "Message placeholders", "On a Mac"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("help lacks %q", want)
 		}
 	}
-	band := keyHelp("BAND higher")
-	if !strings.Contains(band, "next lower / higher band") || !strings.HasPrefix(band, "Commands and windows") ||
+	band := keyHelp(keys, "BAND up")
+	if !strings.Contains(band, "Alt+F2") || !strings.HasPrefix(band, "Commands and windows") ||
 		strings.Contains(band, "send message") || strings.Contains(band, "Entry line") {
-		t.Errorf("search band higher:\n%s", band)
+		t.Errorf("search band up:\n%s", band)
 	}
-	if mac := keyHelp("on a mac"); !strings.Contains(mac, "Option key") {
+	if mac := keyHelp(keys, "on a mac"); !strings.Contains(mac, "Option key") {
 		t.Errorf("a matching title shows its whole section:\n%s", mac)
 	}
-	if got := keyHelp("zzzz"); got != "" {
+	if got := keyHelp(keys, "zzzz"); got != "" {
 		t.Errorf("no match: %q", got)
+	}
+	// The operator's keys: CW faster on Ctrl+Shift+F, none for band up.
+	moved := keyHelp(keyBindings(map[string][]string{"cw_faster": {"Ctrl+Shift+F"}, "band_up": {}}), "")
+	if !strings.Contains(moved, "Ctrl+Shift+F") || strings.Contains(moved, "Alt+F10") || strings.Contains(moved, "Band up") {
+		t.Errorf("help with changed keys:\n%s", moved)
 	}
 }
 

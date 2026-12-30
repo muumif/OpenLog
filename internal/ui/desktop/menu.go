@@ -4,7 +4,6 @@ import (
 	"image/color"
 	"net/url"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -12,7 +11,6 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/export"
@@ -22,33 +20,8 @@ import (
 // Help. Only items this program
 // implements are listed.
 
-// shortcut builds a menu key binding; menu shortcuts work wherever the
-// keyboard focus is.
-func shortcut(key fyne.KeyName, mod fyne.KeyModifier) fyne.Shortcut {
-	return &desktop.CustomShortcut{KeyName: key, Modifier: mod}
-}
-
-const (
-	alt   = fyne.KeyModifierAlt
-	ctrl  = fyne.KeyModifierControl
-	shift = fyne.KeyModifierShift
-)
-
-// macShortcut is a Cmd shortcut on macOS (Cmd+N, Cmd+O, Cmd+,) and none
-// elsewhere, where the Ctrl keys own those letters (Ctrl+O is
-// operator login).
-func macShortcut(key fyne.KeyName) fyne.Shortcut {
-	if runtime.GOOS != "darwin" {
-		return nil
-	}
-	return shortcut(key, fyne.KeyModifierSuper)
-}
-
-func item(label string, sc fyne.Shortcut, action func()) *fyne.MenuItem {
-	it := fyne.NewMenuItem(label, action)
-	it.Shortcut = sc
-	return it
-}
+// Menu items with keys are made by UI.bound from the key table
+// (keys.go); menu shortcuts work wherever the keyboard focus is.
 
 func submenu(label string, items ...*fyne.MenuItem) *fyne.MenuItem {
 	it := fyne.NewMenuItem(label, nil)
@@ -83,8 +56,8 @@ func (u *UI) logFileMenu(v *logView) *fyne.Menu {
 	}
 	recentItem.Disabled = len(recent) == 0
 	return fyne.NewMenu("Log",
-		item("New log…", macShortcut(fyne.KeyN), u.showChooser),
-		item("Open log…", macShortcut(fyne.KeyO), u.openLogDialog),
+		u.bound("new_log", "New log…", u.showChooser),
+		u.bound("open_log", "Open log…", u.openLogDialog),
 		closeItem,
 		sep(),
 		importItem,
@@ -97,11 +70,13 @@ func (u *UI) logFileMenu(v *logView) *fyne.Menu {
 }
 
 func (u *UI) chooserMenu() *fyne.MainMenu {
-	settings := fyne.NewMenu("Settings", item("All settings…", macShortcut(fyne.KeyComma), func() { u.showSettings("") }))
+	u.bindKeys()
+	settings := fyne.NewMenu("Settings", u.bound("all_settings", "All settings…", func() { u.showSettings("") }))
 	return u.modal(fyne.NewMainMenu(u.logFileMenu(nil), settings, u.helpMenu(nil)))
 }
 
 func (u *UI) logMenu(v *logView) *fyne.MainMenu {
+	u.bindKeys()
 	return u.modal(fyne.NewMainMenu(
 		u.logFileMenu(v),
 		v.qsoMenu(),
@@ -153,15 +128,15 @@ func (v *logView) qsoMenu() *fyne.Menu {
 		v.entry.setStatus(map[bool]string{true: "log is read-only", false: "log is writable"}[v.ses.ReadOnly])
 	}
 	return fyne.NewMenu("QSO",
-		item("Undo clear", shortcut(fyne.KeyZ, ctrl), v.entry.restore),
-		fyne.NewMenuItem("Clear entry  (Ctrl+W, Alt+W, F11)", v.entry.initialize),
+		v.u.bound("undo_clear", "Undo clear", v.entry.restore),
+		v.u.bound("clear_entry", "Clear entry", v.entry.initialize),
 		sep(),
-		item("Edit last QSO…", shortcut(fyne.KeyF, alt), v.editLastQSO),
-		item("Exclude from score (X-QSO)", shortcut(fyne.KeyX, ctrl), v.toggleXQSO),
-		item("Note on QSO…", shortcut(fyne.KeyN, alt), v.noteQSO),
+		v.u.bound("edit_last_qso", "Edit last QSO…", v.editLastQSO),
+		v.u.bound("xqso", "Exclude from score (X-QSO)", v.toggleXQSO),
+		v.u.bound("note_qso", "Note on QSO…", v.noteQSO),
 		sep(),
-		item("Jump to QSO…", shortcut(fyne.KeyG, ctrl), v.gotoQSODialog),
-		item("Jump to newest QSO", shortcut(fyne.KeyQ, ctrl), v.gotoLastQSO),
+		v.u.bound("jump_to_qso", "Jump to QSO…", v.gotoQSODialog),
+		v.u.bound("jump_to_newest", "Jump to newest QSO", v.gotoLastQSO),
 		sep(),
 		fyne.NewMenuItem("Rescore log", v.rescore),
 		fyne.NewMenuItem("Delete all QSOs…", v.deleteAllDialog),
@@ -173,7 +148,7 @@ func (v *logView) qsoMenu() *fyne.Menu {
 // radioMenu is the Radio menu: running or S&P, band, mode, rotator and
 // the hardware connections.
 func (v *logView) radioMenu() *fyne.Menu {
-	run := item("Running (CQ)", shortcut(fyne.KeyTab, ctrl), nil) // Ctrl+Tab: run ↔ S&P
+	run := v.u.bound("running", "Running (CQ)", nil) // Ctrl+Tab: run ↔ S&P
 	run.Checked = v.running()
 	run.Action = func() {
 		v.toggleRunning()
@@ -184,16 +159,16 @@ func (v *logView) radioMenu() *fyne.Menu {
 	return fyne.NewMenu("Radio",
 		run,
 		sep(),
-		item("Band down", shortcut(fyne.KeyF1, alt), func() { v.qsyBand(-1) }),
-		item("Band up", shortcut(fyne.KeyF2, alt), func() { v.qsyBand(1) }),
-		item("Previous mode", shortcut(fyne.KeyF1, ctrl), func() { v.entry.cycleMode(-1) }),
-		item("Next mode", shortcut(fyne.KeyF2, ctrl), func() { v.entry.cycleMode(1) }),
+		v.u.bound("band_down", "Band down", func() { v.qsyBand(-1) }),
+		v.u.bound("band_up", "Band up", func() { v.qsyBand(1) }),
+		v.u.bound("mode_previous", "Previous mode", func() { v.entry.cycleMode(-1) }),
+		v.u.bound("mode_next", "Next mode", func() { v.entry.cycleMode(1) }),
 		sep(),
-		item("Point antenna at station", shortcut(fyne.KeyF12, ctrl), func() { v.turnAntenna(false) }),
-		item("Point antenna, long path", shortcut(fyne.KeyF12, alt), func() { v.turnAntenna(true) }),
-		item("Stop rotator", shortcut(fyne.KeyF12, ctrl|shift), v.stopAntenna),
+		v.u.bound("antenna", "Point antenna at station", func() { v.turnAntenna(false) }),
+		v.u.bound("antenna_long_path", "Point antenna, long path", func() { v.turnAntenna(true) }),
+		v.u.bound("rotator_stop", "Stop rotator", v.stopAntenna),
 		sep(),
-		item("Reconnect hardware", shortcut(fyne.KeyR, ctrl|alt), v.resetInterfaces),
+		v.u.bound("reconnect", "Reconnect hardware", v.resetInterfaces),
 	)
 }
 
@@ -204,14 +179,15 @@ func (v *logView) keyerMenu() *fyne.Menu {
 	for _, k := range []string{"1", "2", "3", "4", "5", "6", "7", "INS", "PLUS"} {
 		label := map[string]string{"INS": "Call and exchange (Ins)", "PLUS": "Thank and log (+)"}[k]
 		if label == "" {
-			label = "F" + k
+			send = append(send, v.u.bound("send_f"+k, "F"+k, func() { v.send(k) }))
+			continue
 		}
 		send = append(send, fyne.NewMenuItem(label, func() { v.send(k) }))
 	}
-	esm := item("Enter sends messages (ESM)", shortcut(fyne.KeyM, ctrl), func() { v.setESM(!v.esm) })
+	esm := v.u.bound("esm", "Enter sends messages (ESM)", func() { v.setESM(!v.esm) })
 	esm.Checked = v.esm
 	v.esmItem = esm
-	repeat := item("Auto-repeat CQ", shortcut(fyne.KeyR, ctrl), func() { v.setRepeat(!v.repeating) })
+	repeat := v.u.bound("repeat_cq", "Auto-repeat CQ", func() { v.setRepeat(!v.repeating) })
 	repeat.Checked = v.repeating
 	v.repeatItem = repeat
 	return fyne.NewMenu("Keyer",
@@ -221,12 +197,12 @@ func (v *logView) keyerMenu() *fyne.Menu {
 		repeat,
 		sep(),
 		submenu("CW speed",
-			item("Set…", shortcut(fyne.KeyV, alt), v.speedDialog),
-			item("Slower", shortcut(fyne.KeyF9, alt), func() { v.speed(-2) }),
-			item("Faster", shortcut(fyne.KeyF10, alt), func() { v.speed(2) }),
+			v.u.bound("cw_speed", "Set…", v.speedDialog),
+			v.u.bound("cw_slower", "Slower", func() { v.speed(-2) }),
+			v.u.bound("cw_faster", "Faster", func() { v.speed(2) }),
 		),
 		sep(),
-		item("Edit messages…", shortcut(fyne.KeyC, ctrl|alt), v.messagesDialog),
+		v.u.bound("edit_messages", "Edit messages…", v.messagesDialog),
 	)
 }
 
@@ -243,13 +219,13 @@ func (v *logView) spotsMenu() *fyne.Menu {
 	}
 	return fyne.NewMenu("Spots",
 		connect, choose, disconnect,
-		item("Cluster command…", shortcut(fyne.KeyT, alt), v.clusterTalk),
+		v.u.bound("cluster_command", "Cluster command…", v.clusterTalk),
 		sep(),
-		item("Spot this station", shortcut(fyne.KeyF3, alt), v.spotEntry),
-		item("Spot myself", shortcut(fyne.KeyS, ctrl), v.selfSpot),
+		v.u.bound("spot_station", "Spot this station", v.spotEntry),
+		v.u.bound("spot_myself", "Spot myself", v.selfSpot),
 		sep(),
-		item("Next spot up", shortcut(fyne.KeyUp, ctrl), func() { v.nextSpot(true) }),
-		item("Next spot down", shortcut(fyne.KeyDown, ctrl), func() { v.nextSpot(false) }),
+		v.u.bound("next_spot_up", "Next spot up", func() { v.nextSpot(true) }),
+		v.u.bound("next_spot_down", "Next spot down", func() { v.nextSpot(false) }),
 		fyne.NewMenuItem("Clear band map", v.clearBandmap),
 	)
 }
@@ -257,8 +233,8 @@ func (v *logView) spotsMenu() *fyne.Menu {
 // teamMenu is the Team menu: operator, network chat and callsign lookup.
 func (v *logView) teamMenu() *fyne.Menu {
 	return fyne.NewMenu("Team",
-		item("Change operator…", shortcut(fyne.KeyO, ctrl), v.operatorDialog),
-		item("Message to chat…", shortcut(fyne.KeyG, alt), v.gabDialog),
+		v.u.bound("change_operator", "Change operator…", v.operatorDialog),
+		v.u.bound("chat_message", "Message to chat…", v.gabDialog),
 		sep(),
 		fyne.NewMenuItem("Look up callsign (QRZ / HamQTH)", v.lookup.lookupNow),
 	)
@@ -267,8 +243,8 @@ func (v *logView) teamMenu() *fyne.Menu {
 // viewMenu toggles the movable windows (check marks show which are open)
 // and saves or restores their layout.
 func (v *logView) viewMenu() *fyne.Menu {
-	win := func(label, id string, sc fyne.Shortcut) *fyne.MenuItem {
-		it := item(label, sc, func() { v.wm.toggle(id) })
+	win := func(label, id string) *fyne.MenuItem {
+		it := v.u.bound("view_"+id, label, func() { v.wm.toggle(id) })
 		if p := v.wm.byID[id]; p != nil {
 			it.Checked = p.open
 			p.menu = it
@@ -282,7 +258,7 @@ func (v *logView) viewMenu() *fyne.Menu {
 		}
 		return it
 	}
-	chat := item("Network chat", shortcut(fyne.KeyI, alt), func() {
+	chat := v.u.bound("network_chat", "Network chat", func() {
 		v.wm.show(winNetwork)
 		focusField(v.u.Window.Canvas(), v.network.talk)
 	})
@@ -294,28 +270,28 @@ func (v *logView) viewMenu() *fyne.Menu {
 		v.entry.setStatus("window layout saved in the log")
 	})
 	return fyne.NewMenu("View",
-		win("Summary", winSummary, shortcut(fyne.KeyS, alt)),
-		win("Rate", winRate, shortcut(fyne.KeyR, alt)),
-		win("Multipliers", winMults, shortcut(fyne.KeyZ, alt)),
+		win("Summary", winSummary),
+		win("Rate", winRate),
+		win("Multipliers", winMults),
 		submenu("Statistics",
 			statsItem("Activity by hour", tabStatistics),
 			statsItem("Operators", tabOperators),
 			statsItem("Beam headings", tabAzimuth),
 		),
 		sep(),
-		win("Check partials", winPartials, nil),
-		win("Check N+1", winNPlusOne, nil),
-		win("Check callsign", winCheckCall, nil),
-		win("Check multipliers", winCheckMults, nil),
-		win("Station info", winLookup, nil),
+		win("Check partials", winPartials),
+		win("Check N+1", winNPlusOne),
+		win("Check callsign", winCheckCall),
+		win("Check multipliers", winCheckMults),
+		win("Station info", winLookup),
 		sep(),
-		win("Band map", winBandmap, nil),
-		win("World map", winWorldMap, nil),
-		win("Cluster", winCluster, shortcut(fyne.KeyO, alt)),
-		win("Solar data", winSolar, nil),
-		win("Recorder", winRecorder, nil),
+		win("Band map", winBandmap),
+		win("World map", winWorldMap),
+		win("Cluster", winCluster),
+		win("Solar data", winSolar),
+		win("Recorder", winRecorder),
 		sep(),
-		win("Network", winNetwork, shortcut(fyne.KeyJ, alt)),
+		win("Network", winNetwork),
 		chat,
 		sep(),
 		saveLayout,
@@ -336,11 +312,12 @@ func (v *logView) settingsMenu() *fyne.Menu {
 		fyne.NewMenuItem("CW and voice…", settings("CW and voice")),
 		fyne.NewMenuItem("Recorder…", settings("Recorder")),
 		fyne.NewMenuItem("Station accessories…", settings("Station accessories")),
+		fyne.NewMenuItem("Keyboard…", settings("Keyboard")),
 		sep(),
 		fyne.NewMenuItem("Cluster…", settings("Cluster")),
 		fyne.NewMenuItem("Network and services…", settings("Network and services")),
 		sep(),
-		item("All settings…", macShortcut(fyne.KeyComma), settings("")),
+		v.u.bound("all_settings", "All settings…", settings("")),
 	)
 }
 
@@ -363,13 +340,13 @@ func (u *UI) helpMenu(v *logView) *fyne.Menu {
 // placeholders (Help → Keyboard and commands, HELP).
 // The search above them narrows the list as it is typed.
 func (u *UI) showKeyHelp() {
-	text := widget.NewLabelWithStyle(keyHelp(""), fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	text := widget.NewLabelWithStyle(keyHelp(keyBindings(u.Manager.Settings().Keys), ""), fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
 	scroll := container.NewVScroll(text)
 	scroll.SetMinSize(fyne.NewSize(600, 460))
 	search := newTextEntry()
 	search.SetPlaceHolder("Search keys, commands and placeholders, e.g. band, spot, {call}")
 	search.OnChanged = func(q string) {
-		if t := keyHelp(q); t != "" {
+		if t := keyHelp(keyBindings(u.Manager.Settings().Keys), q); t != "" {
 			text.SetText(t)
 		} else {
 			text.SetText("Nothing matches \u201c" + strings.TrimSpace(q) + "\u201d.")

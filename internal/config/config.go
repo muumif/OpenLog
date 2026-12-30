@@ -187,6 +187,11 @@ type Settings struct {
 	// ContestCalendar lists the coming contests from the WA7BNM Contest
 	// Calendar on the log chooser.
 	ContestCalendar bool `json:"contest_calendar"`
+	// Keys are the keyboard shortcuts changed from the defaults (Settings
+	// → Keyboard), by action name, each "Ctrl+Alt+F10" style; an empty
+	// list takes an action's keys away. An action not here has its
+	// default keys.
+	Keys map[string][]string `json:"keys,omitempty"`
 }
 
 // Defaults returns a usable starting configuration.

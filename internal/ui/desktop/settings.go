@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -34,11 +35,20 @@ type settingsEditor struct {
 	value   map[string]func() string       // a setting's value as the widgets have it, by path
 	selects map[string]*widget.Select      // enumerated settings, by path
 	checks  map[string]*escCheck           // on/off settings, by path
-	entries map[string]*fieldEntry         // CI-V addresses, by path
-	listen  map[string][]func()            // run when the setting at path changes
-	heads   map[string]fyne.CanvasObject   // each section's top, by section title
-	folds   map[string]*widget.Button      // the advanced sections' open/close buttons, by title
-	scrolls map[string]*container.Scroll   // each page, by page title
+	keys    map[string]*keyBox             // Settings → Keyboard, by action id
+	keyNote *widget.Label                  // what is wrong with the keys there
+	// keyProblems are the red lines under the key boxes, by action id.
+	keyProblems map[string]*widget.Label
+	// mute takes the shortcuts off the menu while a key box has the
+	// keyboard, so that it gets every key; unmute puts them back. nil
+	// mute: nothing to take off (tests).
+	mute    func() func()
+	unmute  func()
+	entries map[string]*fieldEntry       // CI-V addresses, by path
+	listen  map[string][]func()          // run when the setting at path changes
+	heads   map[string]fyne.CanvasObject // each section's top, by section title
+	folds   map[string]*widget.Button    // the advanced sections' open/close buttons, by title
+	scrolls map[string]*container.Scroll // each page, by page title
 	pages   *container.AppTabs
 }
 
@@ -48,7 +58,7 @@ func newSettingsEditor(w fyne.Window, cfg *config.Settings) *settingsEditor {
 	ed := &settingsEditor{
 		w: w, cfg: reflect.ValueOf(cfg).Elem(), models: []string{""},
 		rows: map[string][]fyne.CanvasObject{}, value: map[string]func() string{},
-		selects: map[string]*widget.Select{}, checks: map[string]*escCheck{}, entries: map[string]*fieldEntry{},
+		selects: map[string]*widget.Select{}, checks: map[string]*escCheck{}, entries: map[string]*fieldEntry{}, keys: map[string]*keyBox{},
 		listen: map[string][]func(){}, heads: map[string]fyne.CanvasObject{}, folds: map[string]*widget.Button{}, scrolls: map[string]*container.Scroll{},
 	}
 	for _, m := range radio.Models() {
@@ -72,14 +82,19 @@ func (u *UI) showSettings(open string) {
 	ed.audio, _ = audio.ListInputs("") // none listed: the names are typed
 	ed.build()
 
-	d := dialog.NewCustomConfirm("Settings", "Save", "Cancel", ed.pages, func(ok bool) {
-		if !ok {
-			return
-		}
+	// Save checks the settings before closing the dialog: what is wrong
+	// is shown over it, and nothing typed is lost.
+	d := dialog.NewCustomWithoutButtons("Settings", ed.pages, u.Window)
+	confirm := func() {
 		if err := ed.save(); err != nil {
+			var keys keysError
+			if errors.As(err, &keys) {
+				ed.revealKeys(keys)
+			}
 			u.showError(err)
 			return
 		}
+		d.Hide()
 		if err := u.Manager.SetSettings(cfg); err != nil {
 			u.showError(err)
 			return
@@ -89,10 +104,18 @@ func (u *UI) showSettings(open string) {
 		} else {
 			u.showChooser() // the data folder may have changed
 		}
-	}, u.Window)
-	enterConfirms(ed.pages, d.Confirm)
+	}
+	cancel := widget.NewButtonWithIcon("Cancel", theme.CancelIcon(), d.Hide)
+	save := widget.NewButtonWithIcon("Save", theme.ConfirmIcon(), confirm)
+	save.Importance = widget.HighImportance
+	d.SetButtons([]fyne.CanvasObject{cancel, save})
+	enterConfirms(ed.pages, confirm)
 	d.Resize(fyne.NewSize(820, 640))
-	d.SetOnClosed(u.focusCall)
+	ed.mute = u.muteMenuShortcuts
+	d.SetOnClosed(func() {
+		ed.menuKeys(true)
+		u.focusCall()
+	})
 	showDialog(d, u.Window)
 	ed.open(open)
 }
@@ -140,7 +163,12 @@ func (ed *settingsEditor) page(p app.SettingsPage) fyne.CanvasObject {
 	box := container.NewVBox()
 	for i, s := range p.Sections {
 		form := container.New(layout.NewFormLayout())
+		var keys fyne.CanvasObject
 		for _, f := range s.Fields {
+			if f.Kind == app.SettingKeys {
+				keys = ed.keysEditor(f)
+				continue
+			}
 			ed.add(form, f)
 		}
 		body := container.NewVBox()
@@ -148,6 +176,9 @@ func (ed *settingsEditor) page(p app.SettingsPage) fyne.CanvasObject {
 			body.Add(hintText(s.Hint))
 		}
 		body.Add(form)
+		if keys != nil {
+			body.Add(keys)
+		}
 		var sec fyne.CanvasObject
 		if s.Advanced {
 			sec = ed.fold(p.Title, s.Title, body)
