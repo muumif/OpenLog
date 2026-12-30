@@ -56,7 +56,7 @@ func (l *entryLine) beginEdit(q *qso.QSO) {
 			l.draft.texts = append(l.draft.texts, f.Text)
 		}
 	}
-	l.editing = q
+	l.editing, l.prefilled = q, nil
 	l.call.SetText(q.Call)
 	l.rstSnt.SetText(q.RST)
 	l.rstRcv.SetText(q.RSTRcvd)
@@ -99,7 +99,7 @@ func (l *entryLine) endEdit() {
 	if l.editing == nil {
 		return
 	}
-	l.editing = nil
+	l.editing, l.prefilled = nil, nil
 	for i, f := range l.fieldsInOrder() {
 		if i < len(l.draft.texts) {
 			f.SetText(l.draft.texts[i])

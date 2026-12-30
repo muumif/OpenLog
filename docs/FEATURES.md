@@ -23,7 +23,8 @@
   operator's photo; clicking the source opens the call's page.
 - **Call rating**: a coloured border on the entry line shows whether the
   check partials list and QRZ.com / HamQTH know the call.
-- **Prefill** of the exchange from earlier QSOs with the station.
+- **Prefill** of the exchange from earlier QSOs with the station; a
+  prefilled value goes again when the call is corrected to another one.
 - **ESM** (Enter Sends Message), run and S&P message sets, function key
   message editor, full contest keyboard (F1–F7, Ins, +, Space, Ctrl+W,
   Ctrl+Tab for run / S&P …) and call-field commands
@@ -94,6 +95,8 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
 - **Band map** in sections by mode (CW, SSB, RTTY, digital), with dupe and
   multiplier colours and your own call in blue, aging, sorting and a mode
   filter; Ctrl+Up / Ctrl+Down tunes to the next spot still to work.
+  Taking a spot of another station starts a new QSO (Ctrl+Z brings the
+  entry line back).
 - **Multi-op network** ([NETWORK.md](NETWORK.md)): a server program (with
   a window, or headless with a web admin page) keeps the master log, the
   serial numbers, the cluster connections (each station's Cluster window

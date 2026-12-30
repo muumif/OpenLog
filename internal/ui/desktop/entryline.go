@@ -194,6 +194,9 @@ type entryLine struct {
 	editing  *qso.QSO   // logged QSO being edited in the entry line, or nil
 	draft    entryDraft // the new QSO being typed meanwhile
 	exchSent bool       // the call and exchange went out for this QSO (ESM's first Enter)
+	// prefilled are the exchange values the last check filled in, by
+	// field; one still as filled goes when the call changes to another.
+	prefilled map[string]string
 	// sent is the serial number a message gave the other station; the QSO
 	// is logged with it.
 	sent *app.SentSerial
@@ -584,7 +587,7 @@ func (l *entryLine) wipe() {
 	for _, f := range l.fieldsInOrder() {
 		f.SetText("")
 	}
-	l.exchSent, l.sent = false, nil
+	l.exchSent, l.sent, l.prefilled = false, nil, nil
 	l.refreshInfo()
 	l.info.Segments = nil
 	l.info.Refresh()
@@ -703,9 +706,30 @@ func (l *entryLine) drawCheck(r app.CheckResult, e app.Entry, x checkResults) {
 		l.pts.SetText(strconv.FormatFloat(r.Points, 'f', -1, 64))
 		l.az.SetText(strconv.Itoa(int(r.Bearing + 0.5)))
 	}
-	for name, v := range r.Prefill {
-		if f := l.fields[name]; f != nil && f.Text == "" {
+	l.prefill(r.Prefill)
+}
+
+// prefill fills the empty exchange fields with what the check found for
+// the call. A value filled in for the call before, and not changed since,
+// is replaced or emptied: a corrected call does not keep another
+// station's exchange (a YOTA age).
+func (l *entryLine) prefill(values map[string]string) {
+	for name, old := range l.prefilled {
+		if f := l.fields[name]; f != nil && f.Text == old && values[name] != old {
+			f.SetText("")
+		}
+	}
+	l.prefilled = map[string]string{}
+	for name, v := range values {
+		f := l.fields[name]
+		if f == nil {
+			continue
+		}
+		if f.Text == "" {
 			f.SetText(v)
+		}
+		if f.Text == v {
+			l.prefilled[name] = v
 		}
 	}
 }

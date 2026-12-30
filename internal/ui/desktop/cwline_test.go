@@ -21,6 +21,13 @@ import (
 // cwView opens a log with the keyer settings given.
 func cwView(t *testing.T, k config.Keyer) *logView {
 	t.Helper()
+	return contestView(t, "CQWW", k)
+}
+
+// contestView opens a new log of the contest, with the keyer k, in a
+// window of Fyne's test driver.
+func contestView(t *testing.T, contest string, k config.Keyer) *logView {
+	t.Helper()
 	data, _ := filepath.Abs("../../../data")
 	if _, err := os.Stat(filepath.Join(data, "cty_wt_mod.dat")); err != nil {
 		t.Skip("reference data not downloaded")
@@ -41,7 +48,7 @@ func cwView(t *testing.T, k config.Keyer) *logView {
 	u.runTask = func(f func()) { f() }
 	u.runAfter = func(_ time.Duration, f func()) { f() }
 	u.Window.Resize(fyne.NewSize(1400, 880))
-	if err := m.Create(filepath.Join(dir, "cw.opl"), "CQWW", scoring.Station{Call: "ES2MU"}); err != nil {
+	if err := m.Create(filepath.Join(dir, "cw.opl"), contest, scoring.Station{Call: "ES2MU"}); err != nil {
 		t.Fatal(err)
 	}
 	u.showLog()

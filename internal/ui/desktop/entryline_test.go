@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/logstore"
 	"github.com/muumif/openlog/internal/qso"
@@ -214,5 +215,69 @@ func TestDeadKeyAccent(t *testing.T) {
 		if e.Text != tc.want {
 			t.Errorf("typed %q after a dead key: %q, want %q", tc.typed, e.Text, tc.want)
 		}
+	}
+}
+
+// TestPrefillFollowsCall checks, on YOTA, that the age prefilled from an
+// earlier QSO goes when the call is corrected to another station or a
+// band map spot is taken, while an age typed by hand stays on a
+// correction; and that a spot taken during an edit of a logged QSO
+// leaves that QSO and its age behind.
+func TestPrefillFollowsCall(t *testing.T) {
+	v := contestView(t, "yota", config.Keyer{})
+	l := v.entry
+	if len(l.order) < 2 {
+		t.Fatal("YOTA entry line has no exchange field")
+	}
+	age := l.order[1]
+	l.freq.SetText("14025")
+	l.mode.SetSelected("CW")
+	l.call.SetText("OH2AB")
+	age.SetText("15")
+	v.logQSO(l.entry())
+	if n := len(v.ses.QSOs()); n != 1 {
+		t.Fatalf("%d QSOs logged: %s", n, l.status.Text)
+	}
+
+	l.call.SetText("OH2AB") // worked on 20: the age comes from that QSO
+	if age.Text != "15" {
+		t.Fatalf("age prefilled %q, want 15", age.Text)
+	}
+	l.call.SetText("OH2ABC") // corrected: not the station worked before
+	if age.Text != "" {
+		t.Errorf("after correcting the call the age is %q, want empty", age.Text)
+	}
+	age.SetText("20")
+	l.call.SetText("OH2AD")
+	if age.Text != "20" {
+		t.Errorf("an age typed by hand became %q on a call change", age.Text)
+	}
+
+	l.initialize()
+	l.call.SetText("OH2AB")
+	spot := cluster.Entry{Spot: cluster.Spot{Call: "DL1XYZ", FreqKHz: 14030}}
+	v.tuneSpot(spot)
+	if l.call.Text != "DL1XYZ" || age.Text != "" {
+		t.Errorf("after Alt+W, OH2AB and a spot: call %q, age %q, want DL1XYZ and no age", l.call.Text, age.Text)
+	}
+	l.call.SetText("OH2AB")
+	age.SetText("17") // typed for this call
+	v.tuneSpot(spot)
+	if age.Text != "" {
+		t.Errorf("spot taken: age %q of the station before kept", age.Text)
+	}
+	l.restore() // Ctrl+Z brings the station before back
+	if l.call.Text != "OH2AB" || age.Text != "17" {
+		t.Errorf("Ctrl+Z after a spot: call %q, age %q", l.call.Text, age.Text)
+	}
+
+	l.initialize()
+	l.beginEdit(v.ses.QSOs()[0]) // a logged QSO open in the entry line
+	v.tuneSpot(spot)
+	if l.editing != nil || l.call.Text != "DL1XYZ" || age.Text != "" {
+		t.Errorf("spot during an edit: editing %v, call %q, age %q", l.editing != nil, l.call.Text, age.Text)
+	}
+	if q := v.ses.QSOs()[0]; q.Call != "OH2AB" {
+		t.Errorf("the edited QSO became %s", q.Call)
 	}
 }

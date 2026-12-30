@@ -608,8 +608,16 @@ func spotColor(s cluster.Status) color.Color {
 }
 
 // tuneSpot tunes radio 1 to a spot and puts its call in the entry line
-// (a click in the band map, Ctrl+Up / Ctrl+Down).
+// (a click in the band map, Ctrl+Up / Ctrl+Down). Another station is a
+// new QSO: an edit of a logged QSO ends, and the entry line is wiped as
+// by Alt+W (Ctrl+Z brings it back), so no exchange of the station before
+// stays.
 func (v *logView) tuneSpot(s cluster.Entry) {
+	l := v.entry
+	l.endEdit()
+	if !strings.EqualFold(strings.TrimSpace(l.call.Text), s.Call) {
+		l.initialize()
+	}
 	if rd := v.st.Radios[0]; rd != nil {
 		if err := rd.SetFreq(0, s.FreqKHz*1000); err != nil {
 			v.entry.setStatus(err.Error())
