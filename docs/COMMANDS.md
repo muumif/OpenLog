@@ -42,8 +42,8 @@ that every command is listed here.
 
 | Typed | What it does |
 |---|---|
-| a mode word | switch the entry and radio 1 to that mode |
-| a frequency in kHz, e.g. `14025` | set the entry frequency and tune radio 1 there; outside the amateur bands it is reported and nothing changes |
+| a mode word | switch the entry line and its radio to that mode |
+| a frequency in kHz, e.g. `14025` | set the entry frequency and tune the entry line's radio there; outside the amateur bands it is reported and nothing changes |
 
 Mode words: `CW`, `SSB`, `USB`, `LSB`, `AM`, `FM`, `RTTY`, `PSK31`,
 `PSK63`, `PSK125`, `FT8`, `FT4`, `Q65`, `JS8`, `JT65`, `MSK144`. `USB`

@@ -28,7 +28,7 @@ func TestKeyerSettingsHiding(t *testing.T) {
 		shown []string
 		gone  []string
 	}{
-		{"Through radio 1 (CAT)", []string{"keyer.wpm"}, []string{"keyer.port", "keyer.key_rts", "keyer.ptt", "keyer.paddle", "keyer.swap", "keyer.ptt_lead_ms", "keyer.ptt_tail_ms"}},
+		{"Through the radio (CAT)", []string{"keyer.wpm"}, []string{"keyer.port", "keyer.key_rts", "keyer.ptt", "keyer.paddle", "keyer.swap", "keyer.ptt_lead_ms", "keyer.ptt_tail_ms"}},
 		{"WinKeyer", []string{"keyer.port", "keyer.wpm", "keyer.paddle", "keyer.swap", "keyer.ptt_lead_ms"}, []string{"keyer.key_rts", "keyer.ptt"}},
 		{"Serial port (DTR/RTS keying)", []string{"keyer.port", "keyer.wpm", "keyer.key_rts", "keyer.ptt"}, []string{"keyer.paddle", "keyer.swap", "keyer.ptt_lead_ms"}},
 		{"None", nil, []string{"keyer.port", "keyer.wpm", "keyer.paddle", "keyer.key_rts"}},
@@ -48,7 +48,7 @@ func TestKeyerSettingsHiding(t *testing.T) {
 			t.Errorf("%s: type hidden", c.text)
 		}
 	}
-	ed.selects["keyer.type"].SetSelected("Through radio 1 (CAT)")
+	ed.selects["keyer.type"].SetSelected("Through the radio (CAT)")
 	if err := ed.save(); err != nil {
 		t.Fatal(err)
 	}

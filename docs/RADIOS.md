@@ -45,7 +45,9 @@ A single radio may lack some of them.
 
 - **CW speed and stop:** where it says "no", set the speed on the radio.
   Esc doesn't stop a message the radio has already received.
-- **CW through CAT** uses radio 1 only.
+- **CW through CAT** goes out on the radio that transmits.
+- **SO2V** transmits on VFO B through split; what you hear is the
+  radio's own (dual watch).
 - **Older Yaesu radios** need a WinKeyer or serial keying for CW. All of
   them are sent the FT-817/857/897 commands, so the others in that row are
   the least certain to work.
@@ -69,15 +71,16 @@ A single radio may lack some of them.
 |---|---|---|---|
 | CW keyer | WinKeyer v2/v3 | – | ? |
 | CW keying by serial port | DTR or RTS, PTT on the other line | – | ? |
-| SO2R controller | OTRSP devices: connects only, see below | – | ? |
+| SO2R controller | OTRSP devices: transmit and receive switching, see below | – | ? |
 | Rotator | PstRotator (UDP) | – | ? |
 | Rotator | Yaesu GS-232 and compatible controllers | – | ? |
 | Antenna switching | setting only, see below | – | – |
 | Voice keyer | the computer's sound output | – | ? |
 | Contest recorder | sound inputs, through ffmpeg | – | ? |
 
-- **SO2R:** OpenLog opens the controller, but no window, menu or key
-  switches radios with it yet.
+- **SO2R:** the controller switches the transmitter to the radio of the
+  message going out, and the receive audio (one radio or stereo). Band
+  outputs (AUX) aren't sent yet.
 - **Antenna switching:** the antenna server address can be set, but
   OpenLog doesn't connect to it yet.
 

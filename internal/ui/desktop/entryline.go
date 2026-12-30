@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"fyne.io/fyne/v2/canvas"
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/band"
+	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/macro"
 	"github.com/muumif/openlog/internal/qso"
 	"github.com/muumif/openlog/internal/scoring"
@@ -35,7 +37,8 @@ type fieldEntry struct {
 	onKey   func(fyne.KeyName) bool // true when the key was handled
 	onRune  func(rune) bool
 	onChord func(*desktop.CustomShortcut) bool
-	flat    bool // drawn without box or border (the entry line)
+	onFocus func() // the field got the keyboard
+	flat    bool   // drawn without box or border (the entry line)
 	// keepCase: typed as is (note fields), not turned to upper case.
 	keepCase bool
 	// ownTab: Tab and Shift+Tab go to onKey instead of moving the focus
@@ -45,6 +48,14 @@ type fieldEntry struct {
 	// is a dead key (Option+N is ˜), so the first rune typed may carry
 	// its accent ("ã" for "a"), or be the accent alone.
 	deadKey bool
+}
+
+// FocusGained tells onFocus, then focuses the field.
+func (e *fieldEntry) FocusGained() {
+	if e.onFocus != nil {
+		e.onFocus()
+	}
+	e.Entry.FocusGained()
 }
 
 // AcceptsTab makes Fyne hand Tab to TypedKey when ownTab is set.
@@ -166,10 +177,14 @@ var exchangeFields = qso.ExchangeFields[:]
 // exchange, frequency and mode inputs, the check result line, function key
 // buttons and status.
 type entryLine struct {
-	v      *logView
-	radio  int               // the radio (1 or 2) this line works
-	row    *canvas.Rectangle // behind the entry row; red while the call is a dupe, bordered by the call rating
-	rating app.CallRating    // the call rating on show (rateCall)
+	v     *logView
+	radio int        // the radio (1 or 2) this line works
+	badge *lineBadge // its radio and focus, with two entry lines; else nil
+	// radioBand is the band of the line's radio, which the band map
+	// follows while the line has the keyboard.
+	radioBand string
+	row       *canvas.Rectangle // behind the entry row; red while the call is a dupe, bordered by the call rating
+	rating    app.CallRating    // the call rating on show (rateCall)
 
 	call, rstSnt, rstRcv, freq *fieldEntry
 	fields                     map[string]*fieldEntry // visible exchange fields by name
@@ -186,6 +201,7 @@ type entryLine struct {
 	info                                          *widget.RichText
 	cw                                            *widget.RichText // the CW being sent (showCW)
 	cwSeq                                         int              // increments per CW line change, for hiding a finished one
+	cwOn                                          bool             // the CW line shows a message
 	status                                        *widget.Label
 	content                                       fyne.CanvasObject
 
@@ -202,8 +218,26 @@ type entryLine struct {
 	sent *app.SentSerial
 }
 
-func newEntryLine(v *logView) *entryLine {
-	l := &entryLine{v: v, radio: 1, fields: map[string]*fieldEntry{}}
+// tellPartners tells the partner stations the call typed in the line; a
+// QSO being edited is no call being typed.
+func (l *entryLine) tellPartners() {
+	if l.editing == nil {
+		l.v.st.Typing(l.call.Text)
+	} else {
+		l.v.st.Typing("")
+	}
+}
+
+// dropSerial forgets the exchange and the serial number sent for the
+// call.
+func (l *entryLine) dropSerial() {
+	l.exchSent, l.sent = false, nil
+}
+
+// newEntryLine makes the entry line of radio n (1 or 2). Its status text
+// goes to status, which the lines share.
+func newEntryLine(v *logView, n int, status *widget.Label) *entryLine {
+	l := &entryLine{v: v, radio: n, status: status, fields: map[string]*fieldEntry{}}
 	for _, lbl := range []**widget.Label{&l.qsoNr, &l.band, &l.period, &l.clock, &l.nr, &l.pts, &l.mult, &l.az, &l.periodInfo} {
 		*lbl = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true, Bold: true})
 	}
@@ -212,15 +246,13 @@ func newEntryLine(v *logView) *entryLine {
 	l.call = l.input(callRune, "")
 	l.call.OnChanged = func(text string) {
 		if text == "" {
-			l.exchSent, l.sent = false, nil
+			l.dropSerial()
 		}
-		if l.editing == nil { // a QSO being edited is no call being typed
-			v.st.Typing(text)
-		} else {
-			v.st.Typing("")
+		if l == v.entry { // the partners see the line typed in
+			l.tellPartners()
 		}
-		if text != "" && v.repeating {
-			v.setRepeat(false) // typing a call stops the CQ loop
+		if text != "" && v.repeating && v.repeatLine == l {
+			v.setRepeat(false) // typing a call stops the CQ loop on its line
 		}
 		l.scheduleCheck()
 	}
@@ -282,12 +314,16 @@ func newEntryLine(v *logView) *entryLine {
 	l.cw = widget.NewRichText()
 	l.cw.Truncation = fyne.TextTruncateClip // as wide as the entry line, never wider (showCW)
 	l.showCW(app.CWSent{})
-	l.status = widget.NewLabel("")
-	l.status.Importance = widget.WarningImportance
-	l.status.Truncation = fyne.TextTruncateEllipsis
 	l.row = canvas.NewRectangle(color.Transparent)
 	l.row.CornerRadius = 3
 	l.content = container.NewVBox(container.NewStack(l.row, container.New(columnLayout{v.cols}, cells...)), l.cw, l.info)
+	if v.st.Lines() == 2 && v.st.Settings.SO2R.Layout != config.LayoutSide {
+		l.content = container.New(compactRows(), l.content.(*fyne.Container).Objects...)
+	}
+	if v.st.Lines() == 2 {
+		l.badge = newLineBadge(v.radioShort(n), l.call.MinSize().Height)
+		l.content = container.NewBorder(nil, nil, l.badge.content, nil, l.content)
+	}
 	l.refreshInfo()
 	return l
 }
@@ -337,6 +373,7 @@ func (l *entryLine) input(allowed func(rune) bool, placeholder string) *fieldEnt
 	e.onKey = l.key
 	e.onChord = l.v.runChord
 	e.onRune = l.rune
+	e.onFocus = func() { l.v.selectLine(l) }
 	return e
 }
 
@@ -401,18 +438,18 @@ func (l *entryLine) enterPressed() {
 	switch {
 	case e.Call == "":
 		if running {
-			l.v.send("1")
+			l.v.sendFrom(l, "1")
 		}
 	case !l.exchSent:
-		l.v.send(pick(running, "INS", "4"))
+		l.v.sendFrom(l, pick(running, "INS", "4"))
 		if f := l.nextExchangeField(); f != nil {
 			l.focus(f)
 		}
 	case l.firstEmptyMandatory() != nil:
-		l.v.send(pick(running, "INS", "4"))
+		l.v.sendFrom(l, pick(running, "INS", "4"))
 		l.focus(l.firstEmptyMandatory())
 	default:
-		l.v.send(pick(running, "PLUS", "2"))
+		l.v.sendFrom(l, pick(running, "PLUS", "2"))
 		l.v.logQSO(l.entry()) // with the number just sent
 	}
 }
@@ -509,6 +546,9 @@ func (l *entryLine) followMode() {
 			f.SetText(def)
 		}
 	}
+	if len(l.v.lines) == 2 && slices.Contains(l.v.lines, l) {
+		l.v.showMode(l.radio)
+	}
 }
 
 // qsyFromCall handles a frequency typed in the call field followed by
@@ -588,11 +628,14 @@ func (l *entryLine) wipe() {
 	for _, f := range l.fieldsInOrder() {
 		f.SetText("")
 	}
-	l.exchSent, l.sent, l.prefilled = false, nil, nil
+	l.dropSerial()
+	l.prefilled = nil
 	l.refreshInfo()
 	l.info.Segments = nil
 	l.info.Refresh()
-	l.v.showCheck(app.CheckResult{})
+	if l == l.v.entry {
+		l.v.showCheck(app.CheckResult{})
+	}
 	l.setStatus("")
 	l.focusCall()
 }
@@ -697,8 +740,10 @@ func (l *entryLine) drawCheck(r app.CheckResult, e app.Entry, x checkResults) {
 		l.row.FillColor = color.Transparent
 	}
 	l.row.Refresh()
-	l.v.drawCheck(r, e, x)
-	l.v.lookup.follow(r.Call)
+	if l == l.v.entry { // the check windows show the line typed in
+		l.v.drawCheck(r, e, x)
+		l.v.lookup.follow(r.Call)
+	}
 	l.rateCall(r.Call)
 	l.pts.SetText("")
 	l.mult.SetText(strings.Join(r.NewMults, " "))
@@ -815,26 +860,30 @@ func ratingBorder(r app.CallRating) color.Color {
 
 // ---- log view actions used by the entry line and the menus ----
 
-// send transmits a function key message in the background; CW keyers
-// block while sending.
-func (v *logView) send(key string) {
-	e := v.entry.entry()
-	if e.Call != "" && sendsExchange(key, v.running()) {
-		v.entry.exchSent = true // ESM's next Enter finishes the QSO
+// send transmits a function key message of the entry line with the
+// keyboard.
+func (v *logView) send(key string) { v.sendFrom(v.entry, key) }
+
+// sendFrom transmits a function key message of entry line l, on its
+// radio, in the background; CW keyers block while sending.
+func (v *logView) sendFrom(l *entryLine, key string) {
+	e := l.entry()
+	if e.Call != "" && sendsExchange(key, v.st.Running(l.radio)) {
+		l.exchSent = true // ESM's next Enter finishes the QSO
 	}
-	if e.Call != "" && v.entry.editing == nil {
+	if e.Call != "" && l.editing == nil {
 		// Settled here, before a caller logs the QSO.
 		e.Sent = v.st.SerialFor(e)
-		v.entry.sent = e.Sent
+		l.sent = e.Sent
 	}
 	v.u.runTask(func() {
 		text, err := v.st.SendMessage(key, e)
 		text = macro.Display(text)
 		fyne.Do(func() {
 			if err != nil {
-				v.entry.setStatus(err.Error() + " — " + text)
+				l.setStatus(err.Error() + " — " + text)
 			} else {
-				v.entry.setStatus(text)
+				l.setStatus(text)
 			}
 		})
 	})
@@ -843,14 +892,18 @@ func (v *logView) send(key string) {
 // logQSO logs the entry, taking frequency and mode from the line's radio
 // when the entry line has none.
 func (v *logView) logQSO(e app.Entry) {
+	l := v.lineOf(e.Radio)
 	warn := v.st.BandChangeWarning(e) // logged anyway: the radio is already there
 	if _, err := v.st.LogEntry(e); err != nil {
-		v.entry.setStatus(err.Error())
+		l.setStatus(err.Error())
 		return
 	}
-	v.entry.wipe()
+	l.wipe()
+	for _, o := range v.lines {
+		o.refreshInfo() // the next QSO number, and the serial the other line sends
+	}
 	if warn != "" {
-		v.entry.setStatus("Logged, but against the band change rule: " + warn)
+		l.setStatus("Logged, but against the band change rule: " + warn)
 	}
 }
 
@@ -917,6 +970,7 @@ const (
 // setting off it is not there at all.
 func (l *entryLine) showCW(c app.CWSent) {
 	l.cwSeq++
+	l.cwOn = c.Text != ""
 	if !l.v.st.ShowsCW() {
 		l.cw.Hide()
 		return
@@ -959,6 +1013,9 @@ func (l *entryLine) showCW(c app.CWSent) {
 		})
 	}
 }
+
+// cwShown reports whether the CW line shows a message.
+func (l *entryLine) cwShown() bool { return l.cwOn }
 
 // cwFrom is the first character of a CW line of length characters, sent
 // of them keyed, that shows when only fits characters fit: the start is

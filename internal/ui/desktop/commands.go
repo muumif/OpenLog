@@ -158,6 +158,9 @@ func (v *logView) backupLog() {
 // Auto-repeat CQ): F1 every repeat_seconds until stopped, Esc or typing a call.
 func (v *logView) setRepeat(on bool) {
 	v.repeating = on
+	if on {
+		v.repeatLine = v.entry // the CQ goes on there while the other line is worked
+	}
 	if v.repeatItem != nil {
 		v.repeatItem.Checked = on
 		v.u.Window.MainMenu().Refresh()
@@ -174,7 +177,7 @@ func (v *logView) repeatCQ(seq int) {
 	if !v.repeating || seq != v.repeatSeq {
 		return
 	}
-	v.send("1")
+	v.sendFrom(v.repeatLine, "1")
 	secs := max(1, v.u.Manager.Settings().RepeatSeconds)
 	v.u.runAfter(time.Duration(secs)*time.Second, func() {
 		fyne.Do(func() {

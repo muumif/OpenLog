@@ -87,6 +87,12 @@ const (
 	SetupSO2R = "so2r" // radios 1 and 2, an entry line each
 )
 
+// Layouts of the two entry lines (SO2V, SO2R).
+const (
+	LayoutStacked = "stacked" // line 2 below line 1
+	LayoutSide    = "side"    // line 2 beside line 1
+)
+
 // Settings is the complete configuration.
 type Settings struct {
 	DataDir string `json:"data_dir"` // downloaded country files and call database; "" is data/ beside the settings
@@ -108,6 +114,9 @@ type Settings struct {
 		// ListenOther routes the receive audio to the other radio while a
 		// message goes out (SO2R, through the controller).
 		ListenOther bool `json:"listen_other,omitempty"`
+		// Layout places the two entry lines: LayoutStacked (also "") or
+		// LayoutSide.
+		Layout string `json:"layout,omitempty"`
 	} `json:"so2r"`
 	Rotator struct {
 		Type string `json:"type"` // none, pstrotator, gs232

@@ -126,7 +126,7 @@ func (p *worldMapPanel) refresh() {
 	scale := p.v.u.Window.Canvas().Scale()
 	px := image.Pt(int(size.Width*scale), int(size.Height*scale))
 	cfg := p.v.u.Manager.Settings().WorldMap
-	bands := [2]string{p.v.entry.band.Text, p.radio2}
+	bands := [2]string{p.v.lines[0].band.Text, p.radio2}
 	partner := p.partner
 	p.gen++
 	gen := p.gen

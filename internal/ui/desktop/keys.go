@@ -80,6 +80,12 @@ var keyActions = []keyAction{
 	{id: "antenna_long_path", menu: "Radio", label: "Point antenna, long path", keys: keys("Alt+F12")},
 	{id: "rotator_stop", menu: "Radio", label: "Stop rotator", keys: keys("Ctrl+Shift+F12")},
 	{id: "reconnect", menu: "Radio", label: "Reconnect hardware", keys: keys("Ctrl+Alt+R")},
+	// Two entry lines (SO2V, SO2R); with one they do nothing.
+	{id: "line_1", menu: "Radio", label: "Entry line 1", keys: keys("Ctrl+Left"), entry: true, run: func(v *logView) { v.focusLine(1) }},
+	{id: "line_2", menu: "Radio", label: "Entry line 2", keys: keys("Ctrl+Right"), entry: true, run: func(v *logView) { v.focusLine(2) }},
+	{id: "line_other", menu: "Radio", label: "Other entry line", entry: true, also: "\\", run: (*logView).swapLine},
+	{id: "tx_other", menu: "Radio", label: "Transmit on the other radio", keys: keys("Ctrl+\\"), entry: true, run: (*logView).swapTX},
+	{id: "stereo", menu: "Radio", label: "Hear both radios (stereo)", entry: true, also: "`", run: (*logView).toggleStereo},
 
 	{id: "send_f1", menu: "Keyer", label: "Send F1", mac: keys("Cmd+1"), entry: true},
 	{id: "send_f2", menu: "Keyer", label: "Send F2", mac: keys("Cmd+2"), entry: true},
@@ -644,15 +650,20 @@ func (l *entryLine) key(name fyne.KeyName) bool {
 
 // rune handles the entry-line characters with a meaning: Space jumps to
 // the next field, + and = (the plus key) send TU and log, and ; sends
-// Ins on keyboards without an Insert key.
+// Ins on keyboards without an Insert key. With two entry lines \ gives
+// the keyboard to the other line and ` hears both radios.
 func (l *entryLine) rune(r rune) bool {
-	switch r {
-	case ' ':
+	switch {
+	case r == ' ':
 		l.nextField()
-	case '+', '=':
+	case r == '+' || r == '=':
 		l.v.tuAndLog()
-	case ';':
+	case r == ';':
 		l.v.send("INS")
+	case r == '\\' && len(l.v.lines) == 2:
+		l.v.swapLine()
+	case r == '`' && len(l.v.lines) == 2:
+		l.v.toggleStereo()
 	default:
 		return false
 	}
@@ -685,6 +696,7 @@ func keyHelpSections(keys keyMap) []helpSection {
 		{"  Enter / Esc", "  save / cancel the edit"},
 		{"PgUp / PgDn", "scroll the log one page"},
 		{"3525 + Enter", "QSY to 3525 kHz"},
+		{"\\  `", "with two radios: other entry line / hear both"},
 		{"HELP, OP, CW…", "commands typed in the call field (below)"},
 	}}
 	windows := helpSection{title: "Commands and windows (Settings → Keyboard changes the keys)"}
@@ -701,9 +713,9 @@ func keyHelpSections(keys keyMap) []helpSection {
 		}
 	}
 	mac := helpSection{title: "On a Mac", text: "Ctrl is the Control key and Alt the Option key.\n" +
-		"Ctrl+Up / Ctrl+Down are Mission Control's unless turned off in\n" +
-		"System Settings → Keyboard → Keyboard Shortcuts, or moved in\n" +
-		"Settings → Keyboard.\n" +
+		"Ctrl+Up / Ctrl+Down and Ctrl+Left / Ctrl+Right are Mission\n" +
+		"Control's unless turned off in System Settings → Keyboard →\n" +
+		"Keyboard Shortcuts, or moved in Settings → Keyboard.\n" +
 		"F-keys need fn unless \"Use F1, F2, etc. keys as standard\n" +
 		"function keys\" is on (System Settings → Keyboard); F11 may\n" +
 		"show the desktop, so use Ctrl+W. Cmd+N/O new/open log,\n" +

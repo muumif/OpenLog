@@ -128,8 +128,8 @@ func (v *logView) qsoMenu() *fyne.Menu {
 		v.entry.setStatus(map[bool]string{true: "log is read-only", false: "log is writable"}[v.ses.ReadOnly])
 	}
 	return fyne.NewMenu("QSO",
-		v.u.bound("undo_clear", "Undo clear", v.entry.restore),
-		v.u.bound("clear_entry", "Clear entry", v.entry.initialize),
+		v.u.bound("undo_clear", "Undo clear", func() { v.entry.restore() }),
+		v.u.bound("clear_entry", "Clear entry", func() { v.entry.initialize() }),
 		sep(),
 		v.u.bound("edit_last_qso", "Edit last QSO…", v.editLastQSO),
 		v.u.bound("xqso", "Exclude from score (X-QSO)", v.toggleXQSO),
@@ -156,20 +156,31 @@ func (v *logView) radioMenu() *fyne.Menu {
 		v.u.Window.MainMenu().Refresh()
 	}
 	v.runItem = run
-	return fyne.NewMenu("Radio",
+	items := []*fyne.MenuItem{
 		run,
 		sep(),
 		v.u.bound("band_down", "Band down", func() { v.qsyBand(-1) }),
 		v.u.bound("band_up", "Band up", func() { v.qsyBand(1) }),
 		v.u.bound("mode_previous", "Previous mode", func() { v.entry.cycleMode(-1) }),
 		v.u.bound("mode_next", "Next mode", func() { v.entry.cycleMode(1) }),
+	}
+	if len(v.lines) == 2 {
+		items = append(items, sep(),
+			v.u.bound("line_1", "Entry line 1", func() { v.focusLine(1) }),
+			v.u.bound("line_2", "Entry line 2", func() { v.focusLine(2) }),
+			v.u.bound("line_other", "Other entry line", v.swapLine),
+			v.u.bound("tx_other", "Transmit on the other radio", v.swapTX),
+			v.u.bound("stereo", "Hear both radios (stereo)", v.toggleStereo),
+		)
+	}
+	return fyne.NewMenu("Radio", append(items,
 		sep(),
 		v.u.bound("antenna", "Point antenna at station", func() { v.turnAntenna(false) }),
 		v.u.bound("antenna_long_path", "Point antenna, long path", func() { v.turnAntenna(true) }),
 		v.u.bound("rotator_stop", "Stop rotator", v.stopAntenna),
 		sep(),
 		v.u.bound("reconnect", "Reconnect hardware", v.resetInterfaces),
-	)
+	)...)
 }
 
 // keyerMenu is the Keyer menu: sending messages, ESM, the repeating CQ

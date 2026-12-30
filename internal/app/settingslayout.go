@@ -171,7 +171,7 @@ func buildSettingsLayout() []SettingsPage {
 
 	keyerType := "keyer.type"
 	keyer := switched(none,
-		choose(keyerType, "Keyer", "none", "None", "winkeyer", "WinKeyer", "serial", "Serial port (DTR/RTS keying)", "cat", "Through radio 1 (CAT)"),
+		choose(keyerType, "Keyer", "none", "None", "winkeyer", "WinKeyer", "serial", "Serial port (DTR/RTS keying)", "cat", "Through the radio (CAT)"),
 		hide(port("keyer.port"), keyerType, "cat"),
 		number("keyer.wpm", "Speed (WPM)"),
 		hide(choose("keyer.paddle", "Paddle mode", "Iambic A", "Iambic A", "Iambic B", "Iambic B", "Ultimatic", "Ultimatic", "Bug", "Bug"), keyerType, "serial", "cat"),
@@ -237,6 +237,12 @@ func buildSettingsLayout() []SettingsPage {
 					s.Hint = "An entry line for each radio or VFO. SO2V leaves radio 2 unused."
 					return s
 				}(),
+				hide(func() Setting {
+					s := choose("so2r.layout", "Entry lines", config.LayoutStacked, "One above the other",
+						config.LayoutSide, "Side by side")
+					s.Hint = "Side by side needs a wide window: twice the entry line."
+					return s
+				}(), "so2r.setup", "", config.SetupSO1R),
 				hide(Setting{Path: "so2r.listen_other", Label: "Listen to the other radio while transmitting", Kind: SettingCheck,
 					Hint: "Through the SO2R controller."}, "so2r.setup", "", config.SetupSO1R, config.SetupSO2V),
 			}},

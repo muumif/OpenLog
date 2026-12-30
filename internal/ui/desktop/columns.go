@@ -30,11 +30,15 @@ const (
 // logColumns lays out the log and entry line in three groups: Band, Time, Callsign | Snt, Nr, Rcv and the received
 // exchange | Pts and Mult. The contest decides Nr, the reports, Pts and
 // Mult (FIELD_*_VISIBLE, multiplier rules); QSO number, frequency, mode,
-// period and heading are optional log fields.
-func logColumns(ses *app.Session, opt config.Settings) []column {
+// period and heading are optional log fields; with two entry lines
+// (lines) frequency is always shown, each line its radio's.
+func logColumns(ses *app.Session, opt config.Settings, lines int) []column {
 	d := ses.Def
 	visible := func(name string, def bool) bool { return d.Bool("FIELD_"+name+"_VISIBLE", def) }
 	f := opt.LogFields
+	if lines == 2 { // each entry line shows its radio's frequency
+		f.Freq = true
+	}
 	var cols []column
 	add := func(on bool, c column) {
 		if on {

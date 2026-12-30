@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -32,12 +33,15 @@ type logView struct {
 	cols []column // log and entry line columns
 
 	scoreLbl, radioLbl, opLbl, clockLbl *widget.Label
+	radio2Lbl, stereoLbl                *widget.Label   // line 2's radio and the stereo mark, with two entry lines
+	statusLbl                           *widget.Label   // the entry lines' status text, in the status strip
 	bandLbl                             *widget.Label   // the band change rule; nil when the contest has none
 	contestLbl                          *widget.Label   // the contest clock; nil when the contest's times are not known
 	statusBar                           *fyne.Container // status strip, re-laid out when its texts grow
 	modeBtn                             *widget.Button
 
-	entry              *entryLine
+	entry              *entryLine   // the entry line with the keyboard
+	lines              []*entryLine // the entry lines: one, or one per radio (SO2V, SO2R)
 	log                *logTable
 	partner            *partnerLine // what the partner stations are typing
 	partials, nplusone *checkPanel
@@ -56,11 +60,13 @@ type logView struct {
 	recorder           *recorderPanel
 
 	logArea    fyne.CanvasObject // log + entry line, the fixed background
+	logBlock   fyne.CanvasObject // the recent QSOs and entry lines, docked at the bottom left
 	wm         *windowManager    // movable windows above it
 	runItem    *fyne.MenuItem    // Radio → Running (CQ)
 	esmItem    *fyne.MenuItem    // Keyer → Enter sends messages (ESM)
 	repeatItem *fyne.MenuItem    // Keyer → Auto-repeat CQ
 	repeating  bool              // CQ repeat loop running (RPT)
+	repeatLine *entryLine        // the line the CQ repeat loop sends from
 	repeatSeq  int               // invalidates pending repeats when restarted
 	chords     []fyne.Shortcut   // entry chords registered on the canvas
 	bandFreq   map[string]float64
@@ -72,11 +78,16 @@ type logView struct {
 
 func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v := &logView{u: u, ses: ses, st: st, esm: u.Manager.Settings().ESM, pending: map[string]bool{}, bandFreq: map[string]float64{}}
-	v.cols = logColumns(ses, u.Manager.Settings())
+	v.cols = logColumns(ses, u.Manager.Settings(), st.Lines())
 
 	v.scoreLbl = widget.NewLabelWithStyle("Score 0", fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
 	v.scoreLbl.Importance = widget.HighImportance
 	v.radioLbl = widget.NewLabel(noRadio)
+	v.radio2Lbl = widget.NewLabel("")
+	v.stereoLbl = widget.NewLabel("")
+	v.statusLbl = widget.NewLabel("")
+	v.statusLbl.Importance = widget.WarningImportance
+	v.statusLbl.Truncation = fyne.TextTruncateEllipsis
 	v.opLbl = widget.NewLabel("")
 	v.clockLbl = widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
 	if _, ok := ses.BandChangeRule(); ok {
@@ -90,7 +101,14 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.modeBtn.Importance = widget.HighImportance
 	v.updateOperator()
 
-	v.entry = newEntryLine(v)
+	for n := 1; n <= st.Lines(); n++ {
+		v.lines = append(v.lines, newEntryLine(v, n, v.statusLbl))
+	}
+	v.entry = v.lines[0]
+	if st.Lines() == 2 {
+		v.radioLbl.SetText(v.noCAT(1))
+		v.radio2Lbl.SetText(v.noCAT(2))
+	}
 	v.updateModeButton() // the entry line's radio
 	v.log = newLogTable(v, u.Manager.Settings().LogFields.Lines)
 	v.partials = newCheckPanel(v)
@@ -117,7 +135,8 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	// bottom left; the area above it is free for the windows.
 	gap := func(h float32) fyne.CanvasObject { return container.New(&fixedHeight{h}) }
 	logBlock := container.New(layout.NewCustomPaddedLayout(0, 4, 14, 14),
-		container.NewVBox(v.log.content, gap(6), widget.NewSeparator(), v.partner.text, gap(4), v.entry.content))
+		container.NewVBox(v.indented(v.log.content), gap(6), widget.NewSeparator(), v.indented(v.partner.text), gap(4), v.entryLines()))
+	v.logBlock = logBlock
 	v.logArea = container.NewBorder(nil, container.NewHBox(logBlock), nil, nil, layout.NewSpacer())
 	v.wm = newWindowManager(v, v.logArea)
 	// Ids after the title keep layouts saved by earlier versions in place.
@@ -144,7 +163,7 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.wm.byID[winSolar].onOpen = v.solar.refresh
 	v.wm.add(winRecorder, "Recorder", 16, v.recorder.content, rect{0.3, 0.36, side - 0.3, 0.16}, false)
 	v.wm.byID[winRecorder].onOpen = v.recorder.refresh
-	v.statusBar = container.NewBorder(nil, nil, nil, container.NewHBox(v.statusItems()...), v.entry.status)
+	v.statusBar = container.NewBorder(nil, nil, nil, container.NewHBox(v.statusItems()...), v.statusLbl)
 	statusBar := v.statusBar
 	v.content = container.NewBorder(
 		container.NewVBox(container.NewHScroll(v.toolbar()), widget.NewSeparator()),
@@ -165,7 +184,9 @@ func (v *logView) statusItems() []fyne.CanvasObject {
 	if !hasColumn(v.cols, "freq") {
 		add(container.NewHBox(widget.NewLabel("Freq"), fixed(v.entry.freq, 96)))
 	}
-	if !hasColumn(v.cols, "mode") {
+	if !hasColumn(v.cols, "mode") && len(v.lines) == 1 {
+		// With two lines each radio's mode is in its status (Radio 1:
+		// 14025.0 CW); the keys and the call field change it.
 		add(fixed(v.entry.mode, 84))
 	}
 	if p := v.ses.Rules.Periods; p.LengthMin > 0 && p.Auto {
@@ -174,7 +195,12 @@ func (v *logView) statusItems() []fyne.CanvasObject {
 	if v.bandLbl != nil {
 		add(v.bandLbl)
 	}
-	for _, o := range []fyne.CanvasObject{v.radioLbl, v.modeBtn, v.opLbl, v.scoreLbl} {
+	add(v.radioLbl)
+	if len(v.lines) == 2 {
+		add(v.radio2Lbl)
+		items = append(items, v.stereoLbl)
+	}
+	for _, o := range []fyne.CanvasObject{v.modeBtn, v.opLbl, v.scoreLbl} {
 		add(o)
 	}
 	if v.contestLbl != nil {
@@ -242,6 +268,7 @@ func (v *logView) start() {
 	for _, rs := range v.st.RadioStatuses() { // a radio that answered before the view opened
 		v.onRadio(rs)
 	}
+	v.showFocus()
 	v.captureKeys(true)
 	v.refreshAll()
 	v.entry.focusCall()
@@ -271,8 +298,10 @@ func (v *logView) tick() {
 				v.updateContestClock(now)
 				v.recorder.refresh() // the timer
 				if now.Second() == 0 {
-					v.entry.refreshInfo() // time and period columns
-					v.worldMap.refresh()  // the gray line moves
+					for _, l := range v.lines {
+						l.refreshInfo() // time and period columns
+					}
+					v.worldMap.refresh() // the gray line moves
 					if now.Minute()%10 == 0 {
 						v.solar.refresh()
 					}
@@ -337,8 +366,10 @@ func (v *logView) handle(ev app.Event) {
 		}
 	case app.EventCW:
 		if c, ok := ev.Data.(app.CWSent); ok {
-			v.entry.showCW(c)
+			v.showCW(c)
 		}
+	case app.EventFocus:
+		v.showFocus()
 	}
 }
 
@@ -468,9 +499,39 @@ func (v *logView) updateBandChange(now time.Time) {
 // noRadio is the status bar's radio text while no radio answers.
 const noRadio = "Radio 1: no CAT"
 
+// noCAT is line n's radio text in the status strip while it does not
+// answer, with two entry lines.
+func (v *logView) noCAT(n int) string {
+	return v.radioName(n) + ": no CAT, " + v.lineOf(n).mode.Selected
+}
+
+// showMode puts entry line n's mode in its radio's status while the
+// radio has not answered: with two lines it has no mode box.
+func (v *logView) showMode(n int) {
+	lbl := v.radioLbl
+	if n == 2 {
+		lbl = v.radio2Lbl
+	}
+	if lbl != nil && strings.HasPrefix(lbl.Text, v.radioName(n)+": no CAT") {
+		lbl.SetText(v.noCAT(n))
+	}
+}
+
+// onRadio shows a radio's status in the status strip and its entry line.
+// With one entry line, radio 2's status is only shown and drawn on the
+// world map.
 func (v *logView) onRadio(rs app.RadioStatus) {
+	two := len(v.lines) == 2
+	lbl := v.radioLbl
+	if two && rs.Radio == 2 {
+		lbl = v.radio2Lbl
+	}
 	if rs.Lost { // the paired station's: its last frequency stays
-		v.radioLbl.SetText(noRadio)
+		if two {
+			lbl.SetText(v.noCAT(rs.Radio))
+		} else {
+			lbl.SetText(noRadio)
+		}
 		return
 	}
 	tx := ""
@@ -478,20 +539,26 @@ func (v *logView) onRadio(rs app.RadioStatus) {
 		tx = " TX"
 	}
 	khz := rs.State.FreqA / 1000
-	name := strconv.Itoa(rs.Radio)
-	if rs.From != "" {
-		name = rs.From
+	name := "Radio " + strconv.Itoa(rs.Radio)
+	switch {
+	case rs.From != "":
+		name = "Radio " + rs.From
+	case two:
+		name = v.radioName(rs.Radio)
 	}
-	v.radioLbl.SetText(fmt.Sprintf("Radio %s: %.1f %s%s", name, khz, rs.Mode, tx))
+	lbl.SetText(fmt.Sprintf("%s: %.1f %s%s", name, khz, rs.Mode, tx))
 	if rs.Radio == 2 && rs.Band != v.worldMap.radio2 {
 		v.worldMap.radio2 = rs.Band
 		v.later("worldmap", v.worldMap.refresh)
 	}
-	if rs.Radio == v.entry.radio {
-		v.entry.setRadio(khz, rs.Mode)
-		if v.bandmap.setRadioBand(rs.Band) {
-			v.bandmap.refresh()
-		}
+	if rs.Radio != 1 && !two {
+		return
+	}
+	l := v.lineOf(rs.Radio)
+	l.radioBand = rs.Band
+	l.setRadio(khz, rs.Mode)
+	if l == v.entry && v.bandmap.setRadioBand(rs.Band) {
+		v.bandmap.refresh()
 	}
 }
 
