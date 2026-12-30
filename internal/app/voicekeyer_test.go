@@ -53,7 +53,7 @@ func (f *fakeYaesu) run(p transport.Port) {
 				if f.freqB != "" {
 					p.Write([]byte("FB" + f.freqB + ";"))
 				}
-			case cmd == "TX;" || cmd == "FT;":
+			case cmd == "TX;" || cmd == "FT;" || cmd == "VS;":
 			default:
 				if len(cmd) == 5 && cmd[:3] == "MD0" {
 					f.mode = cmd[3:4]

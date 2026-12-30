@@ -22,6 +22,12 @@ func kenwood(name string) Model {
 	return Model{Name: name, New: func() Codec { return NewKenwood(name) }}
 }
 
+// elecraft builds an Elecraft model with the K3/K4 sub receiver: the
+// Kenwood dialect, SB switching the sub receiver.
+func elecraft(name string) Model {
+	return Model{Name: name, New: func() Codec { return NewElecraft(name) }}
+}
+
 // yaesuNew builds a modern Yaesu ASCII model taking 9-digit frequencies
 // (FTDX101, FT-991, FT-710 …); yaesu8 one taking 8 digits (FTDX5000,
 // FTDX3000, FT-2000, FT-950 …). Both default to 4800 baud and RTS on, as the
@@ -50,7 +56,7 @@ var models = []Model{
 	kenwood("Kenwood"), kenwood("Kenwood TS-2000"), kenwood("Kenwood TS-480HX"), kenwood("Kenwood TS-480SAT"),
 	kenwood("Kenwood TS-570S"), kenwood("Kenwood TS-590S"), kenwood("Kenwood TS-850S"), kenwood("Kenwood TS-870S"),
 	kenwood("Kenwood TS-890S"), kenwood("Kenwood TS-990S"),
-	kenwood("Elecraft K2"), kenwood("Elecraft K3"), kenwood("Elecraft K4"), kenwood("Elecraft KX2"), kenwood("Elecraft KX3"),
+	kenwood("Elecraft K2"), elecraft("Elecraft K3"), elecraft("Elecraft K4"), kenwood("Elecraft KX2"), kenwood("Elecraft KX3"),
 	kenwood("FlexRadio"), kenwood("Expert SunSDR2"), kenwood("Expert MB1"), kenwood("ELAD"), kenwood("Thetis"),
 	kenwood("QRP Labs QCX"), kenwood("QRP Labs QMX"), kenwood("LAB599 TX-500"), kenwood("RGO One"),
 	kenwood("TenTec Argonaut V"), kenwood("TenTec Argonaut VI"), kenwood("TenTec Eagle"), kenwood("TenTec Omni VII"), kenwood("TenTec Orion"),

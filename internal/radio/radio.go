@@ -48,23 +48,37 @@ func (m Mode) LogMode() string {
 
 // State is the last known transceiver state.
 type State struct {
-	FreqA, FreqB float64 // Hz
-	Mode         Mode
-	Split        bool
-	TX           bool
-	RIT          bool
-	RITOffset    int // Hz
-	ActiveVFO    int // 0 = A, 1 = B
-	Updated      time.Time
+	FreqA, FreqB float64 // Hz: VFO A and VFO B, whichever is in use
+	Mode         Mode    // of the receiving VFO
+	// Split is transmitting on the other VFO than the receiving one.
+	Split     bool
+	TX        bool
+	RIT       bool
+	RITOffset int // Hz
+	// ActiveVFO is the receiving VFO: 0 = A, 1 = B. An Icom radio does
+	// not tell: it is the VFO last selected from OpenLog (A until then).
+	ActiveVFO int
+	Updated   time.Time
 }
 
-// TXFreq returns the transmit frequency.
-func (s State) TXFreq() float64 {
-	if s.Split {
+// Freq is VFO vfo's frequency (0 = A, 1 = B); a VFO B not known yet is A.
+func (s State) Freq(vfo int) float64 {
+	if vfo == 1 && s.FreqB > 0 {
 		return s.FreqB
 	}
 	return s.FreqA
 }
+
+// TXVFO is the transmitting VFO: 0 = A, 1 = B.
+func (s State) TXVFO() int {
+	if s.Split {
+		return 1 - s.ActiveVFO
+	}
+	return s.ActiveVFO
+}
+
+// TXFreq returns the transmit frequency.
+func (s State) TXFreq() float64 { return s.Freq(s.TXVFO()) }
 
 // Codec encodes commands and decodes replies for one radio family.
 type Codec interface {
@@ -104,6 +118,14 @@ type CWController interface {
 // to it while a message plays.
 type DataModer interface {
 	SetDataMode(sideband Mode, on bool) []byte
+}
+
+// VFOSelector is implemented by codecs that can choose the VFO a radio
+// receives on and the one it transmits on, for SO2V (0 = A, 1 = B). With
+// both, the radio also listens to the other VFO where it can (dual
+// watch, the sub receiver).
+type VFOSelector interface {
+	SelectVFO(rx, tx int, both bool) []byte
 }
 
 // HalfDuplex is implemented by codecs whose link carries one exchange at a
@@ -311,6 +333,23 @@ func (r *Radio) SetDataMode(sideband Mode, on bool) error {
 
 // SetSplit enables or disables split.
 func (r *Radio) SetSplit(on bool) error { return r.send(r.codec.SetSplit(on)) }
+
+// SelectVFO makes VFO rx the receiving one and tx the transmitting one
+// (0 = A, 1 = B), and with both listens to both where the radio can. A
+// codec that is not a VFOSelector stays on VFO A and transmits on B
+// through split; it returns ErrNotSupported for receiving on B.
+func (r *Radio) SelectVFO(rx, tx int, both bool) error {
+	if c, ok := r.codec.(VFOSelector); ok {
+		return r.send(c.SelectVFO(rx, tx, both))
+	}
+	if err := r.SetSplit(tx == 1); err != nil {
+		return err
+	}
+	if rx != 0 {
+		return ErrNotSupported
+	}
+	return nil
+}
 
 // SendCW sends text through the radio's keyer (CAT CW); empty text sends
 // nothing.

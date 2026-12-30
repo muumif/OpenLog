@@ -55,6 +55,7 @@ type Station struct {
 	grids        map[string]gridAnswer // QRZ.com / HamQTH grids by call
 	worldMap     *worldmap.Map         // keeps the drawn earth between redraws
 	radioNow     [2]*RadioStatus       // each entry line's radio's last status, for views opened later
+	vfoModes     [2]radio.Mode         // SO2V: the mode of radio 1's VFO A and B when last received on
 	cw           []CWSent              // the messages on the CW line, keyed or still to go; nil unless tracked
 	cwAt         int                   // index in cw of the message being keyed; len(cw) when all are
 	trackCW      bool                  // the keyer reports its progress and ShowSent is on
@@ -138,7 +139,7 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 	// The radios already use st.SO2R: the controller goes into it.
 	switch {
 	case st.SO2V() && st.Radios[0] != nil:
-		st.SO2R.SetController(vfoSwitch{st.Radios[0]})
+		st.SO2R.SetController(&vfoSwitch{r: st.Radios[0]})
 	case cfg.SO2R.Type == "otrsp":
 		if p, err := openPort(cfg.SO2R.Port); err != nil {
 			warn("SO2R: %v", err)
@@ -844,26 +845,59 @@ func (st *Station) ReleaseSerial(n int) {
 
 // lineStatuses are the statuses of the entry lines that radio i's state s
 // gives, with the frequency on the air (offKHz is its transverter
-// offset): its own line's, and in SO2V radio 1's VFO B as line 2's, each
-// with its VFO's frequency as FreqA and transmitting only on its VFO.
+// offset). A line's state has the frequency it receives on as FreqA (and
+// ActiveVFO 0). In SO2V radio 1 gives two: VFO A as line 1's and VFO B
+// as line 2's, each with its VFO's mode and transmitting only on its VFO.
 func (st *Station) lineStatuses(i int, s radio.State, offKHz float64) []RadioStatus {
 	status := func(n int, s radio.State) RadioStatus {
 		b, _ := band.FromKHz(s.FreqA / 1000)
 		return RadioStatus{Radio: n, State: s, Band: b.Name, Mode: s.Mode.LogMode()}
 	}
 	off := offKHz * 1000
+	plus := func(hz float64) float64 {
+		if hz == 0 {
+			return 0
+		}
+		return hz + off
+	}
 	if i != 0 || !st.SO2V() {
-		s.FreqA += off
+		rx, other := s.FreqA, s.FreqB
+		if s.ActiveVFO == 1 && s.FreqB > 0 {
+			rx, other = s.FreqB, s.FreqA
+		}
+		s.FreqA, s.FreqB, s.ActiveVFO = plus(rx), plus(other), 0
 		return []RadioStatus{status(i+1, s)}
 	}
-	a, b := s, s
-	a.FreqA, a.FreqB, a.Split, a.TX = s.FreqA+off, 0, false, s.TX && !s.Split
-	out := []RadioStatus{status(1, a)}
+	vfo := func(n int) radio.State {
+		v := s
+		v.FreqA, v.FreqB, v.ActiveVFO, v.Split = plus(s.Freq(n)), 0, 0, false
+		v.TX, v.Mode = s.TX && s.TXVFO() == n, st.vfoMode(0, n, s)
+		return v
+	}
+	out := []RadioStatus{status(1, vfo(0))}
 	if s.FreqB > 0 {
-		b.FreqA, b.FreqB, b.Split, b.TX = s.FreqB+off, 0, false, s.TX && s.Split
-		out = append(out, status(2, b))
+		out = append(out, status(2, vfo(1)))
 	}
 	return out
+}
+
+// vfoMode is the mode of radio i's VFO vfo in state s. A radio says the
+// mode of the VFO it receives on only, so in SO2V the other VFO has the
+// mode it had when it was last received on (the radio's until then).
+func (st *Station) vfoMode(i, vfo int, s radio.State) radio.Mode {
+	if i != 0 || !st.SO2V() {
+		return s.Mode
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if vfo == s.ActiveVFO {
+		st.vfoModes[vfo] = s.Mode
+		return s.Mode
+	}
+	if m := st.vfoModes[vfo]; m != "" {
+		return m
+	}
+	return s.Mode
 }
 
 // entryFreq fills in an entry's frequency, and its mode when it has none,

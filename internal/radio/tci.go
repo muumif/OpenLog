@@ -39,6 +39,12 @@ func (t *TCI) SetSplit(on bool) []byte {
 	return []byte(fmt.Sprintf("split_enable:%d,%t;", t.Receiver, on))
 }
 
+// SelectVFO transmits on VFO B with split; VFO A is always heard, and
+// receiving on B (or both) turns on the receiver's second channel.
+func (t *TCI) SelectVFO(rx, tx int, both bool) []byte {
+	return []byte(fmt.Sprintf("split_enable:%d,%t;rx_channel_enable:%d,1,%t;", t.Receiver, tx == 1, t.Receiver, rx == 1 || both))
+}
+
 func (t *TCI) SendCW(text string) []byte {
 	return []byte(fmt.Sprintf("cw_macros:%d,%s;", t.Receiver, strings.ReplaceAll(text, ";", " ")))
 }

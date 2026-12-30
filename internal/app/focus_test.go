@@ -224,8 +224,8 @@ func TestSerialReleased(t *testing.T) {
 }
 
 // TestSO2V checks that in SO2V the second entry line is radio 1's VFO B:
-// its frequency, its tuning and its status, and that transmitting on it
-// is split.
+// its frequency, its tuning and its status, that transmitting on it
+// selects VFO B to transmit, and that the focus selects the VFO heard.
 func TestSO2V(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -242,7 +242,7 @@ func TestSO2V(t *testing.T) {
 	}
 	st := &Station{ctx: ctx}
 	st.Radios[0] = r
-	st.SO2R = so2r.NewState(vfoSwitch{r})
+	st.SO2R = so2r.NewState(&vfoSwitch{r: r})
 	st.Settings.SO2R.Setup = config.SetupSO2V
 	if e := st.entryFreq(Entry{Radio: 2}); e.FreqKHz != 14030 {
 		t.Errorf("line 2 on %.1f kHz, want VFO B's 14030", e.FreqKHz)
@@ -253,13 +253,30 @@ func TestSO2V(t *testing.T) {
 	st.QSY(2, 14035, "")
 	st.transmitOn(2)
 	st.transmitOn(1)
-	if got := waitSent(t, fake, 3); !slices.Equal(got, []string{"FB14035000;", "FT3;", "FT2;"}) {
-		t.Errorf("radio got %q", got)
+	st.FocusLine(2)
+	want := []string{"FB14035000;", "VS0;", "FT3;", "VS0;", "FT2;", "VS1;", "FT2;"}
+	if got := waitSent(t, fake, len(want)); !slices.Equal(got, want) {
+		t.Errorf("radio got %q, want %q", got, want)
 	}
 
 	rs := st.lineStatuses(0, radio.State{FreqA: 14025000, FreqB: 14030000, Split: true, TX: true, Mode: radio.CW}, 0)
 	if len(rs) != 2 || rs[0].Radio != 1 || rs[0].State.TX || rs[1].Radio != 2 || !rs[1].State.TX ||
 		rs[1].State.FreqA != 14030000 || rs[1].Band != "20" || rs[0].State.Split {
+		t.Errorf("statuses %+v", rs)
+	}
+	// Receiving on B and transmitting on it; VFO A keeps the mode it had.
+	rs = st.lineStatuses(0, radio.State{FreqA: 14025000, FreqB: 14030000, ActiveVFO: 1, TX: true, Mode: radio.USB}, 0)
+	if rs[0].Mode != "CW" || rs[1].Mode != "SSB" || rs[0].State.TX || !rs[1].State.TX {
+		t.Errorf("receiving on B: %+v", rs)
+	}
+}
+
+// TestReceivingVFO: with one radio per entry line, the line follows the
+// VFO the radio receives on.
+func TestReceivingVFO(t *testing.T) {
+	st := &Station{}
+	rs := st.lineStatuses(0, radio.State{FreqA: 14025000, FreqB: 14030000, ActiveVFO: 1, Split: true, Mode: radio.CW}, 0)
+	if s := rs[0].State; len(rs) != 1 || s.FreqA != 14030000 || s.FreqB != 14025000 || s.TXFreq() != 14025000 {
 		t.Errorf("statuses %+v", rs)
 	}
 }

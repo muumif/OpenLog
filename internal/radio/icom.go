@@ -20,6 +20,19 @@ type Icom struct {
 
 	mu     sync.Mutex
 	probes [len(icomOptional)]int // polls each optional query went unanswered; <0 = supported
+	// sel is the VFO selected (0 A, 1 B), as last set by SelectVFO: the
+	// radio reads the selected and the unselected VFO, not A and B.
+	sel int
+	// vfoSet is what SelectVFO and SetSplit last sent, nil before the
+	// first SelectVFO: only what changes is sent again, as every CI-V
+	// frame waits for its echo and answer.
+	vfoSet *icomVFOSet
+}
+
+// icomVFOSet is the VFO selection last sent to the radio.
+type icomVFOSet struct {
+	rx          int
+	split, dual bool
 }
 
 // icomOptional are the queries not every CI-V radio implements: the
@@ -84,7 +97,10 @@ func (c *Icom) answered(i int) {
 }
 
 func (c *Icom) SetFreq(vfo int, hz float64) []byte {
-	if vfo == 1 && c.supports(optVFO) {
+	c.mu.Lock()
+	other := vfo != c.sel
+	c.mu.Unlock()
+	if other && c.supports(optVFO) {
 		return c.frame(append([]byte{0x25, 0x01}, BCD(hz)...)...)
 	}
 	return c.frame(append([]byte{0x05}, BCD(hz)...)...)
@@ -131,11 +147,44 @@ func (c *Icom) SetPTT(on bool) []byte {
 // SetSplit turns split off (0F 00) or on (0F 01); 0F 10 and up are the
 // repeater shift, not split.
 func (c *Icom) SetSplit(on bool) []byte {
+	c.mu.Lock()
+	if c.vfoSet != nil {
+		c.vfoSet.split = on
+	}
+	c.mu.Unlock()
 	v := byte(0x00)
 	if on {
 		v = 0x01
 	}
 	return c.frame(0x0F, v)
+}
+
+// SelectVFO selects VFO A or B to receive on (07 00 / 07 01), transmits
+// on the other with split (0F 01) and turns dual watch on or off (07 C1
+// / 07 C0; a radio without it answers NG). The first call sends all
+// three, later ones only what changed.
+func (c *Icom) SelectVFO(rx, tx int, both bool) []byte {
+	rx, tx = min(max(rx, 0), 1), min(max(tx, 0), 1)
+	want := icomVFOSet{rx: rx, split: tx != rx, dual: both}
+	c.mu.Lock()
+	last := c.vfoSet
+	c.sel, c.vfoSet = rx, &want
+	c.mu.Unlock()
+	var out []byte
+	if last == nil || last.rx != want.rx {
+		out = append(out, c.frame(0x07, byte(rx))...)
+	}
+	if last == nil || last.split != want.split {
+		out = append(out, c.SetSplit(want.split)...)
+	}
+	if last == nil || last.dual != want.dual {
+		dw := byte(0xC0)
+		if both {
+			dw = 0xC1
+		}
+		out = append(out, c.frame(0x07, dw)...)
+	}
+	return out
 }
 
 // SendCW uses command 0x17 (up to 30 characters per frame).
@@ -193,10 +242,19 @@ func (c *Icom) Decode(f []byte, s *State) {
 		return
 	}
 	cmd, data := f[4], f[5:len(f)-1]
+	c.mu.Lock()
+	sel := c.sel
+	c.mu.Unlock()
+	s.ActiveVFO = sel
+	// The selected VFO's frequency and the unselected one's.
+	selected, other := &s.FreqA, &s.FreqB
+	if sel == 1 {
+		selected, other = other, selected
+	}
 	switch cmd {
 	case 0x00, 0x03:
 		if len(data) >= 5 {
-			s.FreqA = FromBCD(data[:5])
+			*selected = FromBCD(data[:5])
 		}
 	case 0x01, 0x04:
 		if len(data) >= 1 {
@@ -207,7 +265,7 @@ func (c *Icom) Decode(f []byte, s *State) {
 	case 0x25:
 		if len(data) >= 6 && data[0] == 0x01 {
 			c.answered(optVFO)
-			s.FreqB = FromBCD(data[1:6])
+			*other = FromBCD(data[1:6])
 		}
 	case 0x0F:
 		if len(data) >= 1 {

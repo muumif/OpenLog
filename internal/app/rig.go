@@ -7,12 +7,23 @@ import (
 )
 
 // rig is what an entry line works: a radio and the VFO it listens on.
-// Entry line n (1 or 2) works radio n's VFO A; in SO2V line 2 works radio
-// 1's VFO B.
+// Entry line n (1 or 2) works radio n, on whichever VFO it receives on; in
+// SO2V line 1 works radio 1's VFO A and line 2 its VFO B.
 type rig struct {
 	r   *radio.Radio // nil when the radio is not connected
 	i   int          // the radio's index in Station.Radios and Settings.Radios
-	vfo int          // 0 = A, 1 = B
+	vfo int          // 0 = A, 1 = B, rxVFO the receiving one
+}
+
+// rxVFO is a rig's vfo for the VFO the radio receives on.
+const rxVFO = -1
+
+// vfoIn is the VFO (0 or 1) rg.vfo is in state s.
+func (rg rig) vfoIn(s radio.State) int {
+	if rg.vfo == rxVFO {
+		return s.ActiveVFO
+	}
+	return rg.vfo
 }
 
 // radioIndex is the index in Station.Radios of radio n (1 or 2); 0 and
@@ -27,10 +38,10 @@ func radioIndex(n int) int {
 // rig is the rig of entry line n (1 or 2; 0 is 1).
 func (st *Station) rig(n int) rig {
 	i := radioIndex(n)
-	if i == 1 && st.SO2V() {
-		return rig{r: st.Radios[0], i: 0, vfo: 1}
+	if st.SO2V() {
+		return rig{r: st.Radios[0], i: 0, vfo: i}
 	}
-	return rig{r: st.Radios[i], i: i}
+	return rig{r: st.Radios[i], i: i, vfo: rxVFO}
 }
 
 // offsetKHz is radio i's transverter offset: what is added to the radio's
@@ -46,14 +57,12 @@ func (st *Station) rigNow(n int) (khz float64, mode string, ok bool) {
 		return 0, "", false
 	}
 	s := st.shownState(rg.i, rg.r.State())
-	hz := s.FreqA
-	if rg.vfo == 1 {
-		hz = s.FreqB
-	}
+	vfo := rg.vfoIn(s)
+	hz := s.Freq(vfo)
 	if hz == 0 {
 		return 0, "", false
 	}
-	return hz/1000 + st.offsetKHz(rg.i), s.Mode.LogMode(), true
+	return hz/1000 + st.offsetKHz(rg.i), st.vfoMode(rg.i, vfo, s).LogMode(), true
 }
 
 // QSY tunes radio n (1 or 2) to khz on the air (the radio to khz less its
@@ -64,7 +73,7 @@ func (st *Station) QSY(n int, khz float64, mode string) error {
 	if rg.r == nil {
 		return fmt.Errorf("radio %d: %w", rg.i+1, ErrNoRadio)
 	}
-	if err := rg.r.SetFreq(rg.vfo, (khz-st.offsetKHz(rg.i))*1000); err != nil {
+	if err := rg.r.SetFreq(rg.vfoIn(rg.r.State()), (khz-st.offsetKHz(rg.i))*1000); err != nil {
 		return err
 	}
 	if mode != "" {

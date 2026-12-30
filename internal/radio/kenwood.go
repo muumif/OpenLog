@@ -16,6 +16,16 @@ type Kenwood struct {
 	CWText     string // command prefix for CAT CW: "KY " (Kenwood/Elecraft), "KY" (Yaesu), "" none
 	TXCmd      string // "TX;" or "TX1;"
 	RXCmd      string // "RX;" or "TX0;"
+	// SubRX turns the sub receiver on and off ("SB" on Elecraft K3 and
+	// K4: SB1; and SB0;), "" when there is none to switch.
+	SubRX string
+}
+
+// NewElecraft returns the Kenwood dialect with the K3/K4 sub receiver.
+func NewElecraft(family string) *Kenwood {
+	k := NewKenwood(family)
+	k.SubRX = "SB"
+	return k
 }
 
 // NewKenwood returns the classic Kenwood dialect.
@@ -40,9 +50,10 @@ func (k *Kenwood) Name() string { return k.Family }
 
 func (k *Kenwood) Poll() [][]byte {
 	if k.Yaesu {
-		return [][]byte{[]byte("FA;"), []byte("FB;"), []byte("MD0;"), []byte("TX;"), []byte("FT;")}
+		return [][]byte{[]byte("FA;"), []byte("FB;"), []byte("MD0;"), []byte("TX;"), []byte("VS;"), []byte("FT;")}
 	}
-	return [][]byte{[]byte("IF;"), []byte("FB;")}
+	// IF gives the receiving VFO's frequency; FA and FB both VFOs'.
+	return [][]byte{[]byte("IF;"), []byte("FA;"), []byte("FB;")}
 }
 
 func (k *Kenwood) SetFreq(vfo int, hz float64) []byte {
@@ -116,6 +127,27 @@ func (k *Kenwood) SetSplit(on bool) []byte {
 	return []byte("FR0;FT0;")
 }
 
+// SelectVFO sets the receiving and the transmitting VFO: FR and FT on
+// Kenwood (FR first: it sets both), VS and FT2/FT3 on Yaesu; the sub
+// receiver (SubRX) is on with both.
+func (k *Kenwood) SelectVFO(rx, tx int, both bool) []byte {
+	rx, tx = min(max(rx, 0), 1), min(max(tx, 0), 1)
+	var out string
+	if k.Yaesu {
+		out = fmt.Sprintf("VS%d;FT%d;", rx, 2+tx)
+	} else {
+		out = fmt.Sprintf("FR%d;FT%d;", rx, tx)
+	}
+	if k.SubRX != "" {
+		on := "0;"
+		if both {
+			on = "1;"
+		}
+		out += k.SubRX + on
+	}
+	return []byte(out)
+}
+
 // SendCW sends up to 24 characters per KY command.
 func (k *Kenwood) SendCW(text string) []byte {
 	if k.CWText == "" {
@@ -168,8 +200,16 @@ func (k *Kenwood) Decode(f []byte, s *State) {
 		if k.Yaesu {
 			s.TX = arg != "0"
 		}
+	case "VS":
+		if k.Yaesu && arg != "" {
+			s.ActiveVFO = vfoDigit(arg[0])
+		}
 	case "FT":
-		s.Split = arg == "1"
+		// The transmitting VFO (0 A, 1 B): split when it is not the
+		// receiving one.
+		if arg != "" {
+			s.Split = vfoDigit(arg[0]) != s.ActiveVFO
+		}
 	case "IF":
 		decodeKenwoodIF(arg, s)
 	}
@@ -180,8 +220,13 @@ func decodeKenwoodIF(a string, s *State) {
 	if len(a) < 31 {
 		return
 	}
+	s.ActiveVFO = vfoDigit(a[28])
 	if hz, err := strconv.ParseFloat(a[0:11], 64); err == nil {
-		s.FreqA = hz
+		if s.ActiveVFO == 1 {
+			s.FreqB = hz
+		} else {
+			s.FreqA = hz
+		}
 	}
 	if off, err := strconv.Atoi(strings.TrimLeft(a[16:21], "+")); err == nil {
 		s.RITOffset = off
@@ -191,6 +236,13 @@ func decodeKenwoodIF(a string, s *State) {
 	if m, ok := kenwoodModes.mode(string(a[27])); ok {
 		s.Mode = m
 	}
-	s.ActiveVFO = int(a[28] - '0')
 	s.Split = a[30] == '1'
+}
+
+// vfoDigit is a VFO digit as 0 (A, also memory and anything else) or 1 (B).
+func vfoDigit(c byte) int {
+	if c == '1' {
+		return 1
+	}
+	return 0
 }

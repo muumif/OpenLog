@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"sync"
 	"time"
 
 	"github.com/muumif/openlog/internal/config"
@@ -159,13 +161,43 @@ func (st *Station) listenBack(gen int) {
 	st.publishFocus()
 }
 
-// vfoSwitch is the SO2V "controller": radio 1 transmits on VFO A, or on
-// VFO B through split. The receive audio is the radio's own (dual
-// watch), so SetRX does nothing.
-type vfoSwitch struct{ r *radio.Radio }
+// vfoSwitch is the SO2V "controller": radio 1's VFO A is radio 1 and
+// its VFO B radio 2. It selects the VFO that transmits and the one
+// received on, and stereo listens to both (dual watch, the sub
+// receiver) where the radio can. A radio that cannot select the VFO it
+// receives on stays on A and transmits on B with split.
+type vfoSwitch struct {
+	r  *radio.Radio
+	mu sync.Mutex
+	// rx and tx are the VFOs (0 A, 1 B), both is stereo.
+	rx, tx int
+	both   bool
+}
 
-func (v vfoSwitch) SetTX(n int) error             { return v.r.SetSplit(n == 2) }
-func (v vfoSwitch) SetRX(so2r.RXMode) error       { return nil }
-func (v vfoSwitch) SetAux(radio, value int) error { return nil }
-func (v vfoSwitch) Name() string                  { return "VFO A/B" }
-func (v vfoSwitch) Close() error                  { return nil } // the radio closes itself
+func (v *vfoSwitch) SetTX(n int) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.tx = radioIndex(n)
+	return v.selectLocked()
+}
+
+func (v *vfoSwitch) SetRX(m so2r.RXMode) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.rx, v.both = 0, m == so2r.Stereo1 || m == so2r.Stereo2
+	if m == so2r.RX2 || m == so2r.Stereo2 {
+		v.rx = 1
+	}
+	return v.selectLocked()
+}
+
+func (v *vfoSwitch) selectLocked() error {
+	if err := v.r.SelectVFO(v.rx, v.tx, v.both); err != nil && !errors.Is(err, radio.ErrNotSupported) {
+		return err
+	}
+	return nil
+}
+
+func (v *vfoSwitch) SetAux(radio, value int) error { return nil }
+func (v *vfoSwitch) Name() string                  { return "VFO A/B" }
+func (v *vfoSwitch) Close() error                  { return nil } // the radio closes itself
