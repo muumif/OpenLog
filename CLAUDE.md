@@ -27,6 +27,12 @@ Update in the same change:
 - `docs/NETWORK.md` when a message kind or sync rule changes.
 - `README.md` is for operators (install and run); developer material goes
   in `CONTRIBUTING.md`.
+- The project website (`../Website`, repository muumif/openlog_web)
+  shows `docs/FEATURES.md` as it is and puts in sections of README.md,
+  RADIOS.md, NETWORK.md, CONTEST-FORMAT.md and CONTEST-FILES.md by their
+  heading
+  (`<!-- include: … -->` in `Website/src/content`): renaming one of those
+  headings breaks the site's build, so change the include too.
 
 ## Working rules
 

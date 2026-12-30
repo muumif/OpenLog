@@ -177,3 +177,22 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "OpenLog ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" $pre
+
+  website:
+    name: Rebuild the website
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      # The website (muumif/openlog_web) shows the newest release's
+      # downloads and notes. WEBSITE_TOKEN is a fine-grained token with
+      # Contents: read and write on that repository; without it the site
+      # catches up on its daily rebuild.
+      - name: Ask the website to rebuild
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No WEBSITE_TOKEN secret: the website picks up this release on its daily rebuild."
+            exit 0
+          fi
+          gh api repos/muumif/openlog_web/dispatches -f event_type=openlog-release

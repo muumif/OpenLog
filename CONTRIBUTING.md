@@ -139,7 +139,12 @@ To have a version tested before its release, set `version.Number` to
 the suffix for the release, which the testers' update check then offers.
 The release notes are the commits since the previous release, grouped by
 their prefix (`feat:`, `docs:`, `fix:`, anything else under "Other
-changes"); `./scripts/release-notes.sh v2.3.0` previews them.
+changes"); `./scripts/release-notes.sh v2.3.0` previews them. After
+publishing, the workflow asks the website
+([muumif/openlog_web](https://github.com/muumif/openlog_web)) to rebuild,
+so its download buttons and release notes show the new version; that
+needs the `WEBSITE_TOKEN` secret, a fine-grained token with Contents
+read and write on openlog_web.
 
 ## Conventions
 
