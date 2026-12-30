@@ -128,10 +128,12 @@ func (c *Icom) SetPTT(on bool) []byte {
 	return c.frame(0x1C, 0x00, v)
 }
 
+// SetSplit turns split off (0F 00) or on (0F 01); 0F 10 and up are the
+// repeater shift, not split.
 func (c *Icom) SetSplit(on bool) []byte {
-	v := byte(0x10)
+	v := byte(0x00)
 	if on {
-		v = 0x11
+		v = 0x01
 	}
 	return c.frame(0x0F, v)
 }
