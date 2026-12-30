@@ -20,28 +20,38 @@ type DB struct {
 	rows map[string][]string
 }
 
-// LoadDB reads a prefill database.
-func LoadDB(path string) (*DB, error) {
+// eachLine calls fn with every line of the file at path that is not
+// blank or a # comment, trimmed and without a byte order mark: the
+// prefill, guess and warning files are all written so.
+func eachLine(path string, fn func(line string)) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
-	db := &DB{rows: map[string][]string{}}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1024*1024), 1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(strings.TrimPrefix(sc.Text(), "\ufeff"))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+		if line != "" && !strings.HasPrefix(line, "#") {
+			fn(line)
 		}
-		call, rest, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		db.rows[strings.ToUpper(strings.TrimSpace(call))] = strings.Split(rest, ";")
 	}
-	return db, sc.Err()
+	return sc.Err()
+}
+
+// LoadDB reads a prefill database.
+func LoadDB(path string) (*DB, error) {
+	db := &DB{rows: map[string][]string{}}
+	err := eachLine(path, func(line string) {
+		if call, rest, ok := strings.Cut(line, "="); ok {
+			db.rows[strings.ToUpper(strings.TrimSpace(call))] = strings.Split(rest, ";")
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return db, nil
 }
 
 // Len returns the number of calls.
@@ -97,26 +107,19 @@ func LoadGuess(spec, dir string) (*Guess, error) {
 		return nil, err
 	}
 	g := &Guess{Field: strings.ToUpper(p[0]), DXCC: re, Default: p[2]}
-	f, err := os.Open(filepath.Join(dir, p[3]))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(sc.Text(), "\ufeff"))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
+	err = eachLine(filepath.Join(dir, p[3]), func(line string) {
 		i := strings.LastIndexByte(line, '=')
 		if i <= 0 {
-			continue
+			return
 		}
 		if r, err := contest.CompilePattern(line[:i]); err == nil {
 			g.rules = append(g.rules, guessRule{re: r, value: line[i+1:]})
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
-	return g, sc.Err()
+	return g, nil
 }
 
 // Apply returns the guessed value for call when its DXCC matches.
@@ -145,32 +148,22 @@ type Warning struct {
 
 // LoadWarnings reads a *_warning.txt file.
 func LoadWarnings(path string) ([]Warning, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
 	var out []Warning
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(sc.Text(), "\ufeff"))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
+	err := eachLine(path, func(line string) {
 		p := strings.SplitN(line, ";", 3)
 		if len(p) != 3 {
-			continue
+			return
 		}
 		lo, hi, _ := strings.Cut(p[1], "-")
 		w := Warning{Message: p[2]}
 		w.From, _ = strconv.ParseFloat(lo, 64)
 		w.To, _ = strconv.ParseFloat(hi, 64)
-		if w.Mode, err = contest.CompilePattern(p[0]); err != nil {
-			continue
+		var err error
+		if w.Mode, err = contest.CompilePattern(p[0]); err == nil {
+			out = append(out, w)
 		}
-		out = append(out, w)
-	}
-	return out, sc.Err()
+	})
+	return out, err
 }
 
 // Check returns the warning message for a mode/frequency, if any.

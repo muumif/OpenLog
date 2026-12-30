@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestOldDataDir checks that the old default data folder ("data", a
@@ -44,5 +45,21 @@ func TestNetworkSettingsMigrate(t *testing.T) {
 		if s.Network.LastServer != tc.want || s.Network.StationID != "RUN" {
 			t.Errorf("%s: last server %q station %q", tc.file, s.Network.LastServer, s.Network.StationID)
 		}
+	}
+}
+
+// TestDue checks when an auto backup and a live score post are due.
+func TestDue(t *testing.T) {
+	last := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	b := AutoBackup{Enabled: true, IntervalMin: 10}
+	if b.Due(last.Add(9*time.Minute), last) || !b.Due(last.Add(10*time.Minute), last) {
+		t.Error("backup not due exactly after its interval")
+	}
+	if (AutoBackup{IntervalMin: 10}).Due(last.Add(time.Hour), last) {
+		t.Error("a backup that is off is due")
+	}
+	l := LiveScore{Enabled: true, IntervalMin: 5}
+	if !l.Due(last, time.Time{}) || l.Due(last.Add(4*time.Minute), last) {
+		t.Error("live score: the first post not due at once, or a later one early")
 	}
 }

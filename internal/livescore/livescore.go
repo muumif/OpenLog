@@ -130,8 +130,10 @@ func splitKey(k string) (string, string) {
 	return b, m
 }
 
-// Post sends the report as a form field "xml" to endpoint.
+// Post sends the report as a form field "xml" to endpoint ("" is
+// DefaultURL).
 func Post(ctx context.Context, endpoint string, r Report) error {
+	endpoint = cmp.Or(endpoint, DefaultURL)
 	body, err := xml.Marshal(r)
 	if err != nil {
 		return err

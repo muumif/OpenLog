@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -107,8 +106,8 @@ func (m *Manager) Join(ctx context.Context, addr, password string) error {
 	c.Close() // the station's link connects again and stays connected
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.data == nil {
-		return fmt.Errorf("%w: %v", ErrNoData, m.dataErr)
+	if err := m.noDataLocked(); err != nil {
+		return err
 	}
 	path := MirrorPath(m.logDirLocked(), *w.Server)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

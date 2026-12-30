@@ -396,11 +396,20 @@ func (u *UI) showAbout() {
 }
 
 func (u *UI) openURL(link string) {
-	if l, err := url.Parse(link); err == nil && link != "" {
-		if err := u.App.OpenURL(l); err != nil {
-			u.showError(err)
-		}
+	if err := OpenURL(u.App, link); err != nil {
+		u.showError(err)
 	}
+}
+
+// OpenURL opens a web page or a file:// folder with the system's browser
+// or file manager; an empty or malformed link opens nothing. The server
+// window opens its links with it too.
+func OpenURL(a fyne.App, link string) error {
+	l, err := url.Parse(link)
+	if err != nil || link == "" {
+		return nil
+	}
+	return a.OpenURL(l)
 }
 
 func (u *UI) openConfigFolder() {

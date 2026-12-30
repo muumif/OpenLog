@@ -1090,7 +1090,7 @@ func (s *Server) housekeeping(ctx context.Context) {
 				continue
 			}
 			s.clusters.refresh(now)
-			if cfg.AutoBackup.Enabled && now.Sub(lastBackup) >= time.Duration(cfg.AutoBackup.IntervalMin)*time.Minute {
+			if cfg.AutoBackup.Due(now, lastBackup) {
 				dir := cfg.AutoBackup.Dir
 				if dir == "" {
 					dir = filepath.Dir(cfg.Log)
@@ -1104,13 +1104,9 @@ func (s *Server) housekeeping(ctx context.Context) {
 				}
 				lastBackup = now
 			}
-			if cfg.LiveScore.Enabled && now.Sub(lastScore) >= time.Duration(cfg.LiveScore.IntervalMin)*time.Minute {
-				url := cfg.LiveScore.URL
-				if url == "" {
-					url = livescore.DefaultURL
-				}
+			if cfg.LiveScore.Due(now, lastScore) {
 				rep := ses.LiveScore(now)
-				if err := livescore.Post(ctx, url, rep); err != nil {
+				if err := livescore.Post(ctx, cfg.LiveScore.URL, rep); err != nil {
 					s.Events.Publish(EventWarning, "live score: "+err.Error())
 				}
 				lastScore = now

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/fsutil"
 	"github.com/muumif/openlog/internal/network"
 	"github.com/muumif/openlog/internal/secret"
@@ -43,20 +44,12 @@ type Config struct {
 	HideSpotModes []string `json:"hide_spot_modes,omitempty"`
 	// RadioFrom pairs stations: each key is a station with no radio of its
 	// own that follows the frequency and mode of the station it maps to.
-	RadioFrom map[string]string `json:"radio_from,omitempty"`
-	LiveScore struct {
-		Enabled     bool   `json:"enabled"`
-		URL         string `json:"url"`
-		IntervalMin int    `json:"interval_min"`
-	} `json:"livescore"`
-	AutoBackup struct {
-		Enabled     bool   `json:"enabled"`
-		IntervalMin int    `json:"interval_min"`
-		Dir         string `json:"dir"`
-	} `json:"auto_backup"`
-	AdminAddr string `json:"admin_addr"` // web admin page (headless server)
-	DataDir   string `json:"data_dir"`   // reference data; "" is data/ beside the config
-	LogDir    string `json:"log_dir"`    // where new logs go; "" is Documents/OpenLog Server
+	RadioFrom  map[string]string `json:"radio_from,omitempty"`
+	LiveScore  config.LiveScore  `json:"livescore"`
+	AutoBackup config.AutoBackup `json:"auto_backup"`
+	AdminAddr  string            `json:"admin_addr"` // web admin page (headless server)
+	DataDir    string            `json:"data_dir"`   // reference data; "" is data/ beside the config
+	LogDir     string            `json:"log_dir"`    // where new logs go; "" is Documents/OpenLog Server
 	// CheckUpdates asks GitHub at start whether a newer OpenLog is out.
 	CheckUpdates bool `json:"check_updates"`
 }

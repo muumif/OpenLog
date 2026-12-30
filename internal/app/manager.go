@@ -126,10 +126,16 @@ func (m *Manager) Settings() config.Settings {
 func (m *Manager) Data() (*Data, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.data == nil {
-		return nil, fmt.Errorf("%w: %v", ErrNoData, m.dataErr)
+	return m.data, m.noDataLocked()
+}
+
+// noDataLocked is ErrNoData with the reason, while the reference data
+// is not loaded; nil once it is.
+func (m *Manager) noDataLocked() error {
+	if m.data != nil {
+		return nil
 	}
-	return m.data, nil
+	return fmt.Errorf("%w: %v", ErrNoData, m.dataErr)
 }
 
 // Current returns the open session and station, or nils.
@@ -199,8 +205,8 @@ func CopyLog(path, dst string) error {
 func (m *Manager) Open(path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.data == nil {
-		return fmt.Errorf("%w: %v", ErrNoData, m.dataErr)
+	if err := m.noDataLocked(); err != nil {
+		return err
 	}
 	if _, err := os.Stat(path); err != nil {
 		return err
@@ -221,8 +227,8 @@ func (m *Manager) Open(path string) error {
 func (m *Manager) Create(path, contestID string, st scoring.Station) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.data == nil {
-		return fmt.Errorf("%w: %v", ErrNoData, m.dataErr)
+	if err := m.noDataLocked(); err != nil {
+		return err
 	}
 	if path == "" {
 		path = m.defaultLogPathLocked(contestID)

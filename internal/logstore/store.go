@@ -444,6 +444,21 @@ values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 const insertCalc = `insert into qsodatacalc (idqso,points,mult1,mult2,mult3,dxcc,cqzone,ituzone,invalidqso,doubleqso,multkey)
 values (?,?,?,?,?,?,?,?,?,?,?)`
 
+// insertCalcs writes the calc rows of qsos.
+func insertCalcs(tx *sql.Tx, qsos []*qso.QSO) error {
+	st, err := tx.Prepare(insertCalc)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	for _, q := range qsos {
+		if err := execCalc(st, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func execCalc(st *sql.Stmt, q *qso.QSO) error {
 	c := q.Calc
 	_, err := st.Exec(q.ID, int(c.Points), c.Mults[0], c.Mults[1], c.Mults[2], c.DXCC, c.CQZone, c.ITUZone,
@@ -458,17 +473,7 @@ func (s *Store) SaveCalc(qsos []*qso.QSO) error {
 		if _, err := tx.Exec("delete from qsodatacalc"); err != nil {
 			return err
 		}
-		st, err := tx.Prepare(insertCalc)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		for _, q := range qsos {
-			if err := execCalc(st, q); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertCalcs(tx, qsos)
 	})
 }
 
@@ -483,17 +488,7 @@ func (s *Store) UpdateCalc(qsos []*qso.QSO) error {
 		if err := deleteIDs(tx, "qsodatacalc", ids); err != nil {
 			return err
 		}
-		st, err := tx.Prepare(insertCalc)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		for _, q := range qsos {
-			if err := execCalc(st, q); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertCalcs(tx, qsos)
 	})
 }
 

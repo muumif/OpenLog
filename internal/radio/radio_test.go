@@ -236,6 +236,10 @@ func TestIcomBCD(t *testing.T) {
 	if !bytes.Equal(b, []byte{0x00, 0x53, 0x02, 0x14, 0x00}) || FromBCD(b) != 14025300 {
 		t.Errorf("% x", b)
 	}
+	// The older Yaesu CAT: 10 Hz units, highest digits first.
+	if y := bigBCD(14025300); !bytes.Equal(y, []byte{0x01, 0x40, 0x25, 0x30}) || fromBigBCD(y) != 14025300 {
+		t.Errorf("big-endian % x", y)
+	}
 	c := NewIcom("IC-7300", 0x94)
 	var s State
 	c.Decode(append([]byte{0xFE, 0xFE, 0xE0, 0x94, 0x03}, append(b, 0xFD)...), &s)

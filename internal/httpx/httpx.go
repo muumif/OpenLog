@@ -1,5 +1,6 @@
 // Package httpx holds the HTTP requests OpenLog's online services
-// (reference data, solar data, callsign lookup, live score) share.
+// (reference data, solar data, callsign lookup, live score) share, and
+// Cache, the cached feed the solar data and contest calendar are.
 package httpx
 
 import (

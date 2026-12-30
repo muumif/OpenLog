@@ -63,3 +63,15 @@ func TestPartners(t *testing.T) {
 		}
 	}
 }
+
+// TestChatText checks the chat lines the station and server windows show.
+func TestChatText(t *testing.T) {
+	at := time.Date(2026, 12, 28, 10, 15, 30, 0, time.FixedZone("CET", 3600))
+	got := ChatText([]ChatMsg{{Time: at, From: "RUN1", Text: "QRV 20m"}, {Time: at, From: "MULT", To: "RUN1", Text: "ok"}})
+	if want := "09:15 RUN1: QRV 20m\n09:15 MULT→RUN1: ok"; got != want {
+		t.Errorf("chat text %q, want %q", got, want)
+	}
+	if ChatText(nil) != "" {
+		t.Error("no messages gave text")
+	}
+}

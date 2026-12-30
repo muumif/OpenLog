@@ -2,14 +2,12 @@ package solar
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"fmt"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
-	"github.com/muumif/openlog/internal/fsutil"
 	"github.com/muumif/openlog/internal/httpx"
 )
 
@@ -36,13 +34,9 @@ type Feed struct {
 	UserAgent string
 	CachePath string // the last answer; "" keeps it in memory only
 
-	mu      sync.Mutex
-	loaded  bool
-	report  Report
-	fetched time.Time // when report was fetched
-	tried   time.Time // last fetch attempt
-	err     error     // of the last attempt
-	now     func() time.Time
+	once  sync.Once
+	cache httpx.Cache[Report]
+	now   func() time.Time
 }
 
 // Status is the reading on hand: OK when there is one, Fetched when it
@@ -59,65 +53,12 @@ type Status struct {
 // older than MaxAge (not more often than every RetryAfter after a
 // failure).
 func (f *Feed) Get(ctx context.Context) Status {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	now := f.clock()
-	f.loadLocked()
-	stale := f.fetched.IsZero() || now.Sub(f.fetched) >= MaxAge
-	if stale && (f.err == nil || now.Sub(f.tried) >= RetryAfter) {
-		f.tried = now
-		f.err = f.fetchLocked(ctx, now)
-	}
-	return Status{Report: f.report, OK: !f.fetched.IsZero(), Fetched: f.fetched, Err: f.err}
-}
-
-func (f *Feed) clock() time.Time {
-	if f.now != nil {
-		return f.now()
-	}
-	return time.Now()
-}
-
-// loadLocked reads the saved answer once; its file time is when it was
-// fetched.
-func (f *Feed) loadLocked() {
-	if f.loaded || f.CachePath == "" {
-		return
-	}
-	f.loaded = true
-	data, err := os.ReadFile(f.CachePath)
-	if err != nil {
-		return
-	}
-	r, err := Parse(bytes.NewReader(data))
-	if st, serr := os.Stat(f.CachePath); err == nil && serr == nil {
-		f.report, f.fetched = r, st.ModTime()
-	}
-}
-
-func (f *Feed) fetchLocked(ctx context.Context, now time.Time) error {
-	url := f.URL
-	if url == "" {
-		url = URL
-	}
-	data, err := httpx.Request{Client: f.Client, UserAgent: f.UserAgent, Limit: maxBody}.Get(ctx, url)
-	if err != nil {
-		return fmt.Errorf("solar data: %w", err)
-	}
-	r, err := Parse(bytes.NewReader(data))
-	if err != nil {
-		return err
-	}
-	f.report, f.fetched = r, now
-	f.save(data, now)
-	return nil
-}
-
-// save writes the answer to CachePath, dated when it was fetched; a
-// failure only loses it for the next start.
-func (f *Feed) save(data []byte, at time.Time) {
-	if f.CachePath == "" {
-		return
-	}
-	fsutil.WriteFileAt(f.CachePath, data, 0o644, at)
+	f.once.Do(func() {
+		f.cache = httpx.Cache[Report]{Name: "solar data", URL: cmp.Or(f.URL, URL),
+			Request:   httpx.Request{Client: f.Client, UserAgent: f.UserAgent, Limit: maxBody},
+			CachePath: f.CachePath, MaxAge: MaxAge, RetryAfter: RetryAfter, Now: f.now,
+			Parse: func(data []byte, _ time.Time) (Report, error) { return Parse(bytes.NewReader(data)) }}
+	})
+	r, fetched, err := f.cache.Get(ctx)
+	return Status{Report: r, OK: !fetched.IsZero(), Fetched: fetched, Err: err}
 }

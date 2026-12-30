@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/muumif/openlog/internal/fsutil"
 )
@@ -130,17 +131,9 @@ type Settings struct {
 		User     string `json:"user"`
 		Password string `json:"password,omitempty"` // kept in the system keychain (secrets.go), never written here
 	} `json:"lookup"`
-	LiveScore struct {
-		Enabled     bool   `json:"enabled"`
-		URL         string `json:"url"`
-		IntervalMin int    `json:"interval_min"`
-	} `json:"livescore"`
-	AutoBackup struct {
-		Enabled     bool   `json:"enabled"`
-		IntervalMin int    `json:"interval_min"`
-		Dir         string `json:"dir"`
-	} `json:"auto_backup"`
-	DVK struct {
+	LiveScore  LiveScore  `json:"livescore"`
+	AutoBackup AutoBackup `json:"auto_backup"`
+	DVK        struct {
 		Dir    string `json:"dir"`    // folder with F1.wav ... F12.wav
 		Player string `json:"player"` // external player command, e.g. "afplay" or "aplay"
 	} `json:"dvk"`
@@ -295,4 +288,30 @@ func migrateNetwork(b []byte, s *Settings) {
 	if old.Network.Mode == "client" && old.Network.Addr != "" {
 		s.Network.LastServer = old.Network.Addr
 	}
+}
+
+// LiveScore posts the score to a live score board every IntervalMin
+// minutes; a station's settings and the server's config both have it.
+type LiveScore struct {
+	Enabled     bool   `json:"enabled"`
+	URL         string `json:"url"` // "" is livescore.DefaultURL
+	IntervalMin int    `json:"interval_min"`
+}
+
+// Due reports whether a post is due at now, the last one made at last.
+func (l LiveScore) Due(now, last time.Time) bool { return l.Enabled && due(now, last, l.IntervalMin) }
+
+// AutoBackup copies the log into Dir every IntervalMin minutes; a
+// station's settings and the server's config both have it.
+type AutoBackup struct {
+	Enabled     bool   `json:"enabled"`
+	IntervalMin int    `json:"interval_min"`
+	Dir         string `json:"dir"` // "" is the log's folder
+}
+
+// Due reports whether a backup is due at now, the last one made at last.
+func (b AutoBackup) Due(now, last time.Time) bool { return b.Enabled && due(now, last, b.IntervalMin) }
+
+func due(now, last time.Time, intervalMin int) bool {
+	return now.Sub(last) >= time.Duration(intervalMin)*time.Minute
 }

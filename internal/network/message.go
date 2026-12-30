@@ -11,6 +11,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/muumif/openlog/internal/qso"
@@ -155,6 +156,23 @@ type ChatMsg struct {
 	From string    `json:"from"`
 	To   string    `json:"to,omitempty"` // "" is everyone
 	Text string    `json:"text"`
+}
+
+// ChatText is the chat as the station's Network window and the server
+// window show it, a line a message: "15:04 SM5A→K1ZZ: text".
+func ChatText(msgs []ChatMsg) string {
+	var b strings.Builder
+	for i, m := range msgs {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(m.Time.UTC().Format("15:04") + " " + m.From)
+		if m.To != "" {
+			b.WriteString("→" + m.To)
+		}
+		b.WriteString(": " + m.Text)
+	}
+	return b.String()
 }
 
 // StationInfo is what a station reports about itself, shown in the

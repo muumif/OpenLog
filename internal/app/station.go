@@ -382,7 +382,7 @@ func (st *Station) housekeeping(cfg config.Settings) {
 			return
 		case now := <-tick.C:
 			st.BandMap.Refresh(now.UTC())
-			if cfg.AutoBackup.Enabled && now.Sub(lastBackup) >= time.Duration(cfg.AutoBackup.IntervalMin)*time.Minute {
+			if cfg.AutoBackup.Due(now, lastBackup) {
 				dir := cfg.AutoBackup.Dir
 				if dir == "" {
 					dir = filepath.Dir(st.Session.Store.Path())
@@ -392,13 +392,9 @@ func (st *Station) housekeeping(cfg config.Settings) {
 				}
 				lastBackup = now
 			}
-			if st.Net == nil && cfg.LiveScore.Enabled && now.Sub(lastScore) >= time.Duration(cfg.LiveScore.IntervalMin)*time.Minute {
-				url := cfg.LiveScore.URL
-				if url == "" {
-					url = livescore.DefaultURL
-				}
+			if st.Net == nil && cfg.LiveScore.Due(now, lastScore) {
 				rep := st.Session.LiveScore(now)
-				if err := livescore.Post(st.ctx, url, rep); err != nil {
+				if err := livescore.Post(st.ctx, cfg.LiveScore.URL, rep); err != nil {
 					st.Session.Events.Publish(EventWarning, "live score: "+err.Error())
 				}
 				lastScore = now

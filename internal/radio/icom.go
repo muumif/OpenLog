@@ -83,32 +83,6 @@ func (c *Icom) answered(i int) {
 	c.mu.Unlock()
 }
 
-// BCD encodes hz as 5 little-endian BCD bytes.
-func BCD(hz float64) []byte {
-	n := int64(hz)
-	out := make([]byte, 5)
-	for i := 0; i < 5; i++ {
-		lo := n % 10
-		n /= 10
-		hi := n % 10
-		n /= 10
-		out[i] = byte(hi<<4 | lo)
-	}
-	return out
-}
-
-// FromBCD decodes little-endian BCD bytes.
-func FromBCD(b []byte) float64 {
-	var n, mul int64 = 0, 1
-	for _, x := range b {
-		n += int64(x&0x0F) * mul
-		mul *= 10
-		n += int64(x>>4) * mul
-		mul *= 10
-	}
-	return float64(n)
-}
-
 func (c *Icom) SetFreq(vfo int, hz float64) []byte {
 	if vfo == 1 && c.supports(optVFO) {
 		return c.frame(append([]byte{0x25, 0x01}, BCD(hz)...)...)

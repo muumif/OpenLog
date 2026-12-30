@@ -101,7 +101,7 @@ below, where the CLI shares it and tests reach it without a window.
 | `internal/server` | network server engine: master log, journal (`.journal.jsonl`, seq/rev), stations, clusters, chat, serial numbers |
 | `internal/config`, `internal/secret` | `settings.json`; passwords in the system credential store |
 | `internal/version`, `internal/update` | `version.Number`; the update check against GitHub's latest release |
-| `internal/httpx`, `internal/fsutil` | HTTP with timeout, status check and size limit; atomic file writes |
+| `internal/httpx`, `internal/fsutil` | HTTP with timeout, status check and size limit, and the cached feed (`Cache`) solar data and the contest calendar use; atomic file writes |
 | `internal/ui/desktop` | Fyne UI: chooser, log view (`logview.go`), movable windows (`windows.go`), columns, entry line, call-field commands, menus (`menu.go`), keys (`keys.go`), dialogs, settings |
 | `internal/ui/serverweb`, `internal/ui/serverdesktop` | the server's web admin page and window; both only present `internal/server` |
 | `internal/ui/icon` | app icon drawn in code (window and `scripts/mkicon`); `docs/openlog-icon.png` is its 512-pixel render for the README (`go run ./scripts/mkicon -size 512 docs/openlog-icon.png`) |

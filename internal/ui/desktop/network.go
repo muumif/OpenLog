@@ -350,15 +350,7 @@ func (p *networkPanel) refresh() {
 		})
 		p.conflicts.Add(container.NewBorder(nil, nil, nil, again, msg))
 	}
-	var cb strings.Builder
-	for _, m := range nl.Chat() {
-		to := ""
-		if m.To != "" {
-			to = "→" + m.To
-		}
-		fmt.Fprintf(&cb, "%s %s%s: %s\n", m.Time.UTC().Format("15:04"), m.From, to, m.Text)
-	}
-	p.chat.SetText(strings.TrimRight(cb.String(), "\n"))
+	p.chat.SetText(network.ChatText(nl.Chat()))
 	p.chatBox.Refresh()
 	p.chatBox.ScrollToBottom()
 }

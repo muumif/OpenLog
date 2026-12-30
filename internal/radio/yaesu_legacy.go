@@ -11,20 +11,6 @@ func (y *YaesuLegacy) Name() string { return y.Family }
 // Poll reads frequency and mode (opcode 0x03 returns 5 bytes: 4 BCD freq + mode).
 func (y *YaesuLegacy) Poll() [][]byte { return [][]byte{{0, 0, 0, 0, 0x03}} }
 
-// bigBCD encodes 10 Hz units as 4 big-endian BCD bytes.
-func bigBCD(hz float64) []byte {
-	n := int64(hz / 10)
-	out := make([]byte, 4)
-	for i := 3; i >= 0; i-- {
-		lo := n % 10
-		n /= 10
-		hi := n % 10
-		n /= 10
-		out[i] = byte(hi<<4 | lo)
-	}
-	return out
-}
-
 func (y *YaesuLegacy) SetFreq(vfo int, hz float64) []byte {
 	if vfo != 0 {
 		return nil
@@ -74,11 +60,7 @@ func (y *YaesuLegacy) Decode(f []byte, s *State) {
 	if len(f) != 5 {
 		return
 	}
-	var n int64
-	for _, b := range f[:4] {
-		n = n*100 + int64(b>>4)*10 + int64(b&0x0F)
-	}
-	s.FreqA = float64(n * 10)
+	s.FreqA = fromBigBCD(f[:4])
 	if m, ok := yaesuLegacyModes.mode(f[4]); ok {
 		s.Mode = m
 	}

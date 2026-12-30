@@ -8,7 +8,6 @@ package serverdesktop
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -653,15 +652,7 @@ func (u *UI) refresh() {
 	setText(u.stations, strings.TrimRight(b.String(), "\n"))
 	u.refreshPairs()
 
-	var cb strings.Builder
-	for _, m := range u.srv.Chat() {
-		to := ""
-		if m.To != "" {
-			to = "→" + m.To
-		}
-		fmt.Fprintf(&cb, "%s %s%s: %s\n", m.Time.UTC().Format("15:04"), m.From, to, m.Text)
-	}
-	if setText(u.chat, strings.TrimRight(cb.String(), "\n")) {
+	if setText(u.chat, network.ChatText(u.srv.Chat())) {
 		u.chatBox.Refresh()
 		u.chatBox.ScrollToBottom()
 	}
@@ -724,9 +715,7 @@ func (u *UI) showUpdateResult(res update.Result, err error) {
 }
 
 func (u *UI) openURL(link string) {
-	if l, err := url.Parse(link); err == nil && link != "" {
-		if err := u.App.OpenURL(l); err != nil {
-			u.showError(err)
-		}
+	if err := desktop.OpenURL(u.App, link); err != nil {
+		u.showError(err)
 	}
 }
