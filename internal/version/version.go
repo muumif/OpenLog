@@ -7,4 +7,4 @@ package version
 // Bump it as CLAUDE.md describes ("Versioning") in the change that
 // warrants it; a release is the tag v<Number>. A suffix (2.5.0-alpha1)
 // marks a test build of the version to come.
-const Number = "2.5.0-alpha4"
+const Number = "2.5.0-alpha5"
