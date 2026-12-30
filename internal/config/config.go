@@ -136,6 +136,9 @@ type Settings struct {
 	DVK        struct {
 		Dir    string `json:"dir"`    // folder with F1.wav ... F12.wav
 		Player string `json:"player"` // external player command, e.g. "afplay" or "aplay"
+		// DataMode switches radio 1 to data mode (USB-D) while a message
+		// plays, for radios that take the computer's audio only there.
+		DataMode bool `json:"data_mode"`
 	} `json:"dvk"`
 	// Recorder records the radio's audio and the microphone (Recorder
 	// window); each QSO is tagged with its place in the recording.

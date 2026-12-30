@@ -3,6 +3,7 @@ package radio
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -333,5 +334,42 @@ func TestSharedModeCodes(t *testing.T) {
 	}
 	if c, ok := kenwoodModes.code(RTTYR); !ok || c != "9" {
 		t.Errorf("RTTY-R encodes as %q", c)
+	}
+}
+
+// TestDataMode checks the commands that put a sideband in data mode and
+// back: Icom's 06 + 1A 06, Yaesu's DATA-L/DATA-U modes, Kenwood's DA.
+func TestDataMode(t *testing.T) {
+	icom := NewIcom("IC-7600", 0x7A)
+	for _, tc := range []struct {
+		codec    DataModer
+		sideband Mode
+		on       bool
+		want     string
+	}{
+		{icom, USB, true, "fe fe 7a e0 06 01 fd fe fe 7a e0 1a 06 01 01 fd"},
+		{icom, LSB, true, "fe fe 7a e0 06 00 fd fe fe 7a e0 1a 06 01 01 fd"},
+		{icom, USB, false, "fe fe 7a e0 06 01 fd fe fe 7a e0 1a 06 00 00 fd"},
+		{NewYaesuCAT8("FTDX5000"), USB, true, "MD0C;"},
+		{NewYaesuCAT8("FTDX5000"), LSB, true, "MD08;"},
+		{NewYaesuCAT8("FTDX5000"), USB, false, "MD02;"},
+		{NewKenwood("TS-590"), USB, true, "MD2;DA1;"},
+		{NewKenwood("TS-590"), LSB, false, "MD1;DA0;"},
+	} {
+		b := tc.codec.SetDataMode(tc.sideband, tc.on)
+		got := string(b)
+		if _, ok := tc.codec.(*Icom); ok {
+			got = fmt.Sprintf("% x", b)
+		}
+		if got != tc.want {
+			t.Errorf("%T %s data %v: %q, want %q", tc.codec, tc.sideband, tc.on, got, tc.want)
+		}
+	}
+	if icom.SetDataMode(CW, true) != nil || NewYaesuCAT("FT-991").SetDataMode(AM, true) != nil {
+		t.Error("data mode for a mode that is not a sideband")
+	}
+	r := New(&YaesuLegacy{Family: "FT-817"}, nil, 0)
+	if err := r.SetDataMode(USB, true); !errors.Is(err, ErrNotSupported) {
+		t.Errorf("FT-817 data mode: %v, want ErrNotSupported", err)
 	}
 }

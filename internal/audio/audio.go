@@ -30,10 +30,13 @@ func DefaultPlayer() string {
 type DVK struct {
 	Dir    string
 	Player string // command; "%s" is replaced by the file, else the file is appended
-	PTT    func(on bool) error
+	// PTT keys the transmitter before a message and unkeys it after; a
+	// message started while another plays keeps it keyed between them.
+	PTT func(on bool) error
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
+	plays  int // counts Play calls; only the latest one unkeys
 }
 
 // ErrNoMessage is returned when the message file does not exist.
@@ -56,9 +59,13 @@ func (d *DVK) Play(key string) error {
 	if err != nil {
 		return err
 	}
-	d.Stop()
 	ctx, cancel := context.WithCancel(context.Background())
 	d.mu.Lock()
+	if d.cancel != nil {
+		d.cancel() // the message playing: its end must not unkey this one
+	}
+	d.plays++
+	play := d.plays
 	d.cancel = cancel
 	d.mu.Unlock()
 	cmd := command(ctx, d.Player, path)
@@ -66,18 +73,29 @@ func (d *DVK) Play(key string) error {
 		d.PTT(true)
 	}
 	if err := cmd.Start(); err != nil {
-		if d.PTT != nil {
-			d.PTT(false)
-		}
+		d.finished(play, cancel)
 		return err
 	}
 	go func() {
 		cmd.Wait()
-		if d.PTT != nil {
-			d.PTT(false)
-		}
+		d.finished(play, cancel)
 	}()
 	return nil
+}
+
+// finished ends playback number play: it unkeys, unless a newer message
+// has started meanwhile.
+func (d *DVK) finished(play int, cancel context.CancelFunc) {
+	cancel()
+	d.mu.Lock()
+	latest := play == d.plays
+	if latest {
+		d.cancel = nil
+	}
+	d.mu.Unlock()
+	if latest && d.PTT != nil {
+		d.PTT(false)
+	}
 }
 
 // Stop aborts playback (Esc).

@@ -75,6 +75,27 @@ func (k *Kenwood) SetMode(m Mode) []byte {
 	return nil
 }
 
+// SetDataMode uses Yaesu's DATA-L/DATA-U modes (MD08/MD0C) and the
+// plain sideband back; Kenwood's DA command turns data mode on and off
+// on the sideband selected.
+func (k *Kenwood) SetDataMode(sideband Mode, on bool) []byte {
+	if sideband != LSB && sideband != USB {
+		return nil
+	}
+	if k.Yaesu {
+		m := sideband
+		if on {
+			m = map[Mode]Mode{LSB: DataR, USB: Data}[sideband]
+		}
+		return k.SetMode(m)
+	}
+	md := k.SetMode(sideband)
+	if on {
+		return append(md, "DA1;"...)
+	}
+	return append(md, "DA0;"...)
+}
+
 func (k *Kenwood) SetPTT(on bool) []byte {
 	if on {
 		return []byte(k.TXCmd)

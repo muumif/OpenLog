@@ -229,6 +229,8 @@ func buildSettingsLayout() []SettingsPage {
 				folder("dvk.dir", "Messages folder", "F1.wav … F12.wav, played for the function keys. Empty: no voice keyer."),
 				{Path: "dvk.player", Label: "Player command", Kind: SettingText,
 					Hint: "Plays a message; %s is the file. Empty: the system's own player."},
+				{Path: "dvk.data_mode", Label: "Switch the radio to data mode while a message plays", Kind: SettingCheck,
+					Hint: "For radios that send the computer's audio only in data mode (USB-D), such as the IC-7600."},
 			}},
 		}},
 		{Title: "Recorder", Sections: []SettingsSection{

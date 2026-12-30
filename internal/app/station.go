@@ -58,8 +58,12 @@ type Station struct {
 	cw           []CWSent              // the messages on the CW line, keyed or still to go; nil unless tracked
 	cwAt         int                   // index in cw of the message being keyed; len(cw) when all are
 	trackCW      bool                  // the keyer reports its progress and ShowSent is on
-	ctx          context.Context
-	cancel       context.CancelFunc
+	// voiceSideband is the sideband radio 1 was on before the voice keyer
+	// switched it to data mode for a message; "" when it did not.
+	voiceSideband radio.Mode
+	voiceMu       sync.Mutex // one voice PTT change at a time
+	ctx           context.Context
+	cancel        context.CancelFunc
 }
 
 // RadioStatus is published as a "radio" event.
@@ -148,12 +152,8 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 		st.Lookup = &lookup.Cache{Service: &lookup.HamQTH{User: cfg.Lookup.User, Password: cfg.Lookup.Password}, Store: answers}
 	}
 	if cfg.DVK.Dir != "" {
-		st.DVK = &audio.DVK{Dir: cfg.DVK.Dir, Player: cfg.DVK.Player, PTT: func(on bool) error {
-			if r := st.Radios[0]; r != nil {
-				return r.SetPTT(on)
-			}
-			return nil
-		}}
+		dataMode := cfg.DVK.DataMode
+		st.DVK = &audio.DVK{Dir: cfg.DVK.Dir, Player: cfg.DVK.Player, PTT: func(on bool) error { return st.voicePTT(on, dataMode) }}
 	}
 	st.Recorder = newRecorder(s, cfg)
 	if cfg.Recorder.AutoStart {
@@ -292,6 +292,7 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 		for s := range states {
 			s.FreqA += rc.TransverterOffsetKHz * 1000
 			b, _ := band.FromKHz(s.FreqA / 1000)
+			s = st.shownState(i, s)
 			rs := RadioStatus{Radio: i + 1, State: s, Band: b.Name, Mode: s.Mode.LogMode()}
 			st.mu.Lock()
 			st.radioNow[i] = &rs
@@ -672,6 +673,59 @@ func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
 	return st.Session.Log(st.entryFreq(e))
 }
 
+// voicePTT keys radio 1 for a voice message (on) and unkeys it after.
+// With dataMode an LSB or USB radio is first switched to that sideband's
+// data mode (USB-D), where radios such as the IC-7600 take the computer's
+// audio, and back to the sideband after the message.
+func (st *Station) voicePTT(on, dataMode bool) error {
+	r := st.Radios[0]
+	if r == nil {
+		return nil
+	}
+	st.voiceMu.Lock()
+	defer st.voiceMu.Unlock()
+	st.mu.Lock()
+	sb := st.voiceSideband
+	st.mu.Unlock()
+	if !on {
+		err := r.SetPTT(false)
+		if sb != "" {
+			if derr := r.SetDataMode(sb, false); derr != nil {
+				st.Session.Events.Publish(EventWarning, "voice keyer: back to "+string(sb)+": "+derr.Error())
+			}
+			st.setVoiceSideband("")
+		}
+		return err
+	}
+	if m := r.State().Mode; dataMode && sb == "" && (m == radio.LSB || m == radio.USB) {
+		if err := r.SetDataMode(m, true); err != nil {
+			st.Session.Events.Publish(EventWarning, "voice keyer: data mode: "+err.Error())
+		} else {
+			st.setVoiceSideband(m)
+		}
+	}
+	return r.SetPTT(true)
+}
+
+func (st *Station) setVoiceSideband(m radio.Mode) {
+	st.mu.Lock()
+	st.voiceSideband = m
+	st.mu.Unlock()
+}
+
+// shownState is radio i's state as the log takes it: while the voice
+// keyer has radio 1 in data mode for a message, still the sideband it was
+// on, so a QSO logged meanwhile is SSB.
+func (st *Station) shownState(i int, s radio.State) radio.State {
+	st.mu.Lock()
+	sb := st.voiceSideband
+	st.mu.Unlock()
+	if i == 0 && sb != "" && (s.Mode == radio.Data || s.Mode == radio.DataR) {
+		s.Mode = sb
+	}
+	return s
+}
+
 // SerialFor is Session.SerialFor with the frequency LogEntry would take.
 func (st *Station) SerialFor(e Entry) *SentSerial { return st.Session.SerialFor(st.entryFreq(e)) }
 
@@ -680,7 +734,7 @@ func (st *Station) SerialFor(e Entry) *SentSerial { return st.Session.SerialFor(
 func (st *Station) entryFreq(e Entry) Entry {
 	if e.FreqKHz == 0 {
 		if rd := st.Radios[0]; rd != nil {
-			s := rd.State()
+			s := st.shownState(0, rd.State())
 			e.FreqKHz = s.FreqA / 1000
 			if e.Mode == "" {
 				e.Mode = s.Mode.LogMode()

@@ -97,6 +97,15 @@ type CWController interface {
 	StopCW() []byte
 }
 
+// DataModer is implemented by codecs that can switch a sideband (LSB or
+// USB) to its data mode and back: LSB-D/USB-D on Icom, DATA-L/DATA-U on
+// Yaesu. Radios such as the IC-7600 take their transmit audio from the
+// computer's USB sound card only in data mode, so the voice keyer switches
+// to it while a message plays.
+type DataModer interface {
+	SetDataMode(sideband Mode, on bool) []byte
+}
+
 // HalfDuplex is implemented by codecs whose link carries one exchange at a
 // time (Icom CI-V): the radio echoes each command, then answers it, and a
 // command sent meanwhile collides and is dropped. Radio sends such a codec
@@ -289,6 +298,16 @@ func (r *Radio) SetMode(m Mode) error { return r.send(r.codec.SetMode(m)) }
 
 // SetPTT keys or unkeys the transmitter.
 func (r *Radio) SetPTT(on bool) error { return r.send(r.codec.SetPTT(on)) }
+
+// SetDataMode switches sideband (LSB or USB) to its data mode, or back
+// to the plain sideband; ErrNotSupported when the codec is not a
+// DataModer or sideband is not LSB or USB.
+func (r *Radio) SetDataMode(sideband Mode, on bool) error {
+	if c, ok := r.codec.(DataModer); ok {
+		return r.send(c.SetDataMode(sideband, on))
+	}
+	return ErrNotSupported
+}
 
 // SetSplit enables or disables split.
 func (r *Radio) SetSplit(on bool) error { return r.send(r.codec.SetSplit(on)) }

@@ -50,6 +50,11 @@ A single radio may lack some of them.
   them are sent the FT-817/857/897 commands, so the others in that row are
   the least certain to work.
 - **PTT through CAT** is used by the voice keyer.
+- **Data mode for the voice keyer** (Settings → CW and voice): Icom
+  radios switch to USB-D or LSB-D and modern Yaesu radios to DATA-U or
+  DATA-L while a message plays, then back. The Kenwood row is sent
+  Kenwood's `DA` command, which not every radio in it has. Older Yaesu
+  and TCI radios don't switch.
 - **Split** is only read: OpenLog doesn't switch it on or off.
 - **Yaesu, modern:** the default is 4800 baud with RTS on, as the radios
   leave the factory. If the radio's CAT rate was changed, set the same

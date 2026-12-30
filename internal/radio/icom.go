@@ -106,6 +106,20 @@ func (c *Icom) SetMode(m Mode) []byte {
 	return c.frame(0x06, code)
 }
 
+// SetDataMode selects the sideband (06) and turns its data mode on or
+// off (1A 06: data mode 1 with filter 1, or off).
+func (c *Icom) SetDataMode(sideband Mode, on bool) []byte {
+	if sideband != LSB && sideband != USB {
+		return nil
+	}
+	code, _ := icomModes.code(sideband)
+	data := []byte{0x1A, 0x06, 0x00, 0x00}
+	if on {
+		data[2], data[3] = 0x01, 0x01
+	}
+	return append(c.frame(0x06, code), c.frame(data...)...)
+}
+
 func (c *Icom) SetPTT(on bool) []byte {
 	v := byte(0)
 	if on {

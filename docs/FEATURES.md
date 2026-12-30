@@ -75,7 +75,9 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
   the entry line drops its start (WinKeyer, including microHAM's
   WinKey port, and serial DTR/RTS keying; not CAT). On by default, off
   in the keyer settings.
-- **Voice keyer** (WAV files per key).
+- **Voice keyer** (WAV files per key), keying PTT through CAT. It can
+  switch the radio to data mode (USB-D) while a message plays, for radios
+  such as the IC-7600 that send the computer's audio only there.
 - **Contest recorder** (Recorder window): records the radio's audio and
   the microphone (each its own channel) to MP3 at a chosen bitrate, with
   the disk space an hour takes shown; Start, Stop and the time recorded;
