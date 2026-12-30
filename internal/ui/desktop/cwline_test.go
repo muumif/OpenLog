@@ -133,3 +133,26 @@ func TestCWLine(t *testing.T) {
 		}
 	}
 }
+
+// TestSteadyRow checks the info and CW rows keep the height of an empty
+// line whatever they hold (the real fonts measure an empty RichText taller
+// than monospace text), and that a hidden row takes no space.
+func TestSteadyRow(t *testing.T) {
+	test.NewTempApp(t)
+	empty := widget.NewRichText().MinSize().Height
+	r := widget.NewRichText()
+	row := steady(r)
+	mono := widget.RichTextStyleInline
+	mono.TextStyle = fyne.TextStyle{Monospace: true}
+	for _, segs := range [][]widget.RichTextSegment{nil, {&widget.TextSegment{Text: "Estonia (ES) EU", Style: mono}}} {
+		r.Segments = segs
+		r.Refresh()
+		if h := row.MinSize().Height; h < empty {
+			t.Errorf("%d segments: height %v, below an empty line's %v", len(segs), h, empty)
+		}
+	}
+	r.Hide()
+	if s := row.MinSize(); s != (fyne.Size{}) {
+		t.Errorf("hidden row: %v", s)
+	}
+}

@@ -200,6 +200,7 @@ type entryLine struct {
 	curPeriod                                     int
 	info                                          *widget.RichText
 	cw                                            *widget.RichText // the CW being sent (showCW)
+	cwRow                                         *fyne.Container  // cw in its steadyRow, hidden with it
 	cwSeq                                         int              // increments per CW line change, for hiding a finished one
 	cwOn                                          bool             // the CW line shows a message
 	status                                        *widget.Label
@@ -317,10 +318,11 @@ func newEntryLine(v *logView, n int, status *widget.Label) *entryLine {
 	l.info = widget.NewRichText()
 	l.cw = widget.NewRichText()
 	l.cw.Truncation = fyne.TextTruncateClip // as wide as the entry line, never wider (showCW)
+	l.cwRow = steady(l.cw)
 	l.showCW(app.CWSent{})
 	l.row = canvas.NewRectangle(color.Transparent)
 	l.row.CornerRadius = 3
-	l.content = container.NewVBox(container.NewStack(l.row, container.New(columnLayout{v.cols}, cells...)), l.cw, l.info)
+	l.content = container.NewVBox(container.NewStack(l.row, container.New(columnLayout{v.cols}, cells...)), l.cwRow, steady(l.info))
 	if v.st.Lines() == 2 && v.st.Settings.SO2R.Layout != config.LayoutSide {
 		l.content = container.New(compactRows(), l.content.(*fyne.Container).Objects...)
 	}
@@ -981,9 +983,11 @@ func (l *entryLine) showCW(c app.CWSent) {
 	l.cwOn = c.Text != ""
 	if !l.v.st.ShowsCW() {
 		l.cw.Hide()
+		l.cwRow.Hide()
 		return
 	}
 	l.cw.Show()
+	l.cwRow.Show()
 	if c.Text == "" {
 		l.cw.Segments = []widget.RichTextSegment{&widget.TextSegment{Text: " ", Style: widget.RichTextStyleInline}}
 		l.cw.Refresh()
@@ -1033,6 +1037,37 @@ func cwFrom(length, sent, fits int) int {
 		return 0
 	}
 	return min(length-fits, sent)
+}
+
+// steadyRow keeps a one-line RichText at the height of an empty one. With
+// the real fonts an empty RichText, measured in the regular font, is taller
+// than one holding monospace text, so without it the entry line and the
+// log above it would move as the info and CW lines fill and empty.
+type steadyRow struct{ empty *widget.RichText }
+
+// steady wraps o in a steadyRow.
+func steady(o fyne.CanvasObject) *fyne.Container {
+	return container.New(steadyRow{widget.NewRichText()}, o)
+}
+
+func (s steadyRow) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var m fyne.Size
+	for _, o := range objs {
+		if o.Visible() {
+			m = m.Max(o.MinSize())
+		}
+	}
+	if m.Width > 0 || m.Height > 0 {
+		m.Height = max(m.Height, s.empty.MinSize().Height)
+	}
+	return m
+}
+
+func (steadyRow) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		o.Move(fyne.Position{})
+		o.Resize(size)
+	}
 }
 
 // showInfo puts a plain message in the info line below the entry line.
