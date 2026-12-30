@@ -134,3 +134,23 @@ func TestRunningByRadio(t *testing.T) {
 		t.Errorf("after switching both: radio 1 %v, radio 2 %v", st.Running(1), st.Running(2))
 	}
 }
+
+// TestTransverterOffset checks that the log takes a radio's frequency
+// with its transverter offset, and that QSY tunes the radio to the
+// frequency less it.
+func TestTransverterOffset(t *testing.T) {
+	st, fakes := twoRadios(t)
+	st.Settings.Radios[0].TransverterOffsetKHz = 130000 // 14.2 MHz IF for 144.2
+	if e := st.entryFreq(Entry{Radio: 1}); e.FreqKHz != 144200 {
+		t.Errorf("logged on %.1f kHz, want 144200", e.FreqKHz)
+	}
+	if e := st.entryFreq(Entry{Radio: 2}); e.FreqKHz != 7010 {
+		t.Errorf("radio 2 has no offset, yet logged on %.1f kHz", e.FreqKHz)
+	}
+	if err := st.QSY(1, 144250, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitSent(t, fakes[0], 1); !slices.Equal(got, []string{"FA14250000;"}) {
+		t.Errorf("radio 1 got %q, want the IF", got)
+	}
+}

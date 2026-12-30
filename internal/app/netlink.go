@@ -610,10 +610,9 @@ func (nl *NetLink) Partners() []PartnerCall {
 func (nl *NetLink) sendInfo(c *network.Conn) {
 	in := network.StationInfo{ID: nl.hello.Station, Operator: nl.s.Operator(), Running: nl.st.Running(1)}
 	if r := nl.st.Radios[0]; r != nil {
-		rs := r.State()
-		in.TX, in.Mode = rs.TX, rs.Mode.LogMode()
-		if rs.FreqA > 0 { // 0 until the radio answers
-			in.FreqHz = network.HzOf(rs.FreqA/1000 + nl.st.Settings.Radios[0].TransverterOffsetKHz)
+		in.TX = r.State().TX
+		if khz, mode, ok := nl.st.rigNow(1); ok { // not until the radio answers
+			in.FreqHz, in.Mode = network.HzOf(khz), mode
 		}
 	} else if rs := nl.st.followed(); rs != nil {
 		in.FreqHz, in.Mode = int64(rs.State.FreqA), rs.Mode

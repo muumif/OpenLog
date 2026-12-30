@@ -29,8 +29,13 @@ func (st *Station) rig(n int) rig {
 	return rig{r: st.Radios[i], i: i}
 }
 
-// rigNow is the frequency and mode the log takes from entry line n's rig;
-// ok is false without a radio.
+// offsetKHz is radio i's transverter offset: what is added to the radio's
+// frequency for the frequency on the air.
+func (st *Station) offsetKHz(i int) float64 { return st.Settings.Radios[i].TransverterOffsetKHz }
+
+// rigNow is the frequency on the air (the transverter offset added) and
+// the mode the log takes from entry line n's rig; ok is false without a
+// radio or before it has said its frequency.
 func (st *Station) rigNow(n int) (khz float64, mode string, ok bool) {
 	rg := st.rig(n)
 	if rg.r == nil {
@@ -41,17 +46,21 @@ func (st *Station) rigNow(n int) (khz float64, mode string, ok bool) {
 	if rg.vfo == 1 {
 		hz = s.FreqB
 	}
-	return hz / 1000, s.Mode.LogMode(), true
+	if hz == 0 {
+		return 0, "", false
+	}
+	return hz/1000 + st.offsetKHz(rg.i), s.Mode.LogMode(), true
 }
 
-// QSY tunes radio n (1 or 2) to khz and, when mode is set, switches to
-// that mode (a radio that cannot is left in its mode).
+// QSY tunes radio n (1 or 2) to khz on the air (the radio to khz less its
+// transverter offset) and, when mode is set, switches to that mode (a
+// radio that cannot is left in its mode).
 func (st *Station) QSY(n int, khz float64, mode string) error {
 	rg := st.rig(n)
 	if rg.r == nil {
 		return fmt.Errorf("radio %d: %w", rg.i+1, ErrNoRadio)
 	}
-	if err := rg.r.SetFreq(rg.vfo, khz*1000); err != nil {
+	if err := rg.r.SetFreq(rg.vfo, (khz-st.offsetKHz(rg.i))*1000); err != nil {
 		return err
 	}
 	if mode != "" {
