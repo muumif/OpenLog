@@ -29,8 +29,10 @@
   Ctrl+Tab for run / S&P …) and call-field commands
   ([COMMANDS.md](COMMANDS.md)); the keyboard help has a search box.
   A mistyped command, or another logger's (`OPON`), gets "Did you mean …?".
-- **Esc** closes the open dialog or menu, like its Cancel button; **Enter**
-  in a dialog's text field saves or sends, like its Save, Send or OK button.
+- A dialog opens with the cursor in its text field, after the text already
+  there, so you type straight away. **Esc** closes the open dialog or menu,
+  like its Cancel button; **Enter** in a dialog's text field saves or
+  sends, like its Save, Send or OK button.
 - **Edit and delete QSOs** in the entry line or an edit window; undo a
   wiped entry; X-QSOs; rescore; lock the log read-only.
 - **Notes on QSOs:** Alt+N adds a note to the QSO selected in the log (or

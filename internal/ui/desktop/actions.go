@@ -75,7 +75,6 @@ func (v *logView) noteDialog(q *qso.QSO) {
 		v.entry.setStatus(fmt.Sprintf("QSO %d with %s: %s", q.ID, q.Call, map[bool]string{true: "note removed", false: "note saved"}[edit.Note == ""]))
 		v.entry.focusCall()
 	})
-	v.u.Window.Canvas().Focus(e)
 }
 
 // toggleXQSO excludes or re-includes the last QSO (Ctrl+X).
@@ -97,7 +96,6 @@ func (v *logView) gotoQSODialog() {
 		}
 		v.editQSO(q)
 	})
-	v.u.Window.Canvas().Focus(e)
 }
 
 // gotoLastQSO scrolls the log to the newest QSO (Ctrl+Q).
@@ -227,7 +225,7 @@ func (v *logView) gabDialog() {
 			v.u.showError(err)
 		}
 	})
-	v.u.Window.Canvas().Focus(text)
+	focusField(v.u.Window.Canvas(), text) // the message; the station is optional
 }
 
 // speedDialog sets the CW speed (Alt+V).
@@ -323,5 +321,4 @@ func (v *logView) editMessage(key string) {
 		}
 		v.entry.focusCall()
 	})
-	v.u.Window.Canvas().Focus(text)
 }

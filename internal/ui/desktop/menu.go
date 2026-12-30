@@ -284,7 +284,7 @@ func (v *logView) viewMenu() *fyne.Menu {
 	}
 	chat := item("Network chat", shortcut(fyne.KeyI, alt), func() {
 		v.wm.show(winNetwork)
-		v.u.Window.Canvas().Focus(v.network.talk)
+		focusField(v.u.Window.Canvas(), v.network.talk)
 	})
 	saveLayout := fyne.NewMenuItem("Save window layout", func() {
 		if err := v.wm.save(); err != nil {

@@ -1,6 +1,10 @@
 package desktop
 
 import (
+	"runtime"
+	"strings"
+	"unicode/utf8"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -24,8 +28,8 @@ type closable interface {
 	SetOnClosed(func())
 }
 
-// showDialog shows d over w; Esc dismisses it like its Cancel or Close
-// button.
+// showDialog shows d over w with the cursor in its first text field;
+// Esc dismisses it like its Cancel or Close button.
 func showDialog(d closable, w fyne.Window) {
 	c := w.Canvas()
 	below := c.Overlays().Top()
@@ -36,6 +40,61 @@ func showDialog(d closable, w fyne.Window) {
 	}
 	escClosers[top] = d.Dismiss
 	d.SetOnClosed(func() { delete(escClosers, top) })
+	focusFirstField(c)
+}
+
+// focusFirstField puts the cursor in the first text field of the dialog
+// just shown on c, so the operator types without clicking it first. A
+// dialog without one is left with nothing focused, its buttons unarmed.
+func focusFirstField(c fyne.Canvas) {
+	if c.Focused() != nil {
+		return
+	}
+	var first fyne.Focusable
+	for range 1000 { // FocusNext goes round the dialog's inputs and back to the first
+		c.FocusNext()
+		f := c.Focused()
+		if f == nil || f == first {
+			break
+		}
+		if first == nil {
+			first = f
+		}
+		if e := textField(f); e != nil && !e.Disabled() {
+			focusField(c, f)
+			return
+		}
+	}
+	c.Unfocus()
+}
+
+// textField is the text input f is, or nil.
+func textField(f fyne.Focusable) *widget.Entry {
+	switch e := f.(type) {
+	case *fieldEntry:
+		return &e.Entry
+	case *widget.Entry:
+		return e
+	case *widget.SelectEntry:
+		return &e.Entry
+	}
+	return nil
+}
+
+// focusField focuses f with the cursor after its text, where typing
+// carries on. On macOS a field focused by an Option shortcut (Alt+N)
+// drops the accent that shortcut's dead key would put on the first
+// letter typed.
+func focusField(c fyne.Canvas, f fyne.Focusable) {
+	if e := textField(f); e != nil {
+		lines := strings.Split(e.Text, "\n")
+		e.CursorRow, e.CursorColumn = len(lines)-1, utf8.RuneCountInString(lines[len(lines)-1])
+		e.Refresh()
+	}
+	if fe, ok := f.(*fieldEntry); ok {
+		fe.deadKey = runtime.GOOS == "darwin" && heldModifiers()&fyne.KeyModifierAlt != 0
+	}
+	c.Focus(f)
 }
 
 // onEscape makes Esc run close while the overlay just shown on c (a

@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/band"
@@ -40,6 +41,10 @@ type fieldEntry struct {
 	// ownTab: Tab and Shift+Tab go to onKey instead of moving the focus
 	// through the window (the entry line keeps them among its fields).
 	ownTab bool
+	// deadKey: the field was focused by a macOS Option shortcut whose key
+	// is a dead key (Option+N is ˜), so the first rune typed may carry
+	// its accent ("ã" for "a"), or be the accent alone.
+	deadKey bool
 }
 
 // AcceptsTab makes Fyne hand Tab to TypedKey when ownTab is set.
@@ -87,6 +92,13 @@ func newFieldEntry(allowed func(rune) bool) *fieldEntry {
 }
 
 func (e *fieldEntry) TypedRune(r rune) {
+	if e.deadKey {
+		e.deadKey = false
+		var ok bool
+		if r, ok = withoutDeadAccent(r); !ok {
+			return
+		}
+	}
 	if e.onRune != nil && e.onRune(r) {
 		return
 	}
@@ -117,6 +129,28 @@ func (e *fieldEntry) TypedKey(k *fyne.KeyEvent) {
 		return
 	}
 	e.Entry.TypedKey(k)
+}
+
+// deadAccents are the accents of the macOS dead keys on Option+N, E, U,
+// I and `: the spacing mark typed alone, and the combining mark it puts
+// on a letter.
+var deadAccents = map[rune]rune{'˜': '\u0303', '´': '\u0301', '¨': '\u0308', 'ˆ': '\u0302', '`': '\u0300'}
+
+// withoutDeadAccent undoes a dead key's accent on r: the letter without
+// it, or false for the accent alone.
+func withoutDeadAccent(r rune) (rune, bool) {
+	if _, ok := deadAccents[r]; ok {
+		return 0, false
+	}
+	d := []rune(norm.NFD.String(string(r)))
+	if len(d) == 2 {
+		for _, mark := range deadAccents {
+			if d[1] == mark {
+				return d[0], true
+			}
+		}
+	}
+	return r, true
 }
 
 func callRune(r rune) bool { return r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '/' }

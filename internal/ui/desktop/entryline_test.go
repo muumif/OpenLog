@@ -13,6 +13,7 @@ import (
 	"github.com/muumif/openlog/internal/app"
 	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/logstore"
+	"github.com/muumif/openlog/internal/qso"
 )
 
 // TestEntryLineTab checks that Tab goes round the entry line's fields in
@@ -159,4 +160,59 @@ func tapButton(t *testing.T, c fyne.Canvas, text string) {
 		t.Fatalf("no %s button in the dialog", text)
 	}
 	test.Tap(b)
+}
+
+// TestDialogFocus checks that a dialog opens with the cursor in its first
+// text field, after the text already there, and that a dialog without
+// one leaves nothing focused.
+func TestDialogFocus(t *testing.T) {
+	v := cwView(t, config.Keyer{})
+	c := v.u.Window.Canvas()
+	typed := func(name string, open func(), first, want string) {
+		t.Helper()
+		open()
+		e, ok := c.Focused().(*fieldEntry)
+		if !ok {
+			t.Fatalf("%s: focus on %T, want its first field", name, c.Focused())
+		}
+		if e.Text != first {
+			t.Errorf("%s: focused field holds %q, want %q", name, e.Text, first)
+		}
+		for _, r := range "/P" {
+			e.TypedRune(r)
+		}
+		if e.Text != want {
+			t.Errorf("%s: typing gave %q, want %q", name, e.Text, want)
+		}
+		c.Overlays().Top().Hide()
+	}
+	typed("note", func() { v.noteDialog(&qso.QSO{ID: 1, Call: "W1AW", Note: "weak"}) }, "weak", "weak/P")
+	typed("operator", v.operatorDialog, "ES2MU", "ES2MU/P")
+	msgs := v.ses.Messages()
+	typed("messages", v.messagesDialog, msgs[app.MessageKeys[0].RunID()], msgs[app.MessageKeys[0].RunID()]+"/P")
+	typed("station", v.stationDialog, v.ses.Station().Call, v.ses.Station().Call+"/P")
+
+	v.deleteAllDialog()
+	if c.Overlays().Top() == nil || c.Focused() != nil {
+		t.Errorf("confirm dialog: open %v, focus on %T, want none", c.Overlays().Top() != nil, c.Focused())
+	}
+	c.Overlays().Top().Hide()
+}
+
+// TestDeadKeyAccent checks that the first letter typed after a macOS
+// Option shortcut loses its dead key's accent, and only the first.
+func TestDeadKeyAccent(t *testing.T) {
+	for _, tc := range []struct{ typed, want string }{
+		{"ãbc", "abc"}, {"˜x", "x"}, {"Ñote", "Note"}, {"éé", "eé"}, {"ôk", "ok"}, {"üb", "ub"}, {"àa", "aa"},
+		{"abc", "abc"}, {"çа", "çа"}, {"ø", "ø"},
+	} {
+		e := newTextEntry()
+		e.deadKey = true
+		for _, r := range tc.typed {
+			e.TypedRune(r)
+		}
+		if e.Text != tc.want {
+			t.Errorf("typed %q after a dead key: %q, want %q", tc.typed, e.Text, tc.want)
+		}
+	}
 }

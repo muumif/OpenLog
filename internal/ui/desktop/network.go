@@ -141,7 +141,6 @@ func (u *UI) connectDialog() {
 		}
 		u.joinServer(addr.Text, pw.Text, pw.Text != "")
 	})
-	u.Window.Canvas().Focus(addr)
 }
 
 // joinServer connects to a server and shows its log. When the server
@@ -181,7 +180,6 @@ func (u *UI) passwordDialog(addr, note string) {
 			u.joinServer(addr, pw.Text, true)
 		}
 	})
-	u.Window.Canvas().Focus(pw)
 }
 
 // ---- log view: Network window ----
@@ -196,7 +194,7 @@ type networkPanel struct {
 	chat      *widget.Label
 	chatBox   *container.Scroll
 	chatFlash *canvas.Rectangle // behind the chat, lit for a moment by a new line (flash)
-	talk      *widget.Entry
+	talk      *fieldEntry
 	online    *menuButton
 	content   fyne.CanvasObject
 }
@@ -207,7 +205,7 @@ func newNetworkPanel(v *logView) *networkPanel {
 		conflicts: container.NewVBox(), chat: widget.NewLabelWithStyle("", fyne.TextAlignLeading, mono)}
 	p.chat.Wrapping = fyne.TextWrapWord
 	p.chatBox = container.NewVScroll(p.chat)
-	p.talk = widget.NewEntry()
+	p.talk = newTextEntry()
 	p.talk.SetPlaceHolder("message to all stations (@ID message: to one)")
 	p.talk.OnSubmitted = func(text string) {
 		if v.st.Net == nil {
