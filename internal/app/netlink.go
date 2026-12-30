@@ -608,7 +608,7 @@ func (nl *NetLink) Partners() []PartnerCall {
 
 // sendInfo reports band, mode, frequency and operator when they changed.
 func (nl *NetLink) sendInfo(c *network.Conn) {
-	in := network.StationInfo{ID: nl.hello.Station, Operator: nl.s.Operator(), Running: nl.st.Running()}
+	in := network.StationInfo{ID: nl.hello.Station, Operator: nl.s.Operator(), Running: nl.st.Running(1)}
 	if r := nl.st.Radios[0]; r != nil {
 		rs := r.State()
 		in.TX, in.Mode = rs.TX, rs.Mode.LogMode()

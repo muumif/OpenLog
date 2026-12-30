@@ -168,6 +168,7 @@ var exchangeFields = qso.ExchangeFields[:]
 // buttons and status.
 type entryLine struct {
 	v      *logView
+	radio  int               // the radio (1 or 2) this line works
 	row    *canvas.Rectangle // behind the entry row; red while the call is a dupe, bordered by the call rating
 	rating app.CallRating    // the call rating on show (rateCall)
 
@@ -203,7 +204,7 @@ type entryLine struct {
 }
 
 func newEntryLine(v *logView) *entryLine {
-	l := &entryLine{v: v, fields: map[string]*fieldEntry{}}
+	l := &entryLine{v: v, radio: 1, fields: map[string]*fieldEntry{}}
 	for _, lbl := range []**widget.Label{&l.qsoNr, &l.band, &l.period, &l.clock, &l.nr, &l.pts, &l.mult, &l.az, &l.periodInfo} {
 		*lbl = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true, Bold: true})
 	}
@@ -348,6 +349,7 @@ func (l *entryLine) entry() app.Entry {
 		RSTRcvd: strings.TrimSpace(l.rstRcv.Text),
 		Mode:    l.mode.Selected,
 		Sent:    l.sent,
+		Radio:   l.radio,
 	}
 	e.FreqKHz, _ = strconv.ParseFloat(strings.TrimSpace(l.freq.Text), 64)
 	value := func(name string) string {
@@ -396,7 +398,7 @@ func (l *entryLine) enterPressed() {
 		l.v.logQSO(e)
 		return
 	}
-	running := l.v.st.Running()
+	running := l.v.st.Running(l.radio)
 	switch {
 	case e.Call == "":
 		if running {
@@ -526,13 +528,13 @@ func (l *entryLine) qsyFromCall(call string) bool {
 	return true
 }
 
-// qsy sets the entry frequency and tunes radio 1 there.
+// qsy sets the entry frequency and tunes the line's radio there.
 func (l *entryLine) qsy(khz float64) {
 	l.freq.SetText(fmt.Sprintf("%.1f", khz))
 	if b, ok := band.FromKHz(khz); ok {
 		l.setStatus(fmt.Sprintf("%.1f kHz, %s m", khz, b.Name))
 	}
-	if err := l.v.st.QSY(1, khz, ""); err != nil && !errors.Is(err, app.ErrNoRadio) {
+	if err := l.v.st.QSY(l.radio, khz, ""); err != nil && !errors.Is(err, app.ErrNoRadio) {
 		l.setStatus(err.Error())
 	}
 	l.focusCall()
@@ -818,7 +820,7 @@ func ratingBorder(r app.CallRating) color.Color {
 // block while sending.
 func (v *logView) send(key string) {
 	e := v.entry.entry()
-	if e.Call != "" && sendsExchange(key, v.st.Running()) {
+	if e.Call != "" && sendsExchange(key, v.running()) {
 		v.entry.exchSent = true // ESM's next Enter finishes the QSO
 	}
 	if e.Call != "" && v.entry.editing == nil {
@@ -839,8 +841,8 @@ func (v *logView) send(key string) {
 	})
 }
 
-// logQSO logs the entry, taking frequency and mode from radio 1 when the
-// entry line has none.
+// logQSO logs the entry, taking frequency and mode from the line's radio
+// when the entry line has none.
 func (v *logView) logQSO(e app.Entry) {
 	warn := v.st.BandChangeWarning(e) // logged anyway: the radio is already there
 	if _, err := v.st.LogEntry(e); err != nil {

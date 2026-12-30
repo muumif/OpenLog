@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"path/filepath"
 	"time"
 
@@ -59,11 +60,11 @@ func (v *logView) runCommand(c app.Command) {
 		v.updateOperator()
 		status("operator logged out")
 	case app.CmdRun:
-		if !v.st.Running() {
+		if !v.running() {
 			v.toggleRunning()
 		}
 	case app.CmdSP:
-		if v.st.Running() {
+		if v.running() {
 			v.toggleRunning()
 		}
 	case app.CmdESM:
@@ -120,10 +121,8 @@ func (v *logView) selectMode(c app.Command) {
 		return
 	}
 	v.entry.mode.SetSelected(c.Arg)
-	if rd := v.st.Radios[0]; rd != nil {
-		if err := rd.SetMode(radio.Mode(app.RadioMode(c, v.entry.band.Text))); err != nil {
-			v.entry.setStatus(err.Error())
-		}
+	if err := v.st.SetRadioMode(v.entry.radio, radio.Mode(app.RadioMode(c, v.entry.band.Text))); err != nil && !errors.Is(err, app.ErrNoRadio) {
+		v.entry.setStatus(err.Error())
 	}
 }
 

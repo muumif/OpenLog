@@ -110,15 +110,15 @@ func (s *Session) BandChanges(now time.Time, running bool) (BandChangeState, boo
 }
 
 // BandChanges is this station's standing under the band change rule now
-// (Session.BandChanges, with its run or S&P mode).
-func (st *Station) BandChanges(now time.Time) (BandChangeState, bool) {
-	return st.Session.BandChanges(now, st.Running())
+// (Session.BandChanges, with radio n's run or S&P mode).
+func (st *Station) BandChanges(now time.Time, n int) (BandChangeState, bool) {
+	return st.Session.BandChanges(now, st.Running(n))
 }
 
 // BandChangeWarning says what logging e now would break under the band
 // change rule, or "".
 func (st *Station) BandChangeWarning(e Entry) string {
-	b, ok := st.BandChanges(time.Now())
+	b, ok := st.BandChanges(time.Now(), e.Radio)
 	if !ok {
 		return ""
 	}

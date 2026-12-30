@@ -174,10 +174,10 @@ func (v *logView) qsoMenu() *fyne.Menu {
 // the hardware connections.
 func (v *logView) radioMenu() *fyne.Menu {
 	run := item("Running (CQ)", shortcut(fyne.KeyTab, ctrl), nil) // Ctrl+Tab: run ↔ S&P
-	run.Checked = v.st.Running()
+	run.Checked = v.running()
 	run.Action = func() {
 		v.toggleRunning()
-		run.Checked = v.st.Running()
+		run.Checked = v.running()
 		v.u.Window.MainMenu().Refresh()
 	}
 	v.runItem = run

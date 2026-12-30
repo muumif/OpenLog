@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"slices"
@@ -607,7 +608,7 @@ func spotColor(s cluster.Status) color.Color {
 	return theme.Color(theme.ColorNameForeground)
 }
 
-// tuneSpot tunes radio 1 to a spot and puts its call in the entry line
+// tuneSpot tunes the entry line's radio to a spot and puts its call in the entry line
 // (a click in the band map, Ctrl+Up / Ctrl+Down). Another station is a
 // new QSO: an edit of a logged QSO ends, and the entry line is wiped as
 // by Alt+W (Ctrl+Z brings it back), so no exchange of the station before
@@ -618,10 +619,8 @@ func (v *logView) tuneSpot(s cluster.Entry) {
 	if !strings.EqualFold(strings.TrimSpace(l.call.Text), s.Call) {
 		l.initialize()
 	}
-	if rd := v.st.Radios[0]; rd != nil {
-		if err := rd.SetFreq(0, s.FreqKHz*1000); err != nil {
-			v.entry.setStatus(err.Error())
-		}
+	if err := v.st.QSY(l.radio, s.FreqKHz, ""); err != nil && !errors.Is(err, app.ErrNoRadio) {
+		v.entry.setStatus(err.Error())
 	}
 	v.entry.freq.SetText(fmt.Sprintf("%.1f", s.FreqKHz))
 	v.entry.call.SetText(s.Call)

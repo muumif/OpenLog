@@ -308,7 +308,7 @@ func (v *logView) addToBandmap() {
 // set (Shift+F1…F7).
 func (v *logView) editMessage(key string) {
 	name := "CWMessage" + key
-	if !v.st.Running() {
+	if !v.running() {
 		name = "SP_" + name
 	}
 	text := newTextEntry()

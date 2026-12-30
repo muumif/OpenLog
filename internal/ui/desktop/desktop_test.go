@@ -388,10 +388,10 @@ func testMenus(t *testing.T, u *UI) {
 	if sc, ok := runItem.Shortcut.(*desktop.CustomShortcut); !ok || sc.KeyName != fyne.KeyTab || sc.Modifier != fyne.KeyModifierControl {
 		t.Errorf("Running (CQ) shortcut %v", runItem.Shortcut)
 	}
-	was := v.st.Running()
+	was := v.running()
 	runItem.Action()
-	if v.st.Running() == was || runItem.Checked == was {
-		t.Errorf("Ctrl+Tab: running %v, checked %v, was %v", v.st.Running(), runItem.Checked, was)
+	if v.running() == was || runItem.Checked == was {
+		t.Errorf("Ctrl+Tab: running %v, checked %v, was %v", v.running(), runItem.Checked, was)
 	}
 	runItem.Action()
 

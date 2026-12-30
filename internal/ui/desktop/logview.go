@@ -89,10 +89,10 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	}
 	v.modeBtn = widget.NewButton("", v.toggleRunning)
 	v.modeBtn.Importance = widget.HighImportance
-	v.updateModeButton()
 	v.updateOperator()
 
 	v.entry = newEntryLine(v)
+	v.updateModeButton() // the entry line's radio
 	v.log = newLogTable(v, u.Manager.Settings().LogFields.Lines)
 	v.partials = newCheckPanel(v)
 	v.nplusone = newCheckPanel(v)
@@ -439,7 +439,7 @@ func (v *logView) updateBandChange(now time.Time) {
 	if v.bandLbl == nil {
 		return
 	}
-	b, ok := v.st.BandChanges(now)
+	b, ok := v.st.BandChanges(now, v.entry.radio)
 	if !ok {
 		v.bandLbl.Hide()
 		return
@@ -488,7 +488,7 @@ func (v *logView) onRadio(rs app.RadioStatus) {
 		v.worldMap.radio2 = rs.Band
 		v.later("worldmap", v.worldMap.refresh)
 	}
-	if rs.Radio == 1 {
+	if rs.Radio == v.entry.radio {
 		v.entry.setRadio(khz, rs.Mode)
 		if v.bandmap.setRadioBand(rs.Band) {
 			v.bandmap.refresh()
@@ -496,12 +496,15 @@ func (v *logView) onRadio(rs app.RadioStatus) {
 	}
 }
 
+// running reports whether the entry line's radio is in run (CQ) mode.
+func (v *logView) running() bool { return v.st.Running(v.entry.radio) }
+
 func (v *logView) toggleRunning() {
-	v.st.SetRunning(!v.st.Running())
+	v.st.SetRunning(v.entry.radio, !v.running())
 	v.updateModeButton()
 	v.updateBandChange(time.Now())
 	if v.runItem != nil {
-		v.runItem.Checked = v.st.Running()
+		v.runItem.Checked = v.running()
 		v.u.Window.MainMenu().Refresh()
 	}
 }
@@ -564,7 +567,7 @@ func (v *logView) drawCheck(r app.CheckResult, e app.Entry, x checkResults) {
 }
 
 func (v *logView) updateModeButton() {
-	if v.st.Running() {
+	if v.running() {
 		v.modeBtn.SetText("RUN")
 	} else {
 		v.modeBtn.SetText("S&P")

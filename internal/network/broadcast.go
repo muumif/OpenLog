@@ -75,10 +75,11 @@ type RadioInfo struct {
 	RadioName      string   `xml:"RadioName"`
 }
 
-// SendRadio broadcasts radio state.
-func (b *Broadcaster) SendRadio(nr int, rxHz, txHz float64, mode, op string, running, tx, split bool) error {
-	return send(b.Radio, RadioInfo{App: b.App, StationName: b.Station, RadioNr: nr, Freq: int64(rxHz / 10), TXFreq: int64(txHz / 10),
-		Mode: mode, OpCall: op, IsRunning: running, FocusRadioNr: nr, ActiveRadioNr: nr, IsTransmitting: tx, IsSplit: split})
+// SendRadio broadcasts one radio's state; App and StationName are the
+// broadcaster's.
+func (b *Broadcaster) SendRadio(r RadioInfo) error {
+	r.App, r.StationName = b.App, b.Station
+	return send(b.Radio, r)
 }
 
 // ContactInfo is the N1MM <contactinfo> packet.

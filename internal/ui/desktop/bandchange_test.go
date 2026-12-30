@@ -64,7 +64,7 @@ func TestBandChangeAndNextSpot(t *testing.T) {
 	if v.bandLbl.Text != "Band change OK" || v.bandLbl.Importance != widget.SuccessImportance {
 		t.Errorf("after 10 minutes: %q %v", v.bandLbl.Text, v.bandLbl.Importance)
 	}
-	v.st.SetRunning(false)
+	v.st.SetRunning(v.entry.radio, false)
 	v.updateBandChange(t0.Add(2 * time.Minute))
 	if v.bandLbl.Visible() {
 		t.Error("S&P: the rule is for run stations")

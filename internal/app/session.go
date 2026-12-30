@@ -397,9 +397,12 @@ type Entry struct {
 	Nr       int       `json:"nr"`   // zero = next serial
 	// Sent is the serial number a message already gave the other station
 	// (SerialFor); Log uses it when Nr is 0.
-	Sent    *SentSerial `json:"sent,omitempty"`
-	RecFile int         `json:"-"` // the recorder's file and seconds into it, set by Station.LogEntry
-	RecPos  int         `json:"-"`
+	Sent *SentSerial `json:"sent,omitempty"`
+	// Radio is the radio (1 or 2) the entry line works, which a missing
+	// frequency and mode come from; 0 is radio 1.
+	Radio   int `json:"radio,omitempty"`
+	RecFile int `json:"-"` // the recorder's file and seconds into it, set by Station.LogEntry
+	RecPos  int `json:"-"`
 }
 
 // SentSerial is a serial number sent on the air, and the sequence it

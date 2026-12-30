@@ -47,7 +47,7 @@ type Station struct {
 
 	mu       sync.Mutex
 	cluster  *cluster.Client // the DX cluster connection, if any
-	running  bool            // run (CQ) mode vs S&P
+	running  [2]bool         // run (CQ) mode vs S&P, by radio
 	ownSpots []OwnSpot       // spots of our call, for the world map
 	// skimmerNoted is when a skimmer spot of our call was last told, by
 	// band (spotted).
@@ -58,8 +58,13 @@ type Station struct {
 	cw           []CWSent              // the messages on the CW line, keyed or still to go; nil unless tracked
 	cwAt         int                   // index in cw of the message being keyed; len(cw) when all are
 	trackCW      bool                  // the keyer reports its progress and ShowSent is on
-	// voiceSideband is the sideband radio 1 was on before the voice keyer
-	// switched it to data mode for a message; "" when it did not.
+	tx           int                   // index in Radios of the radio that transmits (txIndex)
+	// voiceRadio is the index in Radios of the radio the voice keyer
+	// keyed last, voiceKeyed whether it is still keyed; voiceSideband the
+	// sideband it was on before the voice keyer switched it to data mode
+	// for a message, "" when it did not.
+	voiceRadio    int
+	voiceKeyed    bool
 	voiceSideband radio.Mode
 	voiceMu       sync.Mutex // one voice PTT change at a time
 	ctx           context.Context
@@ -90,7 +95,7 @@ func StartStation(s *Session, cfg config.Settings) *Station { return startStatio
 // (nil: in memory for this station).
 func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Station {
 	ctx, cancel := context.WithCancel(context.Background())
-	st := &Station{Session: s, Settings: cfg, ctx: ctx, cancel: cancel, running: true, worldMap: worldmap.New()}
+	st := &Station{Session: s, Settings: cfg, ctx: ctx, cancel: cancel, running: [2]bool{true, false}, worldMap: worldmap.New()}
 	st.SO2R = so2r.NewState(nil)
 	age := time.Duration(cfg.Cluster.SpotAgeMin) * time.Minute
 	st.BandMap = cluster.NewBandMap(age, st.spotStatus)
@@ -298,7 +303,10 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 			st.radioNow[i] = &rs
 			st.mu.Unlock()
 			st.Session.Events.Publish(EventRadio, rs)
-			st.Broadcast.SendRadio(i+1, s.FreqA, s.TXFreq(), s.Mode.LogMode(), st.Session.Operator(), st.Running(), s.TX, s.Split)
+			tx := st.txIndex() + 1
+			st.Broadcast.SendRadio(network.RadioInfo{RadioNr: i + 1, Freq: int64(s.FreqA / 10), TXFreq: int64(s.TXFreq() / 10),
+				Mode: s.Mode.LogMode(), OpCall: st.Session.Operator(), IsRunning: st.Running(i + 1),
+				FocusRadioNr: tx, ActiveRadioNr: tx, IsTransmitting: s.TX, IsSplit: s.Split})
 		}
 	}()
 	return nil
@@ -309,10 +317,10 @@ func (st *Station) startKeyer(k config.Keyer) error {
 	case "", "none":
 		return nil
 	case "cat":
-		if st.Radios[0] == nil {
-			return fmt.Errorf("CAT CW needs radio 1")
+		if st.Radios[0] == nil && st.Radios[1] == nil {
+			return fmt.Errorf("CAT CW needs a radio")
 		}
-		ck := keyer.NewCATKeyer(st.Radios[0], k.WPM)
+		ck := keyer.NewCATKeyer(catTX{st}, k.WPM)
 		ck.SetSpeed(k.WPM) // the radio's keyer starts at our speed; a radio that cannot keeps its own
 		st.Keyer = ck
 		return nil // the radio does not say what it has sent: no CW line
@@ -529,17 +537,28 @@ func (st *Station) Spot(call string, khz float64, comment string) error {
 	return c.SpotDX(khz, call, comment)
 }
 
-// Running reports run (CQ) mode; false is search & pounce.
-func (st *Station) Running() bool { st.mu.Lock(); defer st.mu.Unlock(); return st.running }
+// Running reports whether radio n (1 or 2) is in run (CQ) mode; false is
+// search & pounce. Radio 1 starts in run mode, radio 2 in S&P.
+func (st *Station) Running(n int) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.running[radioIndex(n)]
+}
 
-// SetRunning switches between run and S&P mode.
-func (st *Station) SetRunning(on bool) { st.mu.Lock(); st.running = on; st.mu.Unlock() }
+// SetRunning switches radio n (1 or 2) between run and S&P mode.
+func (st *Station) SetRunning(n int, on bool) {
+	st.mu.Lock()
+	st.running[radioIndex(n)] = on
+	st.mu.Unlock()
+}
 
-// SendMessage sends function key message key via CW keyer or DVK, depending on mode.
+// SendMessage sends function key message key via CW keyer or DVK, depending on mode,
+// on the entry's radio.
 // The returned text has control markers ({log}, {f1}…) for the UI to act
 // on (macro.SplitControls, macro.Display).
 func (st *Station) SendMessage(key string, e Entry) (string, error) {
-	text := st.Session.Message(key, !st.Running(), e)
+	st.setTX(e.Radio)
+	text := st.Session.Message(key, !st.Running(e.Radio), e)
 	if band.ModeFamily(e.Mode) == "PH" { // phone modes go to the voice keyer
 		if st.DVK == nil {
 			return text, fmt.Errorf("no voice keyer configured")
@@ -661,7 +680,7 @@ var (
 )
 
 // LogEntry logs an entry, taking the frequency (and the mode, when the
-// entry has none) from radio 1 when the entry has no frequency.
+// entry has none) from the entry's radio when the entry has no frequency.
 // While the recorder runs the QSO is tagged with its place in the
 // recording.
 func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
@@ -673,30 +692,33 @@ func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
 	return st.Session.Log(st.entryFreq(e))
 }
 
-// voicePTT keys radio 1 for a voice message (on) and unkeys it after.
-// With dataMode an LSB or USB radio is first switched to that sideband's
-// data mode (USB-D), where radios such as the IC-7600 take the computer's
+// voicePTT keys the transmitting radio for a voice message (on) and
+// unkeys the radio it keyed after, also when the other radio transmits
+// meanwhile. A message started on the other radio while one plays (the
+// voice keyer gives no off between them) unkeys the first radio. With
+// dataMode an LSB or USB radio is first switched to that sideband's data
+// mode (USB-D), where radios such as the IC-7600 take the computer's
 // audio, and back to the sideband after the message.
 func (st *Station) voicePTT(on, dataMode bool) error {
-	r := st.Radios[0]
-	if r == nil {
-		return nil
-	}
 	st.voiceMu.Lock()
 	defer st.voiceMu.Unlock()
 	st.mu.Lock()
-	sb := st.voiceSideband
+	keyed, from, to := st.voiceKeyed, st.voiceRadio, st.tx
 	st.mu.Unlock()
 	if !on {
-		err := r.SetPTT(false)
-		if sb != "" {
-			if derr := r.SetDataMode(sb, false); derr != nil {
-				st.Session.Events.Publish(EventWarning, "voice keyer: back to "+string(sb)+": "+derr.Error())
-			}
-			st.setVoiceSideband("")
-		}
-		return err
+		return st.voiceOff()
 	}
+	if keyed && from != to {
+		st.voiceOff()
+	}
+	r := st.Radios[to]
+	if r == nil {
+		return nil
+	}
+	st.mu.Lock()
+	st.voiceRadio, st.voiceKeyed = to, true
+	sb := st.voiceSideband
+	st.mu.Unlock()
 	if m := r.State().Mode; dataMode && sb == "" && (m == radio.LSB || m == radio.USB) {
 		if err := r.SetDataMode(m, true); err != nil {
 			st.Session.Events.Publish(EventWarning, "voice keyer: data mode: "+err.Error())
@@ -707,6 +729,27 @@ func (st *Station) voicePTT(on, dataMode bool) error {
 	return r.SetPTT(true)
 }
 
+// voiceOff unkeys the radio the voice keyer keyed and puts it back from
+// data mode. The caller holds voiceMu.
+func (st *Station) voiceOff() error {
+	st.mu.Lock()
+	i, sb := st.voiceRadio, st.voiceSideband
+	st.voiceKeyed = false
+	st.mu.Unlock()
+	r := st.Radios[i]
+	if r == nil {
+		return nil
+	}
+	err := r.SetPTT(false)
+	if sb != "" {
+		if derr := r.SetDataMode(sb, false); derr != nil {
+			st.Session.Events.Publish(EventWarning, "voice keyer: back to "+string(sb)+": "+derr.Error())
+		}
+		st.setVoiceSideband("")
+	}
+	return err
+}
+
 func (st *Station) setVoiceSideband(m radio.Mode) {
 	st.mu.Lock()
 	st.voiceSideband = m
@@ -714,13 +757,13 @@ func (st *Station) setVoiceSideband(m radio.Mode) {
 }
 
 // shownState is radio i's state as the log takes it: while the voice
-// keyer has radio 1 in data mode for a message, still the sideband it was
-// on, so a QSO logged meanwhile is SSB.
+// keyer has the radio in data mode for a message, still the sideband it
+// was on, so a QSO logged meanwhile is SSB.
 func (st *Station) shownState(i int, s radio.State) radio.State {
 	st.mu.Lock()
-	sb := st.voiceSideband
+	sb, vi := st.voiceSideband, st.voiceRadio
 	st.mu.Unlock()
-	if i == 0 && sb != "" && (s.Mode == radio.Data || s.Mode == radio.DataR) {
+	if i == vi && sb != "" && (s.Mode == radio.Data || s.Mode == radio.DataR) {
 		s.Mode = sb
 	}
 	return s
@@ -730,16 +773,15 @@ func (st *Station) shownState(i int, s radio.State) radio.State {
 func (st *Station) SerialFor(e Entry) *SentSerial { return st.Session.SerialFor(st.entryFreq(e)) }
 
 // entryFreq fills in an entry's frequency, and its mode when it has none,
-// from radio 1 when the entry has no frequency.
+// from the entry's radio when the entry has no frequency.
 func (st *Station) entryFreq(e Entry) Entry {
 	if e.FreqKHz == 0 {
-		if rd := st.Radios[0]; rd != nil {
-			s := st.shownState(0, rd.State())
-			e.FreqKHz = s.FreqA / 1000
+		if khz, mode, ok := st.rigNow(e.Radio); ok {
+			e.FreqKHz = khz
 			if e.Mode == "" {
-				e.Mode = s.Mode.LogMode()
+				e.Mode = mode
 			}
-		} else if rs := st.followed(); rs != nil {
+		} else if rs := st.followed(); rs != nil && radioIndex(e.Radio) == 0 {
 			e.FreqKHz = rs.State.FreqA / 1000
 			if e.Mode == "" {
 				e.Mode = rs.Mode
@@ -834,23 +876,6 @@ func (st *Station) AdjustSpeed(delta int) (int, error) {
 		return 0, ErrNoKeyer
 	}
 	return st.SetSpeed(st.Keyer.Speed() + delta)
-}
-
-// QSY tunes radio n (1 or 2) to khz and, when mode is set, switches to
-// that mode (a radio that cannot is left in its mode).
-func (st *Station) QSY(n int, khz float64, mode string) error {
-	i := max(0, n-1)
-	if i >= len(st.Radios) || st.Radios[i] == nil {
-		return fmt.Errorf("radio %d: %w", i+1, ErrNoRadio)
-	}
-	rd := st.Radios[i]
-	if err := rd.SetFreq(0, khz*1000); err != nil {
-		return err
-	}
-	if mode != "" {
-		rd.SetMode(radio.Mode(mode))
-	}
-	return nil
 }
 
 // Abort stops CW and voice transmission (Esc).
