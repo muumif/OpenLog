@@ -857,6 +857,14 @@ func (st *Station) Partners() []PartnerCall {
 	return st.Net.Partners()
 }
 
+// lineTX reports whether entry line n's own radio (or VFO) transmits.
+func (st *Station) lineTX(n int) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	rs := st.radioNow[radioIndex(n)]
+	return rs != nil && rs.From == "" && rs.State.TX
+}
+
 // followed is the radio of the station this one is paired with, or nil.
 func (st *Station) followed() *RadioStatus {
 	st.mu.Lock()

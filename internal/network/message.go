@@ -192,6 +192,27 @@ type StationInfo struct {
 	// RadioFrom is the station whose radio this one follows (frequency
 	// and mode), "" for none. Set by the server.
 	RadioFrom string `json:"radio_from,omitempty"`
+	// The second radio of a station working two (SO2R, or radio 1's
+	// VFO B in SO2V): its band, mode, frequency, run or S&P and whether
+	// it transmits. Empty for a station with one; Band, Mode, FreqHz,
+	// Running and TX are the first radio's.
+	Band2    string `json:"band2,omitempty"`
+	Mode2    string `json:"mode2,omitempty"`
+	FreqHz2  int64  `json:"freq_hz2,omitempty"`
+	Running2 bool   `json:"run2,omitempty"`
+	TX2      bool   `json:"tx2,omitempty"`
+}
+
+// HasRadio2 reports whether the station works a second radio.
+func (in StationInfo) HasRadio2() bool { return in.Band2 != "" || in.FreqHz2 > 0 }
+
+// RunRole is a radio's run or S&P mode as the station lists show it:
+// "RUN" or "S&P".
+func RunRole(running bool) string {
+	if running {
+		return "RUN"
+	}
+	return "S&P"
 }
 
 // MaxTyped bounds the call being typed that is passed to partners.

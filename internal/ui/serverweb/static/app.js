@@ -87,7 +87,10 @@ function setHTML(id, html) {
 function renderStations(list) {
   setHTML("stations", "<tr><th>Station</th><th>Op</th><th>Band</th><th>Mode</th><th>kHz</th><th></th><th>QSOs</th><th>Address</th></tr>" +
     (list || []).map((s) => `<tr class="${s.online ? "" : "off"}"><td>${esc(s.id)}</td><td>${esc(s.op)}</td><td>${esc(s.band)}</td><td>${esc(s.mode)}</td>` +
-      `<td>${(s.freq_hz / 1000).toFixed(1)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td><td>${esc(s.addr)}</td></tr>`).join(""));
+      `<td>${(s.freq_hz / 1000).toFixed(1)}</td><td>${s.online ? (s.run ? "RUN" : "S&amp;P") + (s.tx ? " TX" : "") : "off"}</td><td>${s.qsos}</td><td>${esc(s.addr)}</td></tr>` +
+      // A station working two radios (SO2R, SO2V) gets a row for the second.
+      (s.online && (s.band2 || s.freq_hz2) ? `<tr class="radio2"><td>&nbsp;&nbsp;radio 2</td><td></td><td>${esc(s.band2)}</td><td>${esc(s.mode2)}</td>` +
+        `<td>${((s.freq_hz2 || 0) / 1000).toFixed(1)}</td><td>${(s.run2 ? "RUN" : "S&amp;P") + (s.tx2 ? " TX" : "")}</td><td></td><td></td></tr>` : "")).join(""));
 }
 
 // renderPairs lists the stations that follow another's radio.

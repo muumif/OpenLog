@@ -610,7 +610,7 @@ func (nl *NetLink) Partners() []PartnerCall {
 func (nl *NetLink) sendInfo(c *network.Conn) {
 	in := network.StationInfo{ID: nl.hello.Station, Operator: nl.s.Operator(), Running: nl.st.Running(1)}
 	if r := nl.st.Radios[0]; r != nil {
-		in.TX = r.State().TX
+		in.TX = nl.st.lineTX(1)
 		if khz, mode, ok := nl.st.rigNow(1); ok { // not until the radio answers
 			in.FreqHz, in.Mode = network.HzOf(khz), mode
 		}
@@ -621,6 +621,15 @@ func (nl *NetLink) sendInfo(c *network.Conn) {
 	}
 	if b, ok := band.FromKHz(network.KHzOf(in.FreqHz)); ok {
 		in.Band = b.Name
+	}
+	if nl.st.Lines() == 2 {
+		if khz, mode, ok := nl.st.rigNow(2); ok {
+			in.FreqHz2, in.Mode2 = network.HzOf(khz), mode
+			if b, ok := band.FromKHz(network.KHzOf(in.FreqHz2)); ok {
+				in.Band2 = b.Name
+			}
+			in.Running2, in.TX2 = nl.st.Running(2), nl.st.lineTX(2)
+		}
 	}
 	in.QSOs = nl.s.CountBy(nl.hello.Station)
 	nl.mu.Lock()

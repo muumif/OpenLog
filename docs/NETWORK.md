@@ -101,6 +101,8 @@ shows RUN1's frequency and mode in its entry line and logs with them.
 - Only frequency and mode are shared, one way. RUN2 cannot tune the radio.
 - RUN2 must have no radio 1 of its own in its settings: its own radio
   comes first.
+- Only radio 1 is followed. When RUN1 works two radios (SO2R or SO2V),
+  RUN2 follows RUN1's radio 1.
 - RUN1 must have a radio that answers. A frequency typed at RUN1 without a
   radio is not passed on.
 - A frequency typed at RUN2 stays until RUN1's radio moves.
@@ -276,7 +278,8 @@ which the station then sends.
 ### Presence, chat, spots, numbers
 
 ```
-C → S  info        {info}           band, mode, freq_hz, op, run, tx: when it changes, at most twice a second
+C → S  info        {info}           band, mode, freq_hz, op, run, tx: when it changes, at most twice a second;
+                                    band2, mode2, freq_hz2, run2, tx2: the second radio of a station working two
 S → C  stations    {stations}       everyone, with QSO counts and last seen; radio_from: the station whose radio it follows
 both   chat        {chat}           to: "" is everyone; the server keeps it and passes it on
 S → C  spot        {spot}           from the server's clusters (source: the node), or from another station

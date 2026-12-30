@@ -634,10 +634,7 @@ func (u *UI) refresh() {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9s %-6s %5s  %s\n", "Station", "Op", "Band", "Mode", "kHz", "", "QSOs", "Address")
 	for _, s := range u.srv.Stations() {
-		role := "S&P"
-		if s.Running {
-			role = "RUN"
-		}
+		role := network.RunRole(s.Running)
 		if s.TX {
 			role += " TX"
 		}
@@ -645,6 +642,13 @@ func (u *UI) refresh() {
 			role = "off"
 		}
 		fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9.1f %-6s %5d  %s\n", s.ID, s.Operator, s.Band, s.Mode, network.KHzOf(s.FreqHz), role, s.QSOs, s.Addr)
+		if s.Online && s.HasRadio2() {
+			role = network.RunRole(s.Running2)
+			if s.TX2 {
+				role += " TX"
+			}
+			fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9.1f %-6s\n", "  radio 2", "", s.Band2, s.Mode2, network.KHzOf(s.FreqHz2), role)
+		}
 	}
 	if len(u.srv.Stations()) == 0 {
 		b.WriteString("No station has joined yet. Stations join from their log chooser (Network servers).\n")

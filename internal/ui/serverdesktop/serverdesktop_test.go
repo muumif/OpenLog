@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -89,6 +90,17 @@ func TestServerWindow(t *testing.T) {
 	u.refresh()
 	if u.chatBox.Offset.Y == 0 || !strings.HasSuffix(u.chat.Text, "a new line") {
 		t.Error("a new chat line is not shown")
+	}
+
+	// A station working two radios gets a row for the second.
+	c.Send(network.Message{Kind: network.KindInfo, Info: &network.StationInfo{Band: "20", Mode: "CW", FreqHz: 14025000,
+		Running: true, Band2: "40", Mode2: "CW", FreqHz2: 7012500, TX2: true}})
+	for i := 0; i < 200 && !srv.Stations()[0].HasRadio2(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	u.refresh()
+	if !strings.Contains(u.stations.Text, "  radio 2             40 CW       7012.5 S&P TX") {
+		t.Errorf("no radio 2 row:\n%s", u.stations.Text)
 	}
 
 	// The Stations tab pairs stations.

@@ -286,6 +286,14 @@ func (p *networkPanel) menu() *fyne.Menu {
 
 func (p *networkPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(), ev) }
 
+// txFlag marks a transmitting radio in the station list.
+func txFlag(tx bool) string {
+	if tx {
+		return " TX"
+	}
+	return ""
+}
+
 func (p *networkPanel) refresh() {
 	nl := p.v.st.Net
 	if nl == nil {
@@ -323,18 +331,17 @@ func (p *networkPanel) refresh() {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9s %-4s %5s\n", "Station", "Op", "Band", "Mode", "kHz", "", "QSOs")
 	for _, s := range nl.Stations() {
-		role, flag := "S&P", ""
-		if s.Running {
-			role = "RUN"
-		}
-		if s.TX {
-			flag = " TX"
-		}
+		role, flag := network.RunRole(s.Running), txFlag(s.TX)
 		if !s.Online {
 			role, flag = "", " (off)"
 		}
 		fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9.1f %-4s %5d%s\n", s.ID, s.Operator, s.Band, s.Mode,
 			network.KHzOf(s.FreqHz), role, s.QSOs, flag)
+		if s.Online && s.HasRadio2() {
+			role, flag = network.RunRole(s.Running2), txFlag(s.TX2)
+			fmt.Fprintf(&b, "%-10s %-8s %4s %-5s %9.1f %-4s %5s%s\n", "  radio 2", "", s.Band2, s.Mode2,
+				network.KHzOf(s.FreqHz2), role, "", flag)
+		}
 	}
 	p.stations.SetText(strings.TrimRight(b.String(), "\n"))
 	p.conflicts.RemoveAll()
