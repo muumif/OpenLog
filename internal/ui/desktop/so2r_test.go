@@ -197,6 +197,29 @@ func TestOneEntryLine(t *testing.T) {
 	}
 }
 
+// TestWipeReleasesSerial checks that the serial number an entry line
+// sent is held from the other line until the line is wiped.
+func TestWipeReleasesSerial(t *testing.T) {
+	v := so2rView(t, config.SetupSO2R, "")
+	l1, l2 := v.lineOf(1), v.lineOf(2)
+	l1.freq.SetText("14025.0")
+	l2.freq.SetText("7025.0")
+	l1.call.SetText("OH2BH")
+	v.sendFrom(l1, "INS") // no keyer: the number is held all the same
+	if l1.sent == nil {
+		t.Fatal("line 1 sent no serial number")
+	}
+	other := func() int { return v.st.SerialFor(l2.entry()).Nr }
+	if got := other(); got != l1.sent.Nr+1 {
+		t.Fatalf("line 2 would send %d while line 1 holds %d", got, l1.sent.Nr)
+	}
+	held := l1.sent.Nr
+	l1.wipe()
+	if got := other(); got != held {
+		t.Errorf("line 2 would send %d after line 1 was wiped, want %d", got, held)
+	}
+}
+
 // hasCanvasObject reports whether target is in the container tree under o.
 func hasCanvasObject(o, target fyne.CanvasObject) bool {
 	if o == target {

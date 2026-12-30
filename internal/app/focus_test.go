@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/radio"
+	"github.com/muumif/openlog/internal/scoring"
 	"github.com/muumif/openlog/internal/so2r"
 	"github.com/muumif/openlog/internal/transport"
 )
@@ -153,6 +155,71 @@ func TestListenOther(t *testing.T) {
 	st.listenOther(1)
 	if got := box.take(); len(got) != 0 {
 		t.Errorf("setting off: %q", got)
+	}
+}
+
+// TestSerialHeld checks that a serial number one entry line has sent is
+// not given to the other line before it is logged, in whichever order the
+// two QSOs are logged.
+func TestSerialHeld(t *testing.T) {
+	data := loadData(t)
+	s, err := NewLog(data, filepath.Join(t.TempDir(), "s.opl"), "CQWPX", scoring.Station{Call: "ES5TV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	st, _, _ := so2rStation(t, config.SetupSO2R)
+	st.Session = s
+	st.Keyer = nil // SendMessage holds the number, then finds no keyer
+
+	e1 := Entry{Call: "OH2BH", RST: "599", RSTRcvd: "599", Rcvd: "12", FreqKHz: 14025, Mode: "CW", Radio: 1}
+	e1.Sent = st.SerialFor(e1)
+	st.SendMessage("2", e1)
+	e2 := Entry{Call: "DL1ABC", RST: "599", RSTRcvd: "599", Rcvd: "7", FreqKHz: 7025, Mode: "CW", Radio: 2}
+	e2.Sent = st.SerialFor(e2)
+	if e1.Sent.Nr != 1 || e2.Sent.Nr != 2 {
+		t.Fatalf("line 1 sent %d, line 2 %d; want 1 and 2", e1.Sent.Nr, e2.Sent.Nr)
+	}
+	st.SendMessage("2", e2)
+	if got := st.SerialFor(e1); got != e1.Sent {
+		t.Errorf("line 1's own number changed to %d", got.Nr)
+	}
+	for _, e := range []Entry{e2, e1} {
+		q, err := st.LogEntry(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Nr != e.Sent.Nr {
+			t.Errorf("%s logged with %d, sent %d", e.Call, q.Nr, e.Sent.Nr)
+		}
+	}
+	if n := st.SerialFor(Entry{Call: "K1AR", FreqKHz: 14025, Mode: "CW", Radio: 1}).Nr; n != 3 {
+		t.Errorf("next number %d, want 3", n)
+	}
+}
+
+// TestSerialReleased checks that the number a wiped entry line held is
+// given again, and that a number is held as soon as it is picked.
+func TestSerialReleased(t *testing.T) {
+	data := loadData(t)
+	s, err := NewLog(data, filepath.Join(t.TempDir(), "s.opl"), "CQWPX", scoring.Station{Call: "ES5TV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	st, _, _ := so2rStation(t, config.SetupSO2R)
+	st.Session = s
+
+	e1 := Entry{Call: "OH2BH", FreqKHz: 14025, Mode: "CW", Radio: 1}
+	e1.Sent = st.SerialFor(e1)
+	st.HoldSerial(e1) // picked, not sent yet
+	e2 := Entry{Call: "DL1ABC", FreqKHz: 7025, Mode: "CW", Radio: 2}
+	if n := st.SerialFor(e2).Nr; n != e1.Sent.Nr+1 {
+		t.Fatalf("line 2 got %d while line 1 holds %d", n, e1.Sent.Nr)
+	}
+	st.ReleaseSerial(1) // line 1 wiped
+	if n := st.SerialFor(e2).Nr; n != e1.Sent.Nr {
+		t.Errorf("line 2 got %d after line 1 let %d go", n, e1.Sent.Nr)
 	}
 }
 

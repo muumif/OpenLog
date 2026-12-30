@@ -311,8 +311,10 @@ station's band map is not filtered again: the server's filter decides.
 
 Serial numbers come from the server, one counter per serial key of the
 contest (per band and/or mode where its rules number that way). Each
-station keeps one number reserved per key and asks for the next one when
-it logs with it, so logging never waits for the network. A number that
+station keeps one number reserved per key and entry line and asks for
+the next one when it logs with it, so logging never waits for the
+network. A station working two radios asks for a second number when its
+line 2 first needs one, so its two lines never send the same number. A number that
 is reserved but never used (because the station disconnects or the
 entry is wiped) is skipped, as usual in multi-op. With no number
 reserved, for example while offline, the station counts from its own

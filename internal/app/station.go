@@ -58,6 +58,9 @@ type Station struct {
 	cw           []CWSent              // the messages on the CW line, keyed or still to go; nil unless tracked
 	cwAt         int                   // index in cw of the message being keyed; len(cw) when all are
 	trackCW      bool                  // the keyer reports its progress and ShowSent is on
+	// held is the serial number each entry line has sent and not logged
+	// yet, which the other line does not give again (SerialFor).
+	held [2]*SentSerial
 	// listening is set while the operator hears the other radio during a
 	// message (listenOther); listenStereo is the stereo to go back to,
 	// listenGen counts the messages, so only the last one gives the audio
@@ -573,6 +576,7 @@ func (st *Station) SendMessage(key string, e Entry) (string, error) {
 	if err := st.transmitOn(n); err != nil {
 		return text, fmt.Errorf("SO2R: %w", err)
 	}
+	st.HoldSerial(e)
 	sent, err := st.send(key, text, e)
 	if sent && err == nil {
 		st.listenOther(n)
@@ -713,7 +717,11 @@ func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
 			e.RecFile, e.RecPos = idx, sec
 		}
 	}
-	return st.Session.Log(st.entryFreq(e))
+	q, err := st.Session.Log(st.entryFreq(e))
+	if err == nil {
+		st.ReleaseSerial(e.Radio)
+	}
+	return q, err
 }
 
 // voicePTT keys the transmitting radio for a voice message (on) and
@@ -795,7 +803,44 @@ func (st *Station) shownState(i int, s radio.State) radio.State {
 }
 
 // SerialFor is Session.SerialFor with the frequency LogEntry would take.
-func (st *Station) SerialFor(e Entry) *SentSerial { return st.Session.SerialFor(st.entryFreq(e)) }
+// A number the other entry line has sent and not logged yet is not given
+// again: this line counts on from it. On a network the server reserves a
+// number for each line, so one it reserved is taken as it is.
+func (st *Station) SerialFor(e Entry) *SentSerial {
+	got := st.Session.SerialFor(st.entryFreq(e))
+	if got == e.Sent || got.Reserved {
+		return got
+	}
+	st.mu.Lock()
+	other := st.held[radioIndex(so2r.Other(e.Radio))]
+	st.mu.Unlock()
+	if other != nil && other.Key == got.Key && other.Nr >= got.Nr {
+		return &SentSerial{Nr: other.Nr + 1, Key: got.Key}
+	}
+	return got
+}
+
+// HoldSerial keeps e.Sent, the serial number entry line e.Radio sends,
+// from the other line (SerialFor) until the line logs its QSO or lets the
+// number go (ReleaseSerial). SendMessage holds it; a front end holds it
+// as soon as it picks it, so that the other line picking next, while the
+// message is still on its way, already counts on from it.
+func (st *Station) HoldSerial(e Entry) {
+	if e.Sent == nil {
+		return
+	}
+	st.mu.Lock()
+	st.held[radioIndex(e.Radio)] = e.Sent
+	st.mu.Unlock()
+}
+
+// ReleaseSerial lets entry line n's held serial number go: the line was
+// wiped, or logged its QSO.
+func (st *Station) ReleaseSerial(n int) {
+	st.mu.Lock()
+	st.held[radioIndex(n)] = nil
+	st.mu.Unlock()
+}
 
 // lineStatuses are the statuses of the entry lines that radio i's state s
 // gives, with the frequency on the air (offKHz is its transverter

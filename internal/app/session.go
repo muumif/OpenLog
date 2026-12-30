@@ -53,10 +53,10 @@ type Session struct {
 	eng atomic.Pointer[scoring.Engine]
 
 	mu       sync.Mutex
-	onLocal  func(LocalChange)                       // SetChangeHook
-	serials  func(bandName, mode string) (int, bool) // SetSerialSource
-	operator string                                  // current operator callsign (OP)
-	qsos     []*qso.QSO                              // in id order
+	onLocal  func(LocalChange) // SetChangeHook
+	serials  SerialSource      // SetSerialSource
+	operator string            // current operator callsign (OP)
+	qsos     []*qso.QSO        // in id order
 	byID     map[int]*qso.QSO
 	byGUID   map[string]*qso.QSO
 	calls    *callIndex       // callsLocked; nil when the log has changed
@@ -410,6 +410,9 @@ type Entry struct {
 type SentSerial struct {
 	Nr  int    `json:"nr"`
 	Key string `json:"key"`
+	// Reserved tells that the network server reserved Nr for the entry
+	// line, so no other line or station sends it.
+	Reserved bool `json:"-"`
 }
 
 // SerialFor is the serial number an entry goes out with: the one sent
@@ -428,7 +431,8 @@ func (s *Session) serialFor(e Entry, q *qso.QSO) *SentSerial {
 	if e.Sent != nil && e.Sent.Nr > 0 && e.Sent.Key == key {
 		return e.Sent
 	}
-	return &SentSerial{Nr: s.NextSerial(q.Band, q.Mode), Key: key}
+	nr, reserved := s.nextSerial(q.Band, q.Mode, e.Radio)
+	return &SentSerial{Nr: nr, Key: key, Reserved: reserved}
 }
 
 // toQSO builds a QSO from an entry, filling band/time defaults.
@@ -825,24 +829,35 @@ func (s *Session) historyPrefill(call string, out map[string]string) {
 // NextSerial returns the next sent serial for band/mode under QSO_NUMBER:
 // on a network, the number the server reserved for this station.
 func (s *Session) NextSerial(bandName, mode string) int {
+	nr, _ := s.nextSerial(bandName, mode, 1)
+	return nr
+}
+
+// nextSerial is NextSerial for entry line `line` (0 is line 1), and
+// whether the serial source reserved it.
+func (s *Session) nextSerial(bandName, mode string, line int) (int, bool) {
 	s.mu.Lock()
 	src := s.serials
 	s.mu.Unlock()
 	reserved, ok := 0, false
 	if src != nil {
-		reserved, ok = src(bandName, mode) // without s.mu: the source has its own lock
+		reserved, ok = src(bandName, mode, max(line, 1)) // without s.mu: the source has its own lock
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ok {
-		return reserved
+		return reserved, true
 	}
-	return s.nextSerialLocked(bandName, mode)
+	return s.nextSerialLocked(bandName, mode), false
 }
+
+// SerialSource gives the serial number reserved for band, mode and entry
+// line (1 or 2), ok false for none.
+type SerialSource func(bandName, mode string, line int) (nr int, ok bool)
 
 // SetSerialSource sets where serial numbers come from before the log's
 // own count (nil: the log only). It must not call back into the session.
-func (s *Session) SetSerialSource(f func(bandName, mode string) (int, bool)) {
+func (s *Session) SetSerialSource(f SerialSource) {
 	s.mu.Lock()
 	s.serials = f
 	s.mu.Unlock()

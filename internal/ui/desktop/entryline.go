@@ -229,9 +229,10 @@ func (l *entryLine) tellPartners() {
 }
 
 // dropSerial forgets the exchange and the serial number sent for the
-// call.
+// call, which the other line may give again.
 func (l *entryLine) dropSerial() {
 	l.exchSent, l.sent = false, nil
+	l.v.st.ReleaseSerial(l.radio)
 }
 
 // newEntryLine makes the entry line of radio n (1 or 2). Its status text
@@ -875,6 +876,7 @@ func (v *logView) sendFrom(l *entryLine, key string) {
 		// Settled here, before a caller logs the QSO.
 		e.Sent = v.st.SerialFor(e)
 		l.sent = e.Sent
+		v.st.HoldSerial(e) // now: the other line may pick its number before the message goes out
 	}
 	v.u.runTask(func() {
 		text, err := v.st.SendMessage(key, e)

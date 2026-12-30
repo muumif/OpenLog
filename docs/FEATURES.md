@@ -67,6 +67,8 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
 - **Multi-op network** ([NETWORK.md](NETWORK.md)): a server keeps the
   master log, serial numbers, cluster spots and chat. Stations log on
   when it is away and catch up later, and paired stations share a radio.
+  An SO2R or SO2V station shows both radios, and each of its entry lines
+  gets its own serial numbers.
 - **N1MM-compatible UDP broadcasts.**
 - **Live score** reporting to score servers.
 - **QRZ.com and HamQTH lookups**, also offline.

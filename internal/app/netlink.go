@@ -91,8 +91,8 @@ type NetLink struct {
 	typedSent string                 // what the server has of it
 	partnered map[string]string      // the call being typed at each partner station
 	clusters  []network.ClusterState // the server's cluster connections; nil from a server that does not tell
-	reserved  map[string]int         // serial number reserved per Session.SerialKey
-	asked     map[string]int64       // serial key → request id waiting for the server
+	reserved  map[serialSlot]int     // serial number reserved per Session.SerialKey and entry line
+	asked     map[serialSlot]int64   // request id waiting for the server
 	reqID     int64
 	wake      chan struct{}
 	cancel    context.CancelFunc
@@ -107,7 +107,7 @@ func startNetLink(st *Station, ss *syncState, h network.Hello) *NetLink {
 	ctx, cancel := context.WithCancel(st.ctx)
 	nl := &NetLink{st: st, s: st.Session, syncPath: SyncPath(st.Session.Store.Path()), hello: h, ss: ss,
 		inflight: map[string]bool{}, again: map[string]bool{}, online: true,
-		reserved: map[string]int{}, asked: map[string]int64{},
+		reserved: map[serialSlot]int{}, asked: map[serialSlot]int64{},
 		wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{}),
 		status: NetStatus{State: NetConnecting, Server: ss.Name, Addr: ss.Addr}}
 	st.Session.SetChangeHook(nl.localChange)
@@ -704,10 +704,10 @@ func (nl *NetLink) handle(m network.Message) {
 		}
 	case network.KindNumber:
 		nl.mu.Lock()
-		for key, id := range nl.asked {
+		for slot, id := range nl.asked {
 			if id == m.ReqID {
-				delete(nl.asked, key)
-				nl.reserved[key] = m.Nr
+				delete(nl.asked, slot)
+				nl.reserved[slot] = m.Nr
 			}
 		}
 		nl.mu.Unlock()
@@ -984,36 +984,44 @@ func orElse(a, b string) string {
 	return b
 }
 
+// serialSlot is what a serial number is reserved for: a sequence
+// (Session.SerialKey) and an entry line, 1 or 2. Each line of a station
+// working two radios has its own, so the two never send the same number.
+type serialSlot struct {
+	key  string
+	line int
+}
+
 // serial is the session's serial number source: the number the server
-// reserved for this station, asked for when there is none (the log's
-// own count is used until it arrives, and offline).
-func (nl *NetLink) serial(bandName, mode string) (int, bool) {
-	key := nl.s.SerialKey(bandName, mode)
+// reserved for this station's entry line, asked for when there is none
+// (the log's own count is used until it arrives, and offline).
+func (nl *NetLink) serial(bandName, mode string, line int) (int, bool) {
+	slot := serialSlot{nl.s.SerialKey(bandName, mode), line}
 	nl.mu.Lock()
 	defer nl.mu.Unlock()
-	if n, ok := nl.reserved[key]; ok {
+	if n, ok := nl.reserved[slot]; ok {
 		return n, true
 	}
-	nl.askSerialLocked(key, bandName, mode)
+	nl.askSerialLocked(slot, bandName, mode)
 	return 0, false
 }
 
-// HasSerial reports whether a number is reserved for band and mode.
+// HasSerial reports whether a number is reserved for band and mode on
+// entry line 1.
 func (nl *NetLink) HasSerial(bandName, mode string) bool {
-	key := nl.s.SerialKey(bandName, mode)
 	nl.mu.Lock()
 	defer nl.mu.Unlock()
-	_, ok := nl.reserved[key]
+	_, ok := nl.reserved[serialSlot{nl.s.SerialKey(bandName, mode), 1}]
 	return ok
 }
 
-func (nl *NetLink) askSerialLocked(key, bandName, mode string) {
-	if _, waiting := nl.asked[key]; waiting || nl.conn == nil || !nl.caughtUp {
+func (nl *NetLink) askSerialLocked(slot serialSlot, bandName, mode string) {
+	if _, waiting := nl.asked[slot]; waiting || nl.conn == nil || !nl.caughtUp {
 		return
 	}
 	nl.reqID++
 	if nl.conn.Send(network.Message{Kind: network.KindNumberReq, Band: bandName, Mode: mode, ReqID: nl.reqID}) == nil {
-		nl.asked[key] = nl.reqID
+		nl.asked[slot] = nl.reqID
 	}
 }
 
@@ -1024,9 +1032,12 @@ func (nl *NetLink) localChange(c LocalChange) {
 		// the next one now, so it is there before the next exchange.
 		key := nl.s.SerialKey(q.Band, q.Mode)
 		nl.mu.Lock()
-		if n, ok := nl.reserved[key]; ok && n == q.Nr {
-			delete(nl.reserved, key)
-			nl.askSerialLocked(key, q.Band, q.Mode)
+		for line := 1; line <= 2; line++ {
+			slot := serialSlot{key, line}
+			if n, ok := nl.reserved[slot]; ok && n == q.Nr {
+				delete(nl.reserved, slot)
+				nl.askSerialLocked(slot, q.Band, q.Mode)
+			}
 		}
 		nl.mu.Unlock()
 	}
