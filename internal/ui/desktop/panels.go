@@ -403,12 +403,13 @@ func (p *multsPanel) showMenu(ev *fyne.PointEvent) { p.v.popMenu(p.menu(), ev) }
 // what they are worth (new multiplier, needed, dupe).
 type bandmapPanel struct {
 	v       *logView
+	line    int // the entry line it follows: 0 the focused one, 2 line 2 (Band map 2)
 	band    *widget.Select
 	list    *spotList
 	empty   *widget.Label
 	spots   []cluster.Entry
 	rows    []bandmapRow // what the list shows: the spots under their mode headings
-	radio   string       // band of radio 1 when a radio is connected
+	shown   string       // the band "Current band" showed last
 	content fyne.CanvasObject
 }
 
@@ -433,12 +434,14 @@ func bandmapRows(spots []cluster.Entry) []bandmapRow {
 
 // The band choices besides the contest bands.
 const (
-	currentBand = "Current band" // radio 1's band, else the entry frequency's
+	currentBand = "Current band" // the entry line's radio's band, else its frequency's
 	allBands    = "All bands"
 )
 
-func newBandmapPanel(v *logView) *bandmapPanel {
-	p := &bandmapPanel{v: v}
+// newBandmapPanel makes a band map following entry line `line`: 0 is the
+// focused line, or line 1 while Band map 2 is open.
+func newBandmapPanel(v *logView, line int) *bandmapPanel {
+	p := &bandmapPanel{v: v, line: line}
 	bands := append([]string{currentBand, allBands}, v.ses.Def.Bands()...)
 	p.band = widget.NewSelect(bands, func(string) { p.refresh() })
 	p.band.Selected = currentBand
@@ -463,12 +466,13 @@ func newBandmapPanel(v *logView) *bandmapPanel {
 		t.Refresh()
 	}
 	p.list.ExtendBaseWidget(p.list)
-	// Selecting a spot tunes radio 1 and puts the call in the entry line.
+	// Selecting a spot tunes the band map's entry line's radio and puts
+	// the call in that line.
 	p.list.OnSelected = func(i widget.ListItemID) {
 		row := p.rows[i]
 		p.list.UnselectAll()
 		if row.spot >= 0 {
-			v.tuneSpot(p.spots[row.spot])
+			v.tuneSpotOn(p.entryLine(), p.spots[row.spot])
 		}
 	}
 	p.empty = widget.NewLabel("")
@@ -521,7 +525,7 @@ func (p *bandmapPanel) fullMenu(spot int) *fyne.Menu {
 	if spot >= 0 && spot < len(p.spots) {
 		s := p.spots[spot]
 		first = []*fyne.MenuItem{
-			fyne.NewMenuItem("Tune to spot", func() { p.v.tuneSpot(s) }),
+			fyne.NewMenuItem("Tune to spot", func() { p.v.tuneSpotOn(p.entryLine(), s) }),
 			fyne.NewMenuItem("Look up callsign", func() { p.v.lookup.lookupCall(s.Call) }),
 		}
 	}
@@ -613,8 +617,11 @@ func spotColor(s cluster.Status) color.Color {
 // new QSO: an edit of a logged QSO ends, and the entry line is wiped as
 // by Alt+W (Ctrl+Z brings it back), so no exchange of the station before
 // stays.
-func (v *logView) tuneSpot(s cluster.Entry) {
-	l := v.entry
+func (v *logView) tuneSpot(s cluster.Entry) { v.tuneSpotOn(v.entry, s) }
+
+// tuneSpotOn is tuneSpot on entry line l, which gets the keyboard.
+func (v *logView) tuneSpotOn(l *entryLine, s cluster.Entry) {
+	v.selectLine(l)
 	l.endEdit()
 	if !strings.EqualFold(strings.TrimSpace(l.call.Text), s.Call) {
 		l.initialize()
@@ -622,9 +629,9 @@ func (v *logView) tuneSpot(s cluster.Entry) {
 	if err := v.st.QSY(l.radio, s.FreqKHz, ""); err != nil && !errors.Is(err, app.ErrNoRadio) {
 		v.entry.setStatus(err.Error())
 	}
-	v.entry.freq.SetText(fmt.Sprintf("%.1f", s.FreqKHz))
-	v.entry.call.SetText(s.Call)
-	v.entry.focusCall()
+	l.freq.SetText(fmt.Sprintf("%.1f", s.FreqKHz))
+	l.call.SetText(s.Call)
+	l.focusCall()
 }
 
 // nextSpot tunes to the next spot above (up) or below the frequency, on
@@ -644,21 +651,34 @@ func (v *logView) nextSpot(up bool) {
 	v.entry.focusCall()
 }
 
-// setRadioBand records radio 1's band and reports whether the shown band
-// changed.
-func (p *bandmapPanel) setRadioBand(band string) bool {
-	changed := p.radio != band && p.band.Selected == currentBand
-	p.radio = band
-	return changed
+// entryLine is the entry line the band map follows: line 2 for Band map
+// 2; for the band map, line 1 while Band map 2 is open, else the focused
+// line.
+func (p *bandmapPanel) entryLine() *entryLine {
+	v := p.v
+	switch {
+	case p.line == 2:
+		return v.lineOf(2)
+	case v.bandmap2 != nil && v.wm.isOpen(winBandmap2):
+		return v.lineOf(1)
+	}
+	return v.entry
 }
 
-// shownBand is the band the "Current band" choice stands for: radio 1's,
-// else the entry frequency's, else the contest's first band.
+// moved reports whether "Current band" stands for another band than the
+// one shown.
+func (p *bandmapPanel) moved() bool {
+	return p.band.Selected == currentBand && p.shownBand() != p.shown
+}
+
+// shownBand is the band the "Current band" choice stands for: the entry
+// line's radio's, else its frequency's, else the contest's first band.
 func (p *bandmapPanel) shownBand() string {
-	if p.radio != "" {
-		return p.radio
+	l := p.entryLine()
+	if l.radioBand != "" {
+		return l.radioBand
 	}
-	if b, ok := band.FromKHz(p.v.entry.entry().FreqKHz); ok {
+	if b, ok := band.FromKHz(l.entry().FreqKHz); ok {
 		return b.Name
 	}
 	if bands := p.v.ses.Def.Bands(); len(bands) > 0 {
@@ -674,6 +694,7 @@ func (p *bandmapPanel) refresh() {
 		p.spots = p.v.st.BandMap.All()
 	case currentBand, "":
 		b = p.shownBand()
+		p.shown = b
 		fallthrough
 	default:
 		p.spots = p.v.st.BandMap.Band(b, cluster.ByFrequency)
@@ -697,6 +718,36 @@ func (p *bandmapPanel) refresh() {
 	default:
 		p.empty.SetText(fmt.Sprintf("No spots on %s m. Choose All bands to see the others.", b))
 		p.empty.Show()
+	}
+}
+
+// refreshBandmaps shows the spots again in the band map, and in Band map
+// 2 while it is open.
+func (v *logView) refreshBandmaps() {
+	v.bandmap.refresh()
+	if v.bandmap2 != nil && v.wm.isOpen(winBandmap2) {
+		v.bandmap2.refresh()
+	}
+}
+
+// followBand shows the band of the entry line a band map follows, when
+// it moved: its radio changed band, or the keyboard went to the other
+// line.
+func (v *logView) followBand() {
+	if v.bandmap.moved() {
+		v.bandmap.refresh()
+	}
+	if v.bandmap2 != nil && v.wm.isOpen(winBandmap2) && v.bandmap2.moved() {
+		v.bandmap2.refresh()
+	}
+}
+
+// bandmapOpened redraws both band maps when Band map 2 opens or closes:
+// the band map follows line 1 while it is open.
+func (v *logView) bandmapOpened() {
+	v.bandmap.refresh()
+	if v.wm.isOpen(winBandmap2) {
+		v.bandmap2.refresh()
 	}
 }
 

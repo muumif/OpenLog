@@ -255,6 +255,9 @@ func newEntryLine(v *logView, n int, status *widget.Label) *entryLine {
 		if text != "" && v.repeating && v.repeatLine == l {
 			v.setRepeat(false) // typing a call stops the CQ loop on its line
 		}
+		if text != "" && v.dualing {
+			v.setDualCQ(false) // someone answered: work them
+		}
 		l.scheduleCheck()
 	}
 	l.rstSnt = l.input(textRune, "")
@@ -356,7 +359,7 @@ func (l *entryLine) refreshInfo() {
 	if b.Name != l.band.Text {
 		l.band.SetText(b.Name)
 		if l.v.bandmap != nil {
-			l.v.bandmap.refresh() // "Current band" follows the entry frequency
+			l.v.refreshBandmaps() // "Current band" follows the entry frequency
 		}
 	}
 	if l.curPeriod > 0 {
@@ -930,6 +933,9 @@ func (v *logView) tuAndLog() {
 func (v *logView) abort() {
 	if v.repeating {
 		v.setRepeat(false)
+	}
+	if v.dualing {
+		v.setDualCQ(false)
 	}
 	v.st.Abort()
 	v.entry.setStatus("TX stopped")

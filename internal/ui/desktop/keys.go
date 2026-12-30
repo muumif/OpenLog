@@ -96,6 +96,7 @@ var keyActions = []keyAction{
 	{id: "send_f7", menu: "Keyer", label: "Send F7", mac: keys("Cmd+7"), entry: true},
 	{id: "esm", menu: "Keyer", label: "Enter sends messages (ESM) on or off", keys: keys("Ctrl+M")},
 	{id: "repeat_cq", menu: "Keyer", label: "Auto-repeat CQ on or off", keys: keys("Ctrl+R")},
+	{id: "dual_cq", menu: "Keyer", label: "Dual CQ on or off (two entry lines)", keys: keys("Ctrl+Shift+R")},
 	{id: "cw_speed", menu: "Keyer", label: "Set CW speed", keys: keys("Alt+V")},
 	// Alt+PgDn / Alt+PgUp too: Linux desktops such as GNOME take Alt+F10
 	// (maximize) before the program sees it.
@@ -121,6 +122,7 @@ var keyActions = []keyAction{
 	{id: "view_" + winCheckMults, menu: "View", label: "Check multipliers"},
 	{id: "view_" + winLookup, menu: "View", label: "Station info"},
 	{id: "view_" + winBandmap, menu: "View", label: "Band map"},
+	{id: "view_" + winBandmap2, menu: "View", label: "Band map 2"},
 	{id: "view_" + winWorldMap, menu: "View", label: "World map"},
 	{id: "view_" + winCluster, menu: "View", label: "Cluster", keys: keys("Alt+O")},
 	{id: "view_" + winSolar, menu: "View", label: "Solar data"},

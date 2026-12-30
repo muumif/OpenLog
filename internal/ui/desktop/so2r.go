@@ -104,9 +104,7 @@ func (v *logView) selectLine(l *entryLine) {
 		v.runItem.Checked = v.running()
 		v.u.Window.MainMenu().Refresh()
 	}
-	if v.bandmap.setRadioBand(l.radioBand) {
-		v.bandmap.refresh()
-	}
+	v.followBand()
 	v.updateBandChange(time.Now())
 	l.scheduleCheck() // the check windows show its call
 	v.showFocus()

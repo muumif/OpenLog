@@ -49,6 +49,7 @@ type logView struct {
 	rate               *ratePanel
 	mults              *multsPanel
 	bandmap            *bandmapPanel
+	bandmap2           *bandmapPanel // line 2's band map, nil with one entry line
 	cluster            *clusterPanel
 	network            *networkPanel
 	lookup             *lookupPanel
@@ -68,6 +69,9 @@ type logView struct {
 	repeating  bool              // CQ repeat loop running (RPT)
 	repeatLine *entryLine        // the line the CQ repeat loop sends from
 	repeatSeq  int               // invalidates pending repeats when restarted
+	dualItem   *fyne.MenuItem    // Keyer → Dual CQ, nil with one entry line
+	dualing    bool              // dual CQ running: CQ on one radio, then the other
+	dualSeq    int               // invalidates a dual CQ's pending steps when stopped
 	chords     []fyne.Shortcut   // entry chords registered on the canvas
 	bandFreq   map[string]float64
 
@@ -116,7 +120,10 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.summary = newSummaryPanel(v)
 	v.rate = newRatePanel(v)
 	v.mults = newMultsPanel(v)
-	v.bandmap = newBandmapPanel(v)
+	v.bandmap = newBandmapPanel(v, 0)
+	if v.st.Lines() == 2 {
+		v.bandmap2 = newBandmapPanel(v, 2)
+	}
 	v.cluster = newClusterPanel(v)
 	v.network = newNetworkPanel(v)
 	v.lookup = newLookupPanel(v)
@@ -147,6 +154,11 @@ func newLogView(u *UI, ses *app.Session, st *app.Station) *logView {
 	v.wm.add(winNPlusOne, "Check N+1", 3, v.nplusone.content, rect{side, 0.3, 1 - side, 0.17}, true)
 	v.wm.add(winSummary, "Summary", 4, v.summary.content, rect{0, 0, 0.3, top}, true)
 	v.wm.add(winBandmap, "Band map", 5, v.bandmap.content, rect{side, 0.47, 1 - side, 0.53}, true)
+	if v.bandmap2 != nil {
+		v.wm.add(winBandmap2, "Band map 2", 17, v.bandmap2.content, rect{side - 0.2, 0.47, 0.2, 0.53}, false)
+		v.wm.byID[winBandmap2].onOpen = v.bandmapOpened
+		v.wm.byID[winBandmap2].onClose = v.bandmapOpened
+	}
 	v.wm.add(winMults, "Multipliers", 6, v.mults.content, rect{0.2, 0, side - 0.2, top}, false)
 	v.wm.add(winRate, "Rate", 7, v.rate.content, rect{0.3, 0, side - 0.3, 0.36}, false)
 	v.wm.byID[winRate].onOpen = v.rate.refresh
@@ -308,7 +320,7 @@ func (v *logView) tick() {
 				}
 				if n%30 == 0 {
 					v.rate.refresh()
-					v.bandmap.refresh()
+					v.refreshBandmaps()
 				}
 			})
 		}
@@ -325,7 +337,7 @@ func (v *logView) handle(ev app.Event) {
 			v.onRadio(rs)
 		}
 	case app.EventSpot:
-		v.later("bandmap", v.bandmap.refresh)
+		v.later("bandmap", v.refreshBandmaps)
 	case app.EventOwnSpot:
 		v.later("worldmap", v.worldMap.refresh)
 		if s, ok := ev.Data.(app.Spotted); ok && s.Note != "" {
@@ -397,7 +409,7 @@ func (v *logView) refreshAll() {
 	v.summary.refresh()
 	v.rate.refresh()
 	v.mults.refresh()
-	v.bandmap.refresh()
+	v.refreshBandmaps()
 	v.network.refresh()
 	v.partner.refresh()
 	v.stats.refresh()
@@ -557,9 +569,7 @@ func (v *logView) onRadio(rs app.RadioStatus) {
 	l := v.lineOf(rs.Radio)
 	l.radioBand = rs.Band
 	l.setRadio(khz, rs.Mode)
-	if l == v.entry && v.bandmap.setRadioBand(rs.Band) {
-		v.bandmap.refresh()
-	}
+	v.followBand()
 }
 
 // running reports whether the entry line's radio is in run (CQ) mode.

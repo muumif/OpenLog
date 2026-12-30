@@ -34,6 +34,7 @@ const (
 	winWorldMap   = "worldmap"
 	winSolar      = "solar"
 	winRecorder   = "recorder"
+	winBandmap2   = "bandmap2" // with two entry lines: line 2's band
 )
 
 // rect is a window placement as fractions of the window area.
@@ -55,6 +56,7 @@ type panelWindow struct {
 	menu      *fyne.MenuItem // View menu item showing the open state
 	restore   *placement     // placement before maximising
 	onOpen    func()         // called when the window opens, e.g. to redraw
+	onClose   func()         // called when it closes
 }
 
 type placement struct {
@@ -222,6 +224,9 @@ func (wm *windowManager) hide(id string) {
 	wm.area.Remove(p.win)
 	p.win, p.open = nil, false
 	wm.syncMenu(p)
+	if p.onClose != nil {
+		p.onClose()
+	}
 	wm.v.entry.focusCall()
 }
 

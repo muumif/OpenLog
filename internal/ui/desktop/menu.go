@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,11 @@ func submenu(label string, items ...*fyne.MenuItem) *fyne.MenuItem {
 }
 
 func sep() *fyne.MenuItem { return fyne.NewMenuItemSeparator() }
+
+// present leaves out the nil items: those that do not apply here.
+func present(items ...*fyne.MenuItem) []*fyne.MenuItem {
+	return slices.DeleteFunc(items, func(it *fyne.MenuItem) bool { return it == nil })
+}
 
 // logFileMenu is the Log menu: log files, import/export and the recent
 // logs. With no log open only the log items are enabled.
@@ -201,11 +207,18 @@ func (v *logView) keyerMenu() *fyne.Menu {
 	repeat := v.u.bound("repeat_cq", "Auto-repeat CQ", func() { v.setRepeat(!v.repeating) })
 	repeat.Checked = v.repeating
 	v.repeatItem = repeat
-	return fyne.NewMenu("Keyer",
+	var dual *fyne.MenuItem // nil leaves it out: one entry line
+	if len(v.lines) == 2 {
+		dual = v.u.bound("dual_cq", "Dual CQ", func() { v.setDualCQ(!v.dualing) })
+		dual.Checked = v.dualing
+		v.dualItem = dual
+	}
+	return fyne.NewMenu("Keyer", present(
 		submenu("Send", send...),
 		sep(),
 		esm,
 		repeat,
+		dual,
 		sep(),
 		submenu("CW speed",
 			v.u.bound("cw_speed", "Set…", v.speedDialog),
@@ -214,7 +227,7 @@ func (v *logView) keyerMenu() *fyne.Menu {
 		),
 		sep(),
 		v.u.bound("edit_messages", "Edit messages…", v.messagesDialog),
-	)
+	)...)
 }
 
 // spotsMenu is the Spots menu: the cluster connection, spotting and the
@@ -273,6 +286,10 @@ func (v *logView) viewMenu() *fyne.Menu {
 		v.wm.show(winNetwork)
 		focusField(v.u.Window.Canvas(), v.network.talk)
 	})
+	var bandmap2 *fyne.MenuItem // nil leaves it out: one entry line
+	if v.wm.byID[winBandmap2] != nil {
+		bandmap2 = win("Band map 2", winBandmap2)
+	}
 	saveLayout := fyne.NewMenuItem("Save window layout", func() {
 		if err := v.wm.save(); err != nil {
 			v.u.showError(err)
@@ -280,7 +297,7 @@ func (v *logView) viewMenu() *fyne.Menu {
 		}
 		v.entry.setStatus("window layout saved in the log")
 	})
-	return fyne.NewMenu("View",
+	return fyne.NewMenu("View", present(
 		win("Summary", winSummary),
 		win("Rate", winRate),
 		win("Multipliers", winMults),
@@ -297,6 +314,7 @@ func (v *logView) viewMenu() *fyne.Menu {
 		win("Station info", winLookup),
 		sep(),
 		win("Band map", winBandmap),
+		bandmap2,
 		win("World map", winWorldMap),
 		win("Cluster", winCluster),
 		win("Solar data", winSolar),
@@ -308,7 +326,7 @@ func (v *logView) viewMenu() *fyne.Menu {
 		saveLayout,
 		fyne.NewMenuItem("Restore window layout", v.wm.load),
 		fyne.NewMenuItem("Reset window positions", v.wm.resetPositions),
-	)
+	)...)
 }
 
 // settingsMenu opens the contest and station dialog or a settings page

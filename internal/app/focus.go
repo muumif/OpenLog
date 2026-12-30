@@ -83,9 +83,9 @@ func (st *Station) ToggleStereo() error {
 	return st.SO2R.SetRX(f.Line, !f.Stereo)
 }
 
-// sending reports whether a message is going out: the keyer is keying or
-// the voice keyer playing.
-func (st *Station) sending() bool {
+// Sending reports whether a message is going out (CW or voice), on
+// either radio: the keyer is keying or the voice keyer playing.
+func (st *Station) Sending() bool {
 	return st.Keyer != nil && st.Keyer.Busy() || st.DVK != nil && st.DVK.Playing()
 }
 
@@ -99,7 +99,7 @@ func (st *Station) transmitOn(n int) error {
 	if st.Focus().TX == so2r.Num(n) {
 		return nil
 	}
-	if st.sending() {
+	if st.Sending() {
 		st.Abort()
 	}
 	defer st.publishFocus()
@@ -142,7 +142,7 @@ func (st *Station) listenBack(gen int) {
 		return
 	case <-time.After(listenStart):
 	}
-	for st.sending() {
+	for st.Sending() {
 		select {
 		case <-done:
 			return

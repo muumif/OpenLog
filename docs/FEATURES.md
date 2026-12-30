@@ -57,6 +57,8 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
   and each radio's band goes to the band outputs.
 - **SO2V**: an entry line for each of a radio's two VFOs; you hear the
   VFO of the line you type on, and the message's VFO transmits.
+- **Dual CQ** on the two radios, and the CQ repeat on one radio waiting
+  while you work the other; a band map for each.
 - **Rotator**: PstRotator and GS-232.
 - **Antenna switching** through an antenna server.
 

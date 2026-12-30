@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 
 	"github.com/muumif/openlog/internal/app"
+	"github.com/muumif/openlog/internal/cluster"
 	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/radio"
 	"github.com/muumif/openlog/internal/scoring"
@@ -186,6 +187,9 @@ func TestOneEntryLine(t *testing.T) {
 	if findMenuItem(v.u.Window.MainMenu(), "Other entry line  (\\)") != nil {
 		t.Error("Radio → Other entry line with one radio")
 	}
+	if findMenuItem(v.u.Window.MainMenu(), "Dual CQ") != nil || findMenuItem(v.u.Window.MainMenu(), "Band map 2") != nil || v.bandmap2 != nil {
+		t.Error("Dual CQ or Band map 2 with one radio")
+	}
 	if !hasCanvasObject(v.u.Window.Content(), v.entry.mode) {
 		t.Error("no mode box with one radio")
 	}
@@ -217,6 +221,122 @@ func TestWipeReleasesSerial(t *testing.T) {
 	l1.wipe()
 	if got := other(); got != held {
 		t.Errorf("line 2 would send %d after line 1 was wiped, want %d", got, held)
+	}
+}
+
+// busyKeyer is a CW keyer that is busy until told otherwise, and records
+// the radio each message went out on.
+type busyKeyer struct {
+	st   *app.Station
+	busy bool
+	on   []int // the transmitting radio of each message
+}
+
+func (k *busyKeyer) Send(string) error {
+	k.on = append(k.on, k.st.Focus().TX)
+	k.busy = true
+	return nil
+}
+func (k *busyKeyer) Abort() error       { k.busy = false; return nil }
+func (k *busyKeyer) SetSpeed(int) error { return nil }
+func (k *busyKeyer) Speed() int         { return 28 }
+func (k *busyKeyer) Busy() bool         { return k.busy }
+func (k *busyKeyer) Close() error       { return nil }
+
+// TestDualCQ: dual CQ sends the CQ on one radio, then, once it has
+// ended, on the other, with both in run mode; the CQ repeat waits while
+// the other radio sends; typing a call stops dual CQ.
+func TestDualCQ(t *testing.T) {
+	v := so2rView(t, config.SetupSO2R, "")
+	k := &busyKeyer{st: v.st}
+	v.st.Keyer = k
+	var later []func()
+	v.u.runAfter = func(_ time.Duration, f func()) { later = append(later, f) }
+	step := func() {
+		t.Helper()
+		if len(later) == 0 {
+			t.Fatal("dual CQ is not waiting for anything")
+		}
+		f := later[0]
+		later = later[1:]
+		f()
+	}
+	v.onRadio(app.RadioStatus{Radio: 1, State: radio.State{FreqA: 14025000}, Band: "20", Mode: "CW"})
+	v.onRadio(app.RadioStatus{Radio: 2, State: radio.State{FreqA: 7012000}, Band: "40", Mode: "CW"})
+	v.st.SetRunning(2, false)
+	if findMenuItem(v.u.Window.MainMenu(), "Dual CQ") == nil {
+		t.Fatal("no Keyer → Dual CQ")
+	}
+
+	v.setDualCQ(true)
+	if len(k.on) != 1 || k.on[0] != 1 || !v.st.Running(2) {
+		t.Fatalf("first CQ on %v, radio 2 running %v", k.on, v.st.Running(2))
+	}
+	step() // too soon to tell
+	if len(k.on) != 1 {
+		t.Fatalf("the next CQ went out at once: %v", k.on)
+	}
+	time.Sleep(dualStart)
+	step() // still sending
+	if len(k.on) != 1 {
+		t.Fatalf("the next CQ went out over the first: %v", k.on)
+	}
+	k.busy = false
+	step()
+	if len(k.on) != 2 || k.on[1] != 2 {
+		t.Fatalf("CQs on %v, want 1 then 2", k.on)
+	}
+
+	test.Type(v.lines[1].call, "K")
+	if v.dualing {
+		t.Error("typing a call does not stop dual CQ")
+	}
+
+	// The CQ repeat on line 1 waits while radio 2 is sending.
+	v.focusLine(1)
+	k.busy, later = false, nil // radio 2's CQ has ended
+	v.setRepeat(true)          // from the focused line
+	n := len(k.on)
+	if n != 3 || k.on[2] != 1 {
+		t.Fatalf("the repeat CQ went out on %v", k.on)
+	}
+	v.st.SwapTX() // radio 2 transmits (stopping line 1's CQ) …
+	k.busy = true // … and sends
+	later = nil
+	v.repeatSeq++
+	v.repeatCQ(v.repeatSeq)
+	if len(k.on) != n || len(later) != 1 {
+		t.Errorf("the repeat CQ went out over radio 2: %v, %d waiting", k.on, len(later))
+	}
+	v.setRepeat(false)
+}
+
+// TestBandMap2: with two entry lines, Band map 2 follows line 2's band
+// and the band map line 1's while it is open, else the focused line's;
+// a spot clicked in Band map 2 goes to line 2.
+func TestBandMap2(t *testing.T) {
+	v := so2rView(t, config.SetupSO2R, "")
+	if v.bandmap2 == nil || findMenuItem(v.u.Window.MainMenu(), "Band map 2") == nil {
+		t.Fatal("no Band map 2")
+	}
+	v.onRadio(app.RadioStatus{Radio: 1, State: radio.State{FreqA: 14025000}, Band: "20", Mode: "CW"})
+	v.onRadio(app.RadioStatus{Radio: 2, State: radio.State{FreqA: 7012000}, Band: "40", Mode: "CW"})
+	v.focusLine(2)
+	if got := v.bandmap.shownBand(); got != "40" {
+		t.Errorf("band map on %s m with Band map 2 closed, want the focused line's 40", got)
+	}
+	v.wm.show(winBandmap2)
+	if a, b := v.bandmap.shownBand(), v.bandmap2.shownBand(); a != "20" || b != "40" {
+		t.Errorf("band maps on %s and %s m, want 20 and 40", a, b)
+	}
+	v.focusLine(1)
+	v.tuneSpotOn(v.bandmap2.entryLine(), cluster.Entry{Call: "DL1ABC", FreqKHz: 7015})
+	if v.entry != v.lines[1] || v.lines[1].call.Text != "DL1ABC" || v.lines[0].call.Text != "" {
+		t.Errorf("Band map 2's spot in line %d, calls %q and %q", v.entry.radio, v.lines[0].call.Text, v.lines[1].call.Text)
+	}
+	v.wm.hide(winBandmap2)
+	if got := v.bandmap.shownBand(); got != "40" {
+		t.Errorf("band map on %s m after Band map 2 closed, want 40", got)
 	}
 }
 

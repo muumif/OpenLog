@@ -207,7 +207,7 @@ func (v *logView) selfSpot() {
 
 func (v *logView) clearBandmap() {
 	v.st.ClearBandMap()
-	v.bandmap.refresh()
+	v.refreshBandmaps()
 }
 
 // gabDialog sends a message to the network chat (Alt+G).
@@ -299,7 +299,7 @@ func (v *logView) addToBandmap() {
 		v.entry.setStatus(fmt.Sprintf("%.1f kHz is not in an amateur band", e.FreqKHz))
 		return
 	}
-	v.bandmap.refresh()
+	v.refreshBandmaps()
 	v.entry.wipe()
 	v.entry.setStatus(fmt.Sprintf("%s added to the band map at %.1f", e.Call, e.FreqKHz))
 }
