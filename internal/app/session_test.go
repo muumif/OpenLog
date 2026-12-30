@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"github.com/muumif/openlog/internal/macro"
 	"github.com/muumif/openlog/internal/qso"
 	"os"
 	"path/filepath"
@@ -62,6 +63,18 @@ func TestCQWWSession(t *testing.T) {
 	if msg := s.Message("2", false, Entry{Call: "W1AW", FreqKHz: 7025, Mode: "CW"}); msg != "5NN 14" {
 		t.Errorf("F2 message %q", msg)
 	}
+	// {radio} is the entry line's radio; {otherfreq} only the station knows.
+	if err := s.Store.SetMessages(map[string]string{"CWMessage6": "R{radio} QSY {otherfreq}"}); err != nil {
+		t.Fatal(err)
+	}
+	if msg := s.Message("6", false, Entry{Radio: 2, FreqKHz: 7025, Mode: "CW"}); msg != "R2 QSY " {
+		t.Errorf("F6 message %q", msg)
+	}
+	other := macro.Map(map[string]string{"otherfreq": "14025.0"})
+	if msg := s.MessageWith("6", false, Entry{FreqKHz: 7025, Mode: "CW"}, other); msg != "R1 QSY 14025.0" {
+		t.Errorf("F6 message with the other radio %q", msg)
+	}
+	s.Store.SetMessages(map[string]string{})
 	var b bytes.Buffer
 	if err := s.Export(&b, "cabrillo"); err != nil || !strings.Contains(b.String(), "CONTEST: CQ-WW-CW") {
 		t.Errorf("cabrillo %v\n%s", err, b.String())

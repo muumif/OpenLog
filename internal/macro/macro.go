@@ -129,6 +129,8 @@ var Placeholders = []Placeholder{
 	{"band", "band"},
 	{"mode", "mode"},
 	{"time", "QSO time, HHMM UTC"},
+	{"radio", "the entry line's radio, 1 or 2 (in SO2V 1 for VFO A, 2 for VFO B)"},
+	{"otherfreq", "the other entry line's frequency in kHz, to send a station there (empty with one line)"},
 	{"log", "log the QSO (as Enter)"},
 	{"f1", "send another function key message: {f1} … {f12}"},
 }

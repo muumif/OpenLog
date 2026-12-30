@@ -97,6 +97,8 @@ sensitive; an unknown name or a lone `{` is sent as typed. The list is
 | `{band}` | band |
 | `{mode}` | mode |
 | `{time}` | QSO time, HHMM UTC |
+| `{radio}` | the entry line's radio, 1 or 2 (in SO2V 1 for VFO A, 2 for VFO B) |
+| `{otherfreq}` | the other entry line's frequency in kHz, to send a station there (empty with one line) |
 | `{log}` | log the QSO (as Enter) |
 | `{f1}` … `{f12}` | send that function key message |
 | `{zone}`, `{dok}` … | the received exchange field with that id in the contest's `exchange:` |

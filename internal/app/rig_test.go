@@ -157,3 +157,25 @@ func TestTransverterOffset(t *testing.T) {
 		t.Errorf("radio 1 got %q, want the IF", got)
 	}
 }
+
+// TestRadioPlaceholders: {radio} is the entry line's radio and
+// {otherfreq} the other line's frequency.
+func TestRadioPlaceholders(t *testing.T) {
+	st, _ := twoRadios(t)
+	for _, c := range []struct {
+		n          int
+		radio, khz string
+	}{{1, "1", "7010.0"}, {2, "2", "14200.0"}} {
+		other := st.otherRadio(c.n)
+		if v, ok := other("otherfreq"); !ok || v != c.khz {
+			t.Errorf("line %d: {otherfreq} %q, want %q", c.n, v, c.khz)
+		}
+		if _, ok := other("radio"); ok {
+			t.Errorf("line %d: the station resolves {radio}", c.n)
+		}
+	}
+	st.Settings.SO2R.Setup = config.SetupSO1R
+	if v, ok := st.otherRadio(1)("otherfreq"); !ok || v != "" {
+		t.Errorf("one line: {otherfreq} %q", v)
+	}
+}

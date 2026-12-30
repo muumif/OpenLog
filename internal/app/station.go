@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -579,7 +580,7 @@ func (st *Station) SetRunning(n int, on bool) {
 // on (macro.SplitControls, macro.Display).
 func (st *Station) SendMessage(key string, e Entry) (string, error) {
 	n := so2r.Num(e.Radio)
-	text := st.Session.Message(key, !st.Running(n), e)
+	text := st.Session.MessageWith(key, !st.Running(n), e, st.otherRadio(n))
 	if err := st.transmitOn(n); err != nil {
 		return text, fmt.Errorf("SO2R: %w", err)
 	}
@@ -589,6 +590,24 @@ func (st *Station) SendMessage(key string, e Entry) (string, error) {
 		st.listenOther(n)
 	}
 	return text, err
+}
+
+// otherRadio resolves {otherfreq}: the frequency of the other entry
+// line's radio than n, in kHz, "" with one line or before it answers.
+func (st *Station) otherRadio(n int) macro.Resolver {
+	return func(name string) (string, bool) {
+		if name != "otherfreq" {
+			return "", false
+		}
+		if st.Lines() < 2 {
+			return "", true
+		}
+		khz, _, ok := st.rigNow(so2r.Other(n))
+		if !ok {
+			return "", true
+		}
+		return strconv.FormatFloat(khz, 'f', 1, 64), true
+	}
 }
 
 // send sends message text (function key key) for entry e on the voice

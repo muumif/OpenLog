@@ -30,6 +30,7 @@ import (
 	"github.com/muumif/openlog/internal/qso"
 	"github.com/muumif/openlog/internal/scoring"
 	"github.com/muumif/openlog/internal/scp"
+	"github.com/muumif/openlog/internal/so2r"
 )
 
 // Session is an open log with its contest rules.
@@ -1337,7 +1338,13 @@ func (s *Session) DeleteAll() error {
 // Message expands a function key message (key "1".."7", "INS", "PLUS")
 // for run (CQ) or S&P mode. Stored log messages override the contest file.
 func (s *Session) Message(key string, sp bool, e Entry) string {
-	return s.message(key, sp, e, 0)
+	return s.MessageWith(key, sp, e, nil)
+}
+
+// MessageWith is Message with extra placeholders, which come first (nil
+// for none): Station adds the other radio's.
+func (s *Session) MessageWith(key string, sp bool, e Entry, extra macro.Resolver) string {
+	return s.message(key, sp, e, extra, 0)
 }
 
 // maxMessageDepth bounds {f1} … {f12} inside messages, so messages that
@@ -1346,13 +1353,13 @@ const maxMessageDepth = 3
 
 // message expands one function key message; {fN} markers in it are
 // replaced by message N's text (its own {log} marker included).
-func (s *Session) message(key string, sp bool, e Entry, depth int) string {
-	text := s.messageTemplate(key, sp, e)
+func (s *Session) message(key string, sp bool, e Entry, extra macro.Resolver, depth int) string {
+	text := s.messageTemplate(key, sp, e, extra)
 	var b strings.Builder
 	for _, part := range macro.SplitControls(text) {
 		if name := strings.Trim(part, "\x00"); strings.HasPrefix(part, "\x00") && macro.IsFKey(name) {
 			if depth < maxMessageDepth {
-				b.WriteString(s.message(name[1:], sp, e, depth+1))
+				b.WriteString(s.message(name[1:], sp, e, extra, depth+1))
 			}
 			continue
 		}
@@ -1362,7 +1369,7 @@ func (s *Session) message(key string, sp bool, e Entry, depth int) string {
 }
 
 // messageTemplate expands one message as stored, markers left in.
-func (s *Session) messageTemplate(key string, sp bool, e Entry) string {
+func (s *Session) messageTemplate(key string, sp bool, e Entry, extra macro.Resolver) string {
 	name := "CW_MESSAGE_" + key
 	stored := "CWMessage" + key
 	if sp {
@@ -1385,7 +1392,8 @@ func (s *Session) messageTemplate(key string, sp bool, e Entry) string {
 	if q.Nr == 0 {
 		q.Nr = s.serialFor(e, q).Nr
 	}
-	return macro.Expand(tpl, macro.Chain(s.engine().Vars(q), macro.ControlResolver))
+	radio := macro.Map(map[string]string{"radio": strconv.Itoa(so2r.Num(e.Radio)), "otherfreq": ""})
+	return macro.Expand(tpl, macro.Chain(extra, radio, s.engine().Vars(q), macro.ControlResolver))
 }
 
 // MessageKey is a function key message: its key ("1"…"7", "INS",
