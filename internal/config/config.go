@@ -80,6 +80,13 @@ const (
 	SpottersAll  = "all"
 )
 
+// Station setups: the radios the operator works, one entry line each.
+const (
+	SetupSO1R = "so1r" // one radio, one entry line
+	SetupSO2V = "so2v" // radio 1's VFOs A and B, an entry line each
+	SetupSO2R = "so2r" // radios 1 and 2, an entry line each
+)
+
 // Settings is the complete configuration.
 type Settings struct {
 	DataDir string `json:"data_dir"` // downloaded country files and call database; "" is data/ beside the settings
@@ -95,6 +102,12 @@ type Settings struct {
 	SO2R     struct {
 		Type string `json:"type"` // none, otrsp
 		Port string `json:"port"`
+		// Setup is how many radios the operator works: SetupSO1R (also
+		// ""), SetupSO2V or SetupSO2R.
+		Setup string `json:"setup,omitempty"`
+		// ListenOther routes the receive audio to the other radio while a
+		// message goes out (SO2R, through the controller).
+		ListenOther bool `json:"listen_other,omitempty"`
 	} `json:"so2r"`
 	Rotator struct {
 		Type string `json:"type"` // none, pstrotator, gs232

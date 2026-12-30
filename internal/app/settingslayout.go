@@ -222,7 +222,18 @@ func buildSettingsLayout() []SettingsPage {
 				folder("auto_backup.dir", "Folder", "Empty: beside the log."),
 			)},
 		}},
-		{Title: "Radios", Sections: append(radio(0), radio(1)...)},
+		{Title: "Radios", Sections: append(append([]SettingsSection{
+			{Title: "Setup", Fields: []Setting{
+				func() Setting {
+					s := choose("so2r.setup", "Operating", config.SetupSO1R, "One radio (SO1R)",
+						config.SetupSO2V, "Two VFOs of radio 1 (SO2V)", config.SetupSO2R, "Two radios (SO2R)")
+					s.Hint = "An entry line for each radio or VFO. SO2V leaves radio 2 unused."
+					return s
+				}(),
+				hide(Setting{Path: "so2r.listen_other", Label: "Listen to the other radio while transmitting", Kind: SettingCheck,
+					Hint: "Through the SO2R controller."}, "so2r.setup", "", config.SetupSO1R, config.SetupSO2V),
+			}},
+		}, radio(0)...), radio(1)...)},
 		{Title: "CW and voice", Sections: []SettingsSection{
 			{Title: "Keyer", Fields: keyer},
 			{Title: "Voice keyer", Fields: []Setting{

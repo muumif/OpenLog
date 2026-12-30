@@ -83,61 +83,134 @@ func (o *OTRSP) SetAux(radio, value int) error {
 // Close closes the port.
 func (o *OTRSP) Close() error { return o.port.Close() }
 
-// State tracks SO2R focus for the UI and message routing.
-type State struct {
-	mu     sync.Mutex
-	ctrl   Controller
-	tx, rx int
-	stereo bool
+// Focus is where the operator is: the entry line typed in, the radio
+// that transmits and the radio heard. Lines and radios are 1 or 2.
+type Focus struct {
+	Line   int  `json:"line"`   // the entry line with the keyboard
+	TX     int  `json:"tx"`     // the radio that transmits
+	RX     int  `json:"rx"`     // the radio heard; in stereo the one in front
+	Stereo bool `json:"stereo"` // both radios heard
 }
 
-// NewState wraps a controller (which may be nil for SO1R).
-func NewState(c Controller) *State { return &State{ctrl: c, tx: 1, rx: 1} }
+// State tracks the focus and drives the controller with it.
+type State struct {
+	mu   sync.Mutex
+	ctrl Controller
+	f    Focus
+}
+
+// NewState wraps a controller (which may be nil for SO1R and SO2V
+// without one). The focus starts on line and radio 1.
+func NewState(c Controller) *State { return &State{ctrl: c, f: Focus{Line: 1, TX: 1, RX: 1}} }
+
+// SetController gives the state its controller (nil for none), for one
+// opened after the state is in use: the radios read the state from the
+// moment they start.
+func (s *State) SetController(c Controller) {
+	s.mu.Lock()
+	s.ctrl = c
+	s.mu.Unlock()
+}
+
+// controller is the controller, nil for none.
+func (s *State) controller() Controller {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ctrl
+}
 
 // Close closes the controller's port, if there is a controller.
 func (s *State) Close() error {
-	if s == nil || s.ctrl == nil {
+	c := s.controller()
+	if c == nil {
 		return nil
 	}
-	return s.ctrl.Close()
+	return c.Close()
 }
 
-// Focus returns the radio with keyboard/TX focus.
-func (s *State) Focus() (tx, rx int, stereo bool) {
+// Focus returns the focus; a nil State is all on line and radio 1.
+func (s *State) Focus() Focus {
+	if s == nil {
+		return Focus{Line: 1, TX: 1, RX: 1}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.tx, s.rx, s.stereo
+	return s.f
 }
 
-// SwapTX moves transmit focus to the other radio.
-func (s *State) SwapTX() error {
+// Num is n as a line or radio number: 2, or else 1.
+func Num(n int) int {
+	if n == 2 {
+		return 2
+	}
+	return 1
+}
+
+// Other is the other line or radio than n: 1 for 2, else 2.
+func Other(n int) int { return 3 - Num(n) }
+
+// SetLine gives the keyboard to entry line n and reports whether it moved.
+func (s *State) SetLine(n int) bool {
 	s.mu.Lock()
-	s.tx = 3 - s.tx
-	tx := s.tx
+	defer s.mu.Unlock()
+	n = Num(n)
+	if s.f.Line == n {
+		return false
+	}
+	s.f.Line = n
+	return true
+}
+
+// SetTX makes radio n the one that transmits, switching the controller
+// when it moves.
+func (s *State) SetTX(n int) error {
+	s.mu.Lock()
+	n = Num(n)
+	moved := s.f.TX != n
+	s.f.TX = n
+	c := s.ctrl
 	s.mu.Unlock()
-	if s.ctrl != nil {
-		return s.ctrl.SetTX(tx)
+	if moved && c != nil {
+		return c.SetTX(n)
 	}
 	return nil
 }
 
-// SetRXFocus selects RX radio and stereo mode.
-func (s *State) SetRXFocus(radio int, stereo bool) error {
+// SetRX routes the receive audio: radio n alone, or both with n in front.
+func (s *State) SetRX(n int, stereo bool) error {
 	s.mu.Lock()
-	s.rx, s.stereo = radio, stereo
+	n = Num(n)
+	moved := s.f.RX != n || s.f.Stereo != stereo
+	s.f.RX, s.f.Stereo = n, stereo
+	c := s.ctrl
 	s.mu.Unlock()
-	if s.ctrl == nil {
-		return nil
+	if moved && c != nil {
+		return c.SetRX(rxMode(n, stereo))
 	}
-	m := RXMode(radio - 1)
+	return nil
+}
+
+func rxMode(n int, stereo bool) RXMode {
+	m := RXMode(n - 1)
 	if stereo {
 		m += 2
 	}
-	return s.ctrl.SetRX(m)
+	return m
 }
 
-// ToggleStereo flips stereo on the current RX radio.
-func (s *State) ToggleStereo() error {
-	_, rx, st := s.Focus()
-	return s.SetRXFocus(rx, !st)
+// Sync sends the whole focus to the controller, for a controller just
+// opened, whose state is unknown.
+func (s *State) Sync() error {
+	c := s.controller()
+	if c == nil {
+		return nil
+	}
+	f := s.Focus()
+	if err := c.SetTX(f.TX); err != nil {
+		return err
+	}
+	return c.SetRX(rxMode(f.RX, f.Stereo))
 }

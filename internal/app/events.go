@@ -15,6 +15,7 @@ const (
 	EventWarning     = "warning"      // a device or service problem (Data: string)
 	EventRecorder    = "recorder"     // the recorder started, stopped or failed (Data: audio.RecorderState)
 	EventCW          = "cw"           // the CW being sent and how much of it is keyed (Data: CWSent)
+	EventFocus       = "focus"        // the keyboard, transmit or receive focus moved (Data: so2r.Focus)
 )
 
 // Event is published to UI subscribers.

@@ -54,11 +54,17 @@ type Station struct {
 	skimmerNoted map[string]time.Time
 	grids        map[string]gridAnswer // QRZ.com / HamQTH grids by call
 	worldMap     *worldmap.Map         // keeps the drawn earth between redraws
-	radioNow     [2]*RadioStatus       // each radio's last status, for views opened later
+	radioNow     [2]*RadioStatus       // each entry line's radio's last status, for views opened later
 	cw           []CWSent              // the messages on the CW line, keyed or still to go; nil unless tracked
 	cwAt         int                   // index in cw of the message being keyed; len(cw) when all are
 	trackCW      bool                  // the keyer reports its progress and ShowSent is on
-	tx           int                   // index in Radios of the radio that transmits (txIndex)
+	// listening is set while the operator hears the other radio during a
+	// message (listenOther); listenStereo is the stereo to go back to,
+	// listenGen counts the messages, so only the last one gives the audio
+	// back.
+	listening    bool
+	listenStereo bool
+	listenGen    int
 	// voiceRadio is the index in Radios of the radio the voice keyer
 	// keyed last, voiceKeyed whether it is still keyed; voiceSideband the
 	// sideband it was on before the voice keyer switched it to data mode
@@ -116,8 +122,8 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 	st.Broadcast.QSOs, _ = network.DialBroadcast(cfg.Broadcast.QSOs)
 	st.Broadcast.Direction, _ = network.DialBroadcast(cfg.Broadcast.Direction)
 	for i, rc := range cfg.Radios {
-		if rc.Model == "" {
-			continue
+		if rc.Model == "" || i == 1 && st.SO2V() {
+			continue // in SO2V the second entry line is radio 1's VFO B
 		}
 		if err := st.startRadio(i, rc); err != nil {
 			warn("radio %d: %v", i+1, err)
@@ -126,15 +132,22 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 	if err := st.startKeyer(cfg.Keyer); err != nil {
 		warn("keyer: %v", err)
 	}
-	if cfg.SO2R.Type == "otrsp" {
+	// The radios already use st.SO2R: the controller goes into it.
+	switch {
+	case st.SO2V() && st.Radios[0] != nil:
+		st.SO2R.SetController(vfoSwitch{st.Radios[0]})
+	case cfg.SO2R.Type == "otrsp":
 		if p, err := openPort(cfg.SO2R.Port); err != nil {
 			warn("SO2R: %v", err)
 		} else if o, err := so2r.OpenOTRSP(p); err != nil {
 			p.Close()
 			warn("SO2R: %v", err)
 		} else {
-			st.SO2R = so2r.NewState(o)
+			st.SO2R.SetController(o)
 		}
+	}
+	if err := st.SO2R.Sync(); err != nil { // transmit on radio 1, hear it
+		warn("SO2R: %v", err)
 	}
 	switch cfg.Rotator.Type {
 	case "pstrotator":
@@ -295,18 +308,16 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 	go st.watchRadioAnswer(i, r, rc.Port)
 	go func() {
 		for s := range states {
-			s.FreqA += rc.TransverterOffsetKHz * 1000
-			b, _ := band.FromKHz(s.FreqA / 1000)
-			s = st.shownState(i, s)
-			rs := RadioStatus{Radio: i + 1, State: s, Band: b.Name, Mode: s.Mode.LogMode()}
-			st.mu.Lock()
-			st.radioNow[i] = &rs
-			st.mu.Unlock()
-			st.Session.Events.Publish(EventRadio, rs)
-			tx := st.txIndex() + 1
-			st.Broadcast.SendRadio(network.RadioInfo{RadioNr: i + 1, Freq: int64(s.FreqA / 10), TXFreq: int64(s.TXFreq() / 10),
-				Mode: s.Mode.LogMode(), OpCall: st.Session.Operator(), IsRunning: st.Running(i + 1),
-				FocusRadioNr: tx, ActiveRadioNr: tx, IsTransmitting: s.TX, IsSplit: s.Split})
+			for _, rs := range st.lineStatuses(i, st.shownState(i, s), rc.TransverterOffsetKHz) {
+				st.mu.Lock()
+				st.radioNow[rs.Radio-1] = &rs
+				st.mu.Unlock()
+				st.Session.Events.Publish(EventRadio, rs)
+				s, f := rs.State, st.Focus()
+				st.Broadcast.SendRadio(network.RadioInfo{RadioNr: rs.Radio, Freq: int64(s.FreqA / 10), TXFreq: int64(s.TXFreq() / 10),
+					Mode: rs.Mode, OpCall: st.Session.Operator(), IsRunning: st.Running(rs.Radio),
+					FocusRadioNr: f.Line, ActiveRadioNr: f.TX, IsStereo: f.Stereo, IsTransmitting: s.TX, IsSplit: s.Split})
+			}
 		}
 	}()
 	return nil
@@ -557,20 +568,33 @@ func (st *Station) SetRunning(n int, on bool) {
 // The returned text has control markers ({log}, {f1}…) for the UI to act
 // on (macro.SplitControls, macro.Display).
 func (st *Station) SendMessage(key string, e Entry) (string, error) {
-	st.setTX(e.Radio)
-	text := st.Session.Message(key, !st.Running(e.Radio), e)
+	n := so2r.Num(e.Radio)
+	text := st.Session.Message(key, !st.Running(n), e)
+	if err := st.transmitOn(n); err != nil {
+		return text, fmt.Errorf("SO2R: %w", err)
+	}
+	sent, err := st.send(key, text, e)
+	if sent && err == nil {
+		st.listenOther(n)
+	}
+	return text, err
+}
+
+// send sends message text (function key key) for entry e on the voice
+// keyer or the CW keyer, and reports whether anything went out.
+func (st *Station) send(key, text string, e Entry) (bool, error) {
 	if band.ModeFamily(e.Mode) == "PH" { // phone modes go to the voice keyer
 		if st.DVK == nil {
-			return text, fmt.Errorf("no voice keyer configured")
+			return false, fmt.Errorf("no voice keyer configured")
 		}
 		f := key
 		if _, err := fmt.Sscan(key, new(int)); err == nil {
 			f = "F" + key
 		}
-		return text, st.DVK.Play(f)
+		return true, st.DVK.Play(f)
 	}
 	if st.Keyer == nil {
-		return text, ErrNoKeyer
+		return false, ErrNoKeyer
 	}
 	var plain strings.Builder
 	for _, part := range macro.SplitControls(text) {
@@ -580,10 +604,10 @@ func (st *Station) SendMessage(key string, e Entry) (string, error) {
 	}
 	cw := strings.TrimSpace(plain.String())
 	if cw == "" {
-		return text, nil // only markers ({log}): nothing to key
+		return false, nil // only markers ({log}): nothing to key
 	}
 	st.cwQueued(cw)
-	return text, st.Keyer.Send(cw)
+	return true, st.Keyer.Send(cw)
 }
 
 // CWSent is the CW line: the messages the keyer is sending, one after
@@ -702,8 +726,9 @@ func (st *Station) LogEntry(e Entry) (*qso.QSO, error) {
 func (st *Station) voicePTT(on, dataMode bool) error {
 	st.voiceMu.Lock()
 	defer st.voiceMu.Unlock()
+	to := st.rig(st.Focus().TX).i
 	st.mu.Lock()
-	keyed, from, to := st.voiceKeyed, st.voiceRadio, st.tx
+	keyed, from := st.voiceKeyed, st.voiceRadio
 	st.mu.Unlock()
 	if !on {
 		return st.voiceOff()
@@ -771,6 +796,30 @@ func (st *Station) shownState(i int, s radio.State) radio.State {
 
 // SerialFor is Session.SerialFor with the frequency LogEntry would take.
 func (st *Station) SerialFor(e Entry) *SentSerial { return st.Session.SerialFor(st.entryFreq(e)) }
+
+// lineStatuses are the statuses of the entry lines that radio i's state s
+// gives, with the frequency on the air (offKHz is its transverter
+// offset): its own line's, and in SO2V radio 1's VFO B as line 2's, each
+// with its VFO's frequency as FreqA and transmitting only on its VFO.
+func (st *Station) lineStatuses(i int, s radio.State, offKHz float64) []RadioStatus {
+	status := func(n int, s radio.State) RadioStatus {
+		b, _ := band.FromKHz(s.FreqA / 1000)
+		return RadioStatus{Radio: n, State: s, Band: b.Name, Mode: s.Mode.LogMode()}
+	}
+	off := offKHz * 1000
+	if i != 0 || !st.SO2V() {
+		s.FreqA += off
+		return []RadioStatus{status(i+1, s)}
+	}
+	a, b := s, s
+	a.FreqA, a.FreqB, a.Split, a.TX = s.FreqA+off, 0, false, s.TX && !s.Split
+	out := []RadioStatus{status(1, a)}
+	if s.FreqB > 0 {
+		b.FreqA, b.FreqB, b.Split, b.TX = s.FreqB+off, 0, false, s.TX && s.Split
+		out = append(out, status(2, b))
+	}
+	return out
+}
 
 // entryFreq fills in an entry's frequency, and its mode when it has none,
 // from the entry's radio when the entry has no frequency.

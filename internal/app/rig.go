@@ -7,7 +7,8 @@ import (
 )
 
 // rig is what an entry line works: a radio and the VFO it listens on.
-// Entry line n (1 or 2) works radio n's VFO A.
+// Entry line n (1 or 2) works radio n's VFO A; in SO2V line 2 works radio
+// 1's VFO B.
 type rig struct {
 	r   *radio.Radio // nil when the radio is not connected
 	i   int          // the radio's index in Station.Radios and Settings.Radios
@@ -26,6 +27,9 @@ func radioIndex(n int) int {
 // rig is the rig of entry line n (1 or 2; 0 is 1).
 func (st *Station) rig(n int) rig {
 	i := radioIndex(n)
+	if i == 1 && st.SO2V() {
+		return rig{r: st.Radios[0], i: 0, vfo: 1}
+	}
 	return rig{r: st.Radios[i], i: i}
 }
 
@@ -78,32 +82,17 @@ func (st *Station) SetRadioMode(n int, m radio.Mode) error {
 	return rg.r.SetMode(m)
 }
 
-// txIndex is the index in Radios of the radio the station transmits on:
-// that of the entry whose message went out last (SendMessage).
-func (st *Station) txIndex() int {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.tx
-}
-
-// setTX makes radio n (1 or 2) the one the station transmits on.
-func (st *Station) setTX(n int) {
-	st.mu.Lock()
-	st.tx = radioIndex(n)
-	st.mu.Unlock()
-}
-
 // catTX is the CAT keyer's radio: whichever radio transmits. A speed
 // goes to every radio connected, so the next message on either is keyed
 // at it, and Esc stops both.
 type catTX struct{ st *Station }
 
 func (c catTX) SendCW(text string) error {
-	r := c.st.Radios[c.st.txIndex()]
-	if r == nil {
-		return fmt.Errorf("radio %d: %w", c.st.txIndex()+1, ErrNoRadio)
+	rg := c.st.rig(c.st.Focus().TX)
+	if rg.r == nil {
+		return fmt.Errorf("radio %d: %w", rg.i+1, ErrNoRadio)
 	}
-	return r.SendCW(text)
+	return rg.r.SendCW(text)
 }
 
 func (c catTX) SetCWSpeed(wpm int) error { return c.each((*radio.Radio).SetCWSpeed, wpm) }
@@ -114,7 +103,7 @@ func (c catTX) StopCW() error {
 // each runs fn on every radio connected and returns the transmitting
 // radio's error.
 func (c catTX) each(fn func(*radio.Radio, int) error, arg int) error {
-	tx := c.st.txIndex()
+	tx := c.st.rig(c.st.Focus().TX).i
 	var txErr error
 	for i, r := range c.st.Radios {
 		if r == nil {

@@ -120,3 +120,10 @@ func command(ctx context.Context, tpl, file string) *exec.Cmd {
 	}
 	return exec.CommandContext(ctx, args[0], args[1:]...)
 }
+
+// Playing reports whether a message is playing.
+func (d *DVK) Playing() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cancel != nil
+}

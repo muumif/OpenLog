@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/muumif/openlog/internal/config"
 	"github.com/muumif/openlog/internal/radio"
+	"github.com/muumif/openlog/internal/so2r"
 	"github.com/muumif/openlog/internal/transport"
 )
 
@@ -17,7 +19,8 @@ func twoRadios(t *testing.T) (*Station, [2]*fakeYaesu) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	st := &Station{}
+	st := &Station{SO2R: so2r.NewState(nil), ctx: ctx}
+	st.Settings.SO2R.Setup = config.SetupSO2R
 	fakes := [2]*fakeYaesu{{freq: "14200000", mode: "3"}, {freq: "07010000", mode: "2"}}
 	for i, f := range fakes {
 		a, b := transport.Pipe()
@@ -97,7 +100,7 @@ func waitSent(t *testing.T, f *fakeYaesu, n int) []string {
 func TestTXRadio(t *testing.T) {
 	st, fakes := twoRadios(t)
 	cat := catTX{st}
-	st.setTX(2)
+	st.SO2R.SetTX(2)
 	if err := cat.SendCW("TEST"); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +113,7 @@ func TestTXRadio(t *testing.T) {
 
 	before := len(fakes[1].sent())
 	st.voicePTT(true, false) // on radio 2
-	st.setTX(1)
+	st.SO2R.SetTX(1)
 	st.voicePTT(true, false) // the next message, on radio 1
 	st.voicePTT(false, false)
 	if got := waitSent(t, fakes[1], before+2)[before:]; !slices.Equal(got, []string{"TX1;", "TX0;"}) {

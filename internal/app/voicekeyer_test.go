@@ -16,10 +16,11 @@ import (
 // frequency (14200000 Hz when freq is "") and mode, takes MD0x; as a mode
 // change, and records every command other than the polls.
 type fakeYaesu struct {
-	mu   sync.Mutex
-	freq string // Hz, 8 digits
-	mode string
-	cmds []string
+	mu    sync.Mutex
+	freq  string // Hz, 8 digits
+	freqB string // VFO B, Hz, 8 digits; "" does not answer FB;
+	mode  string
+	cmds  []string
 }
 
 func (f *fakeYaesu) run(p transport.Port) {
@@ -48,7 +49,11 @@ func (f *fakeYaesu) run(p transport.Port) {
 				p.Write([]byte("FA" + freq + ";"))
 			case cmd == "MD0;":
 				p.Write([]byte("MD0" + f.mode + ";"))
-			case cmd == "TX;" || cmd == "FB;" || cmd == "FT;":
+			case cmd == "FB;":
+				if f.freqB != "" {
+					p.Write([]byte("FB" + f.freqB + ";"))
+				}
+			case cmd == "TX;" || cmd == "FT;":
 			default:
 				if len(cmd) == 5 && cmd[:3] == "MD0" {
 					f.mode = cmd[3:4]
