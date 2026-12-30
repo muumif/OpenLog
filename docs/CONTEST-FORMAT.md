@@ -220,8 +220,8 @@ list:
 
 ```yaml
 messages:
-  run: {f1: 'CQ TEST {mycall}', f2: '{rst} {cq_zone}', ins: '{call} {f2}', plus: '{f3}{log}'}
-  sp:  {f1: '{mycall}', f2: '{rst} {cq_zone}'}
+  run: {f1: 'CQ TEST {mycall}', f2: '{rst_cut} {cq_zone}', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp:  {f1: '{mycall}', f2: '{rst_cut} {cq_zone}'}
 ```
 
 Keys: `f1`–`f7`, `ins`, `plus`. The names in braces are listed in

@@ -146,8 +146,8 @@ list:
   - {id: ZTM}
 
 messages:
-  run: {f1: 'CQ UBA {mycall} {mycall} UBA', f2: '{rst} {serial} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
-  sp: {f1: '{mycall}', f2: '{rst} {serial} {exchange}', f3: 'TU'}
+  run: {f1: 'CQ UBA {mycall} {mycall} UBA', f2: '{rst_cut} {serial} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst_cut} {serial} {exchange}', f3: 'TU'}
 
 cabrillo:
   contest: 'UBA-DX-{mode}'

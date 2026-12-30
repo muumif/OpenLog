@@ -59,8 +59,8 @@ multipliers:                    # per band
 score: points * mults
 
 messages:
-  run: {f1: 'CQ AA {mycall} {mycall} AA', f2: '{rst} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
-  sp: {f1: '{mycall}', f2: '{rst} {exchange}', f3: 'TU'}
+  run: {f1: 'CQ AA {mycall} {mycall} AA', f2: '{rst_cut} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst_cut} {exchange}', f3: 'TU'}
 
 cabrillo:
   contest: 'AADX-{mode}'

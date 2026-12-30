@@ -40,8 +40,8 @@ multipliers:                     # IOTA references per band on CW and per band o
 score: points * mults
 
 messages:
-  run: {f1: 'CQ IOTA {mycall} {mycall} TEST', f2: '{rst} {serial} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
-  sp: {f1: '{mycall}', f2: '{rst} {serial} {exchange}', f3: 'TU'}
+  run: {f1: 'CQ IOTA {mycall} {mycall} TEST', f2: '{rst_cut} {serial} {exchange}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst_cut} {serial} {exchange}', f3: 'TU'}
 
 cabrillo:
   contest: RSGB-IOTA

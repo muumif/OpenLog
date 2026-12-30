@@ -52,8 +52,8 @@ multipliers:                     # per band, CW and SSB separately
 score: points * mults
 
 messages:
-  run: {f1: 'CQ WAG {mycall} {mycall} TEST', f2: '{rst} {exchange_or_serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
-  sp: {f1: '{mycall}', f2: '{rst} {exchange_or_serial}', f3: 'TU'}
+  run: {f1: 'CQ WAG {mycall} {mycall} TEST', f2: '{rst_cut} {exchange_or_serial}', f3: 'TU {mycall}', f4: '{mycall}', f5: '{call}', f6: 'AGN?', f7: '?', ins: '{call} {f2}', plus: '{f3}{log}'}
+  sp: {f1: '{mycall}', f2: '{rst_cut} {exchange_or_serial}', f3: 'TU'}
 
 cabrillo:
   contest: WAG

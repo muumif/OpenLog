@@ -59,7 +59,7 @@ func TestCQWWSession(t *testing.T) {
 	if sum := s.Summary(); sum.Score != 4*4 {
 		t.Errorf("score %v", sum.Score)
 	}
-	if msg := s.Message("2", false, Entry{Call: "W1AW", FreqKHz: 7025, Mode: "CW"}); msg != "599 14" {
+	if msg := s.Message("2", false, Entry{Call: "W1AW", FreqKHz: 7025, Mode: "CW"}); msg != "5NN 14" {
 		t.Errorf("F2 message %q", msg)
 	}
 	var b bytes.Buffer
