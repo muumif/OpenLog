@@ -150,6 +150,9 @@ func startStation(s *Session, cfg config.Settings, answers *lookup.Store) *Stati
 			st.SO2R.SetController(o)
 		}
 	}
+	for _, rs := range st.RadioStatuses() { // bands said before the controller was there
+		st.SO2R.SetBand(rs.Radio, rs.Band)
+	}
 	if err := st.SO2R.Sync(); err != nil { // transmit on radio 1, hear it
 		warn("SO2R: %v", err)
 	}
@@ -317,6 +320,9 @@ func (st *Station) startRadio(i int, rc config.Radio) error {
 				st.radioNow[rs.Radio-1] = &rs
 				st.mu.Unlock()
 				st.Session.Events.Publish(EventRadio, rs)
+				if err := st.SO2R.SetBand(rs.Radio, rs.Band); err != nil {
+					st.Session.Events.Publish(EventWarning, "SO2R: "+err.Error())
+				}
 				s, f := rs.State, st.Focus()
 				st.Broadcast.SendRadio(network.RadioInfo{RadioNr: rs.Radio, Freq: int64(s.FreqA / 10), TXFreq: int64(s.TXFreq() / 10),
 					Mode: rs.Mode, OpCall: st.Session.Operator(), IsRunning: st.Running(rs.Radio),

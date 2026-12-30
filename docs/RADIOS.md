@@ -86,8 +86,13 @@ A single radio may lack some of them.
 | Contest recorder | sound inputs, through ffmpeg | – | ? |
 
 - **SO2R:** the controller switches the transmitter to the radio of the
-  message going out, and the receive audio (one radio or stereo). Band
-  outputs (AUX) aren't sent yet.
+  message going out, and the receive audio (one radio or stereo). Each
+  radio's band goes to the band outputs (`AUX`) in BCD band data, 1 for
+  160 m up to 10 for 6 m; other bands are 0.
+- **SO2R without a controller:** both radios have entry lines, and only
+  one transmits at a time. CW through CAT and the voice keyer go to the
+  radio that transmits; a WinKeyer or serial keyer keys whichever radio
+  it is wired to.
 - **Antenna switching:** the antenna server address can be set, but
   OpenLog doesn't connect to it yet.
 

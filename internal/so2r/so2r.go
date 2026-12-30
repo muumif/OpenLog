@@ -97,6 +97,34 @@ type State struct {
 	mu   sync.Mutex
 	ctrl Controller
 	f    Focus
+	aux  [2]int // the band output last set for each radio, 0 none
+}
+
+// bandCodes are the band-decoder values of the bands, in the BCD band
+// data most decoders and antenna switches read: 160 m is 1 up to 6 m
+// at 10.
+var bandCodes = map[string]int{"160": 1, "80": 2, "40": 3, "30": 4, "20": 5, "17": 6, "15": 7, "12": 8, "10": 9, "6": 10}
+
+// BandCode is the band output for a band (band.Band names such as "20"),
+// 0 for a band without one.
+func BandCode(bandName string) int { return bandCodes[bandName] }
+
+// SetBand sets radio n's band output (AUX) to the code of bandName when
+// it changed.
+func (s *State) SetBand(n int, bandName string) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	n, code := Num(n), BandCode(bandName)
+	moved := s.aux[n-1] != code
+	s.aux[n-1] = code
+	c := s.ctrl
+	s.mu.Unlock()
+	if moved && c != nil {
+		return c.SetAux(n, code)
+	}
+	return nil
 }
 
 // NewState wraps a controller (which may be nil for SO1R and SO2V
@@ -212,5 +240,18 @@ func (s *State) Sync() error {
 	if err := c.SetTX(f.TX); err != nil {
 		return err
 	}
-	return c.SetRX(rxMode(f.RX, f.Stereo))
+	if err := c.SetRX(rxMode(f.RX, f.Stereo)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	aux := s.aux
+	s.mu.Unlock()
+	for i, code := range aux {
+		if code > 0 {
+			if err := c.SetAux(i+1, code); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

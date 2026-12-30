@@ -53,8 +53,10 @@ What has been tested on real equipment: [RADIOS.md](RADIOS.md).
 - **Voice keyer** with a WAV file per key.
 - **Contest recorder** to MP3; every QSO plays back from the log.
 - **SO2R** with an OTRSP controller: an entry line per radio, one above
-  the other or side by side; a message on one radio stops the other's.
-- **SO2V**: an entry line for each of a radio's two VFOs.
+  the other or side by side; a message on one radio stops the other's,
+  and each radio's band goes to the band outputs.
+- **SO2V**: an entry line for each of a radio's two VFOs; you hear the
+  VFO of the line you type on, and the message's VFO transmits.
 - **Rotator**: PstRotator and GS-232.
 - **Antenna switching** through an antenna server.
 
