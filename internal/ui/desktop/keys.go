@@ -36,6 +36,10 @@ var entryChords = []chord{
 	{fyne.KeyX, fyne.KeyModifierControl, false, "toggle X-QSO on the last QSO", (*logView).toggleXQSO},
 	{fyne.KeyPageUp, fyne.KeyModifierControl, false, "scroll the log up 5 pages", func(v *logView) { v.log.scrollPages(-5) }},
 	{fyne.KeyPageDown, fyne.KeyModifierControl, false, "scroll the log down 5 pages", func(v *logView) { v.log.scrollPages(5) }},
+	// Alt+PgUp / Alt+PgDn change the CW speed too: Linux desktops such as
+	// GNOME take Alt+F10 (maximize) before the program sees it.
+	{fyne.KeyPageUp, fyne.KeyModifierAlt, false, "CW faster", func(v *logView) { v.speed(2) }},
+	{fyne.KeyPageDown, fyne.KeyModifierAlt, false, "CW slower", func(v *logView) { v.speed(-2) }},
 	{fyne.KeyHome, fyne.KeyModifierControl, false, "first QSO", func(v *logView) { v.log.list.ScrollToTop() }},
 	{fyne.KeyEnd, fyne.KeyModifierControl, false, "last QSO", func(v *logView) { v.log.list.ScrollToBottom() }},
 }
@@ -189,6 +193,7 @@ func keyHelpSections() []helpSection {
 		{"Alt+F3  Ctrl+S", "spot / self-spot"},
 		{"Ctrl+Up / Ctrl+Down", "next spot to work above / below (band map)"},
 		{"Alt+F9 / Alt+F10", "CW speed down / up (Alt+V set)"},
+		{"Alt+PgDn / Alt+PgUp", "CW speed down / up (where the desktop takes Alt+F10)"},
 		{"Alt+F  Ctrl+X", "edit last QSO / toggle X-QSO"},
 		{"Alt+N", "note on the selected QSO (else the last)"},
 		{"Ctrl+G  Ctrl+Q", "go to QSO number / last QSO"},
